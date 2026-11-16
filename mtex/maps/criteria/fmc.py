@@ -77,6 +77,7 @@ class gbcFMC(grainBoundaryCriterion):
     calcGrains, gbcAngle, gbcSoft, GrainReconstruction, GrainReconstructionAdvanced"""
 
   handlesMinPixel = True
+  evaluatesPairs = False
 
   def __init__(self, cmaha=3.0, cmaha0=0.05, quatmax=5 * degree, alpha=0.2, gammaW=10.0, maxDelta=np.inf, minPixel=1, verbose=False):
     self.cmaha, self.cmaha0, self.quatmax, self.alpha, self.gammaW = float(cmaha), float(cmaha0), float(quatmax), float(alpha), float(gammaW)
@@ -102,7 +103,8 @@ class gbcFMC(grainBoundaryCriterion):
       if not fr.isIndexed:
         out[pair] = 1                             # nothing was measured, nothing separates
         continue
-      isP = np.flatnonzero(ph == p)
+      # the pixels the pairs reach, the others would only stand apart in the hierarchy
+      isP = np.unique(np.concatenate([i[pair], j[pair]]))
       loc = np.full(ph.size, -1, dtype=np.int64)
       loc[isP] = np.arange(len(isP))
       ip, jp = loc[i[pair]], loc[j[pair]]

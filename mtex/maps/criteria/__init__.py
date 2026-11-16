@@ -35,6 +35,8 @@ class grainBoundaryCriterion:
   # a criterion that removes the regions below minPixel itself is handed the value by
   # setMinPixel, and calcGrains skips its own cull
   handlesMinPixel = False
+  # a criterion clustering the map gives no answer on a few pairs, and calcGrains keeps the quadruple points
+  evaluatesPairs = True
 
   def evaluate(self, ebsd, i, j):
     """the connectivity of the pairs of neighbouring measurements i[k], j[k] of a map, one value in

@@ -380,7 +380,5 @@ hold(False)
 # 107 grains at `cmaha` 0.5 and 1.5 and the same hierarchy pair for pair; in the port's own
 # order it gives 56 and 113. The full map gives 1902 grains for MATLAB's 1894.
 #
-# `verbose` prints one report for every set of pixel pairs the reconstruction hands the
-# criterion: the decomposition, the segmentation and the split of the quadruple points each
-# ask it. The grains are read off the report whose hierarchy coarsens to about 1900
-# aggregates; the others see too few neighbouring pairs to coarsen at all.
+# `verbose` reports the segmentation only. MATLAB also prints the four runs that judge the
+# rims of the notIndexed regions.
