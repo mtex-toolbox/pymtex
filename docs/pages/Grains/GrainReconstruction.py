@@ -83,7 +83,7 @@ hold(False)
 # [the chapter opener](Grains.html). We reconstruct the whole map with four thresholds.
 
 threshold = [2, 5, 10, 15]
-newMtexFigure(layout=[2, 2], figSize=(12, 6.6))
+newMtexFigure(layout=[2, 2])
 for k in range(4):
   nextAxis(k)
   g = smoothBoundary(calcGrains(ebsd.copy(), angle=threshold[k] * degree))
@@ -118,7 +118,7 @@ for k in range(4):
 
 # +
 alpha = [0, 1, 3.1]
-newMtexFigure(layout=[3, 1], figSize=(7, 11))
+newMtexFigure(layout=[3, 1])
 
 for k in range(3):
 
@@ -129,8 +129,7 @@ for k in range(3):
   plot(ebsd, micronbar=False, legend=False)
   hold(True)
   plot(grains.boundary, lineWidth=1.5)
-  if len(grains['notIndexed']):
-    plot(grains['notIndexed'], faceColor='black', faceAlpha=0.35)
+  plot(grains['notIndexed'], faceColor='black', faceAlpha=0.35)
   hold(False)
 
   mtexTitle(f'alpha = {alpha[k]}')

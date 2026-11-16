@@ -65,7 +65,8 @@ class mapPlot:
       c = np.array([[region[0], region[2]], [region[1], region[2]], [region[0], region[3]], [region[1], region[3]]], dtype=float) @ self.layout.T
       region = (c[:, 0].min(), c[:, 0].max(), c[:, 1].min(), c[:, 1].max())
     xlo, xhi, ylo, yhi = self.extent if region is None else region
-    # the limits are the map's, and nothing drawn into it later widens them on its own
+    # the limits are the map's or the region's, and only a held plot widens a map's
+    self.pinned = region is not None
     ax.set_autoscale_on(False)
     ax.set_xlim(xlo, xhi)
     ax.set_ylim(ylo, yhi)
@@ -119,7 +120,9 @@ class mapPlot:
 
   def extend(self, x):
     """more data drawn into the map widen it, as hold on does in MATLAB, and the scale bar
-    follows the new limits"""
+    follows the new limits; a region asked for keeps them"""
+    if self.pinned:
+      return
     xlo, xhi, ylo, yhi = mapExtent(x, self.layout)
     e = self.extent
     new = (min(e[0], xlo), max(e[1], xhi), min(e[2], ylo), max(e[3], yhi))
@@ -170,8 +173,14 @@ def _kind(x):
 # the size of a figure of one map: seven inches along its longer side, scaled by a named size
 def _mapFigSize(x, mapKw, figSize):
   from .mtexfigure import figureSize
-  xlo, xhi, ylo, yhi = mapExtent(x, mapLayout(mapKw.get("how2plot"), planeOf(x)))
-  w, h = max(xhi - xlo, 1e-12), max(yhi - ylo, 1e-12)
+  layout, r = mapLayout(mapKw.get("how2plot"), planeOf(x)), mapKw.get("region")
+  # the region asked for, else the whole map
+  if r is None:
+    xlo, xhi, ylo, yhi = mapExtent(x, layout)
+    w, h = xhi - xlo, yhi - ylo
+  else:
+    w, h = np.abs(np.array([r[1] - r[0], r[3] - r[2]]) @ layout.T)
+  w, h = max(w, 1e-12), max(h, 1e-12)
   return figureSize(figSize, (7.0, min(max(7.0 * h / w, 2.5), 9.0)) if w >= h else (max(7.0 * w / h, 3.0), 7.0))
 
 
@@ -189,13 +198,17 @@ def _target(x, mapKw):
     mP.extend(x)
     mP.reused = True
     return mP
+  # a figure nothing was drawn into takes the shape of its panels of the map, at the size asked for
+  if fig is not None and not fig.hold and not fig.fixedSize and (fig.figSize is None or isinstance(fig.figSize, str)) \
+     and all(getattr(ax, "_mtexBlank", False) for ax in fig.children):
+    w, h = _mapFigSize(x, mapKw, fig.figSize)
+    w, h = w * fig.ncols, h * fig.nrows
+    s = min(1, 16 / w, 12 / h)
+    fig.fig.set_size_inches(w * s, h * s)
   # the axes nextAxis prepared takes the map, a fresh figure of newMtexFigure its first axes
   if fig is not None and fig.pending is not None:
     return mapPlot(fig.takeAxis(), x, **plotKw)
-  # a fresh figure of one panel takes the shape of the map at the size it was asked for
   if fig is not None and not fig.children and not fig.hold:
-    if fig.nrows * fig.ncols == 1 and not fig.fixedSize:
-      fig.fig.set_size_inches(*_mapFigSize(x, mapKw, getattr(fig, "figSize", None)))
     return mapPlot(fig.nextAxis(), x, **plotKw)
   fig = mtexFigure(1, figSize=_mapFigSize(x, mapKw, mapKw.get("figSize")))
   return mapPlot(fig.nextAxis(), x, **plotKw)
@@ -405,6 +418,9 @@ def _liftable(f):
   @functools.wraps(f)
   def g(x, *args, **kw):
     from . import volumeplot as vp
+    # nothing to draw draws nothing, as in MATLAB
+    if not len(x):
+      return None
     if kw.get("parent") is None:
       out = vp.mapInto3d(f, x, args, kw)
       if out is not None:
@@ -578,7 +594,8 @@ def plotEBSD(ebsd, color=None, faceColor=None, backend=None, colormap="viridis",
     mP.mappable = h
     if colorbar:
       gcm().colorbar(label=color if isinstance(color, str) else "")
-  _finish(mP, ebsd, micronbar, refFrame, legend, color, location, ipfDirection)
+  # a map of one face colour names no phases, as in MATLAB
+  _finish(mP, ebsd, micronbar, refFrame, False if legend is None and faceColor is not None else legend, color, location, ipfDirection)
   return h
 
 
