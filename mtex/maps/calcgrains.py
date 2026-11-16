@@ -93,7 +93,8 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
   return grains
 
 
-def classifyNotIndexed(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, alpha=None, kinds=None, delaunay=False):
+def classifyNotIndexed(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, alpha=None, kinds=None, delaunay=False, minPixel=1,
+                       **options):
   """the kinds of the notIndexed regions of a map, as calcGrains sees them; MATLAB's classifyNotIndexed
 
     kinds, parts = classifyNotIndexed(ebsd, alpha=3.1)
@@ -129,12 +130,18 @@ def classifyNotIndexed(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None
     threshold - the same as angle, which it replaces when given
     criterion - a grainBoundaryCriterion instead of the angle
     kinds - a kind per pixel replacing the computed kind of every part it covers
+    minPixel - the grains below it are culled first, as calcGrains culls them, which takes a
+        reconstruction; the other keywords of calcGrains go to it
   See also
     calcGrains, GrainReconstructionCracks"""
   crit = criterionOf(angle, threshold, criterion)
   l = ebsd.lattice
   if l is None:
     raise ValueError("the map is not on a lattice, so its notIndexed regions have no kinds")
+  # the map calcGrains decomposes, with the grains below minPixel culled
+  if minPixel > 1:
+    ebsd = ebsd.copy()
+    calcGrains(ebsd, angle, threshold, criterion, minPixel=minPixel, alpha=alpha, kinds=kinds, delaunay=delaunay, **options)
   # an indexed pixel without rotation is notIndexed, as in calcGrains
   present = ebsd.isIndexed.reshape(-1) & ~np.isnan(ebsd.rotations.data.reshape(-1, 4)[:, 0])
   closed, isPresent, outside, pixelOf, lo = closeLattice(l, l.plane.to2d(ebsd.pos.data.reshape(-1, 3)), present, defaultAlpha(alpha, delaunay),
