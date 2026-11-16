@@ -2,9 +2,9 @@
 #
 # This page builds on the three reconstruction steps introduced in
 # [Grain Reconstruction](GrainReconstruction.html) and the weighted criteria from
-# [Advanced Grain Reconstruction](GrainReconstructionAdvanced.html). A pixel graph has one
-# node for each EBSD measurement and an edge between neighbouring spatial cells. The edge
-# weight measures how strongly the criterion connects the two measurements.
+# [Grain Boundary Criteria](GrainReconstructionAdvanced.html). A pixel graph has one node
+# for each EBSD measurement and an edge between neighbouring spatial cells. The edge weight
+# measures how strongly the criterion connects the two measurements.
 #
 # A phase change always receives zero connectivity. The reconstructed grains therefore
 # remain phase-homogeneous, whichever clustering method reads the graph.
@@ -34,20 +34,17 @@ from mtex import *
 # nonzero weights do not describe which orientation links are weaker than others.
 #
 # We demonstrate the distinction on the deformed austenite in the `EMSphinx` data set. This
-# is the same region used for the threshold and `gbcFMC` comparison on the
-# [basic reconstruction page](GrainReconstruction.html).
-# `calcGrains` marks the pixels of the grains that `minPixel` drops on the map it is given,
-# so every reconstruction below starts from its own copy of the map.
+# is the same region used for the threshold and [`gbcFMC`](gbcFMC.gbcFMC.html) comparison
+# in [Grain Boundary Criteria](GrainReconstructionAdvanced.html).
 
 # +
 plottingConvention.default('y↓→x')
 ebsd = mtexdata('EMSphinx', verbose=False)
 
 ebsd = ebsd['Iron fcc']
-ebsd = ebsd[inpolygon(ebsd, [40, 30, 80, 60])]
+ebsd = ebsd[ebsd.inpolygon([40, 30, 80, 60])]
 
 grainsHard = calcGrains(ebsd.copy(), angle=10 * degree, minPixel=10)
-print(f'hard threshold: {grainsHard.size} grains')
 grainsHard = smoothBoundary(grainsHard)
 
 plot(ebsd, ipfDirection=zvector)
@@ -62,7 +59,6 @@ mtexTitle('Hard threshold')
 
 # +
 grainsHardMCL = calcGrains(ebsd.copy(), mcl=(1.2, 4), angle=10 * degree, minPixel=10)
-print(f'hard threshold + MCL: {grainsHardMCL.size} grains')
 grainsHardMCL = smoothBoundary(grainsHardMCL)
 
 hold(True)
@@ -76,12 +72,11 @@ mtexTitle('Hard threshold + MCL')
 # boundary-strength information.
 #
 # The soft threshold [`gbcSoft`](gbcSoft.html) supplies that information. Its connectivity
-# falls gradually around the threshold instead of jumping. It takes the threshold angle
-# and the width of the transition.
+# falls gradually around the threshold instead of jumping. It takes the threshold angle and
+# the width of the transition.
 
 # +
-grainsSoft = calcGrains(ebsd.copy(), criterion=gbcSoft(1 * degree, 0.5 * degree), minPixel=10)
-print(f'soft threshold: {grainsSoft.size} grains')
+grainsSoft = calcGrains(ebsd.copy(), gbcSoft(1 * degree, 0.5 * degree), minPixel=10)
 grainsSoft = smoothBoundary(grainsSoft)
 
 hold(True)
@@ -96,8 +91,7 @@ mtexTitle('Soft threshold without MCL')
 # strengths. The shift alone raises the count from 19 to 40 grains.
 
 # +
-grainsSoftMCL = calcGrains(ebsd.copy(), mcl=(1.2, 4), criterion=gbcSoft(1 * degree, 0.5 * degree), minPixel=10)
-print(f'soft threshold + MCL: {grainsSoftMCL.size} grains')
+grainsSoftMCL = calcGrains(ebsd.copy(), gbcSoft(1 * degree, 0.5 * degree), mcl=(1.2, 4), minPixel=10)
 grainsSoftMCL = smoothBoundary(grainsSoftMCL)
 
 plot(ebsd, ipfDirection=zvector)
@@ -112,43 +106,51 @@ mtexTitle('Soft threshold + MCL')
 # boundaries does produce them: at half a degree the same region shatters into 214 grains,
 # against the 45 returned here. The important change is not the nominal angle but the
 # pairing of graded connectivity with global clustering.
-#
+
 # ## The inflation power
 #
 # Of the two MCL parameters, the inflation power is the one to tune. It sets how sharply
 # the walk is forced onto its likely paths. A larger value generally breaks the graph into
 # more and smaller clusters.
 
-for p in [1.1, 1.4, 1.8]:
-  grains = calcGrains(ebsd.copy(), mcl=(p, 4), criterion=gbcSoft(1 * degree, 0.5 * degree), minPixel=10)
-  print(f'inflation {p:.1f}: {grains.size} grains')
+newMtexFigure(layout=[1, 3])
+for k, p in enumerate([1.1, 1.4, 1.8]):
+  if k > 0:
+    nextAxis()
+  grains = calcGrains(ebsd.copy(), gbcSoft(1 * degree, 0.5 * degree), mcl=(p, 4), minPixel=10)
+  plot(ebsd, ipfDirection=zvector, micronbar=False)
+  hold(True)
+  plot(smoothBoundary(grains).boundary, lineWidth=2)
+  hold(False)
+  mtexTitle(f'p = {p}')
 
-# The count rises from 45 grains at `p = 1.1` to 52 at `p = 1.8`. This is a parameter
-# check, not a target supplied to MCL. Inspect the boundaries as well as the count, because
-# a finer partition is not automatically a more physical one.
+# A larger power splits a few more small grains off, mostly in the middle of the map, while
+# the large grains keep their boundaries. Judge the boundaries rather than the number
+# of grains, because a finer partition is not automatically a more physical one.
 #
 # The second parameter limits the number of MCL iterations and defaults to 4. Raising it
 # changes the result very little and costs a great deal. The transition matrix fills in as
-# the walk expands, so on this map eight iterations take about twelve times as long as four
-# and return two grains more.
-#
+# the walk expands, so on this map eight iterations take more than ten times as long as four
+# and return one grain more.
+
 # ## When to use it
 #
-# MCL is a global clustering step. It does not decide from one pixel pair in isolation,
-# but from how the weighted graph hangs together. This is useful in deformed material,
-# where no single threshold angle separates every physical boundary without also cutting
-# through bent lattices.
+# MCL is a global clustering step. It does not decide from one pixel pair in isolation, but
+# from how the weighted graph hangs together. This is useful in deformed material, where no
+# single threshold angle separates every physical boundary without also cutting through
+# bent lattices.
 #
-# MCL is not the only global approach in MTEX. The criterion `gbcFMC` reaches a comparable
-# segmentation of this map in a fraction of the time and needs no threshold angle. See
-# [Grain Reconstruction](GrainReconstruction.html) for that route.
+# MCL is not the only global approach in MTEX. The criterion
+# [`gbcFMC`](gbcFMC.gbcFMC.html) reaches a comparable segmentation of this map in a fraction
+# of the time and needs no threshold angle. See
+# [Grain Boundary Criteria](GrainReconstructionAdvanced.html) for that route.
 #
 # MCL remains the more flexible option. It clusters the weights produced by
 # [`gbcSoft`](gbcSoft.html), [`gbcCustom`](gbcCustom.html), or a criterion of your own
 # without needing to know what those weights mean. Since expansion can make the sparse
 # transition matrix much denser, test the method on a representative subregion before
 # applying it to a large map.
-#
+
 # ## References
 #
 # * S. van Dongen, "Graph clustering via a discrete uncoupling process", *SIAM Journal on
@@ -160,3 +162,13 @@ for p in [1.1, 1.4, 1.8]:
 #   Specification of the MTEX algorithm", *Ultramicroscopy* 111 (2011), 1720-1733,
 #   [doi:10.1016/j.ultramic.2011.08.002](https://doi.org/10.1016/j.ultramic.2011.08.002).
 #   This paper describes the spatial graph from which MTEX reconstructs grains.
+
+# ## Technical details
+#
+# `calcGrains` marks the pixels of the grains that `minPixel` drops notIndexed in the map it
+# is given, so every reconstruction on this page runs on `ebsd.copy()` and the map drawn
+# under the boundaries stays the measured one. `calcGrains` has no keyword `soft`; MATLAB's
+# `'soft',[1 0.5]*degree` is the criterion `gbcSoft(1 * degree, 0.5 * degree)`.
+#
+# The grain counts the text quotes, 19, 40, 45 and 214, are MATLAB's and the port's alike.
+# Eight MCL iterations return 46 grains, where MATLAB's return 47.

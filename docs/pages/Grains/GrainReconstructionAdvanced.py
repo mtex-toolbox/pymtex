@@ -1,12 +1,8 @@
-# # Advanced Grain Reconstruction
+# # Grain Boundary Criteria
 #
-# [Grain Reconstruction](GrainReconstruction.html) introduced the threshold angle,
-# `alpha`, and `minPixel`. This page shows how to replace parts of the reconstruction
-# rather than tune those three settings.
-#
-# A *grain* is a phase-homogeneous, spatially connected region of EBSD pixels produced by
-# segmentation. This page assumes that definition and the basic reconstruction workflow.
-# If misorientation is new to you, first see
+# [Grain Reconstruction](GrainReconstruction.html) separates two neighbouring pixels of one
+# phase when their misorientation exceeds a threshold angle. This page shows how to replace
+# that rule rather than tune its angle. If misorientation is new to you, first see
 # [Misorientation Theory](MisorientationTheory.html).
 #
 # It helps to separate `calcGrains` into three operations:
@@ -15,15 +11,16 @@
 # 2. assign a connectivity to each pair of neighbouring cells
 # 3. collect connected cells into grains
 #
-# The first sections replace the second operation. The later sections compare two spatial
-# decompositions used by the first. Denoising orientations and filling missing
-# orientations are separate preprocessing decisions; see
+# This page replaces the second operation. The first, which also decides how `notIndexed`
+# regions are closed, is the subject of
+# [Cracks, Pores and Pockets](GrainReconstructionCracks.html).
+# [Markovian Clustering](GrainReconstructionMCL.html) replaces the third. Denoising
+# orientations and filling missing orientations are separate preprocessing decisions; see
 # [Denoising Orientation Maps](EBSDDenoising.html) and
 # [Fill Missing Data in Orientation Maps](EBSDFilling.html).
 #
-# We use the same subregion of the forsterite data set as the basic page.
-
-import time
+# We use the same subregion of the forsterite data set as
+# [Grain Reconstruction](GrainReconstruction.html).
 
 import numpy as np
 
@@ -31,15 +28,15 @@ from mtex import *
 
 # +
 plottingConvention.default('y↑→x')
-ebsd = mtexdata('forsterite')
+ebsd = mtexdata('forsterite', verbose=False)
 ebsd = ebsd[ebsd.inpolygon(np.array([5, 2, 10, 5]) * 1e3)]
 # -
 
 # ## The grain boundary criterion
 #
-# A `grainBoundaryCriterion` evaluates arrays of neighbouring pixel indices at once. It
-# returns one connectivity per pair, from `0` for separated to `1` for fully connected.
-# The discrete angle criterion uses three values:
+# A [`grainBoundaryCriterion`](grainBoundaryCriterion.html) evaluates arrays of
+# neighbouring pixel indices at once. It returns one connectivity per pair, from `0` for
+# separated to `1` for fully connected. The discrete angle criterion uses three values:
 #
 # * `1` means no boundary
 # * `0.5` means a boundary drawn inside a connected grain
@@ -47,27 +44,21 @@ ebsd = ebsd[ebsd.inpolygon(np.array([5, 2, 10, 5]) * 1e3)]
 #
 # Without clustering, every positive connectivity joins the graph used to form grains. A
 # connectivity at or below `0.5` is also drawn as a boundary. A continuous criterion can
-# therefore draw a boundary between two cells that remain connected through the grain.
-# The soft-threshold example below makes this distinction visible.
+# therefore draw a boundary between two cells that remain connected through the grain. The
+# soft-threshold example below makes this distinction visible.
 #
-# Normally `calcGrains` constructs a criterion from its options. It also accepts a
-# criterion object directly. These calls perform the same reconstruction, so their
-# summaries would only repeat one another.
+# Normally [`calcGrains`](EBSD.calcGrains.html) constructs a criterion from its options. It
+# also accepts a criterion object directly, so this call is the same as
+# `calcGrains(ebsd, angle=10 * degree, minPixel=5)`.
 
-# +
-ebsdUniform = ebsd.copy()
-grainsUniform = calcGrains(ebsdUniform, angle=10 * degree, minPixel=5)
-ebsdFromObject = ebsd.copy()
-grainsFromObject = calcGrains(ebsdFromObject, gbcAngle(10 * degree), minPixel=5)
+grainsUniform = calcGrains(ebsd.copy(), gbcAngle(10 * degree), minPixel=5)
 
-print(f'Option and criterion object give identical grain ids: {int(np.array_equal(ebsdUniform.grainId, ebsdFromObject.grainId))}')
-# -
-
-# MTEX supplies `gbcAngle`, `gbcSoft`, `gbcCustom`, `gbcVariants`, and `gbcFMC`. The
-# default is `gbcAngle`. The [basic page](GrainReconstruction.html) uses `gbcFMC` for
-# deformed microstructures. The criterion `gbcVariants` separates variant ids during
-# [parent grain reconstruction](MaParentGrainReconstruction.html). The three remaining
-# alternatives are developed here.
+# MTEX supplies [`gbcAngle`](gbcAngle.html), [`gbcSoft`](gbcSoft.html),
+# [`gbcCustom`](gbcCustom.html), [`gbcVariants`](gbcVariants.html), and
+# [`gbcFMC`](gbcFMC.gbcFMC.html). The default is `gbcAngle`. The criterion `gbcVariants`
+# separates variant ids during
+# [parent grain reconstruction](MaParentGrainReconstruction.html). The other alternatives
+# are developed here.
 
 # ## Phase-dependent thresholds
 #
@@ -76,10 +67,10 @@ print(f'Option and criterion object give identical grain ids: {int(np.array_equa
 
 ebsd.CSList
 
-# The first entry is `notIndexed`. It is never used as an angular threshold, but it must
-# be present. The other four entries belong to the four minerals. Here forsterite, the
-# phase that carries the deformation in this specimen, is separated at 5 degrees. The
-# other phases keep the 10 degree threshold.
+# The first entry is `notIndexed`. It is never used as an angular threshold, but it must be
+# present. The other four entries belong to the four minerals. Here forsterite, the phase
+# that carries the deformation in this specimen, is separated at 5 degrees. The other
+# phases keep the 10 degree threshold.
 
 # +
 threshold = [10 * degree,   # notIndexed, never used
@@ -90,16 +81,27 @@ threshold = [10 * degree,   # notIndexed, never used
 
 grainsPhase = calcGrains(ebsd.copy(), angle=threshold, minPixel=5)
 
-print(f"Forsterite grains: uniform 10 degree = {len(grainsUniform['Forsterite'])}; phase-dependent = {len(grainsPhase['Forsterite'])}")
+newMtexFigure(layout=[2, 1])
+plot(ebsd, micronbar=False, legend=False)
+hold(True)
+plot(smoothBoundary(grainsUniform).boundary, lineWidth=1)
+hold(False)
+mtexTitle('10 degree for every phase')
+nextAxis()
+plot(ebsd, micronbar=False, legend=False)
+hold(True)
+plot(smoothBoundary(grainsPhase).boundary, lineWidth=1)
+hold(False)
+mtexTitle('5 degree for forsterite')
 # -
 
-# The printed counts show that the lower forsterite threshold splits that phase more
-# finely. The other phases use exactly the same criterion as in the uniform
+# The lower threshold adds boundaries inside the blue forsterite grains and splits them
+# more finely. The other phases use exactly the same criterion as in the uniform
 # reconstruction and are unchanged.
 #
 # An entry may itself be a pair `[highAngle, lowAngle]`. The first angle separates grains;
-# the second records internal boundaries. See
-# [Subgrain Boundaries](SubGrainBoundaries.html) for that distinction.
+# the second records internal boundaries. See [Subgrain Boundaries](SubGrainBoundaries.html)
+# for that distinction.
 
 # ## Soft thresholds
 #
@@ -107,39 +109,41 @@ print(f"Forsterite grains: uniform 10 degree = {len(grainsUniform['Forsterite'])
 # remain together, while pixels 10.1 degrees apart separate, although the physical
 # distinction is unlikely to be that sharp.
 #
-# `gbcSoft` replaces the step with an error function. Its two parameters are the centre
-# angle and transition width. Connectivity then decreases gradually across the band.
+# [`gbcSoft`](gbcSoft.html) replaces the step with an error function. Its two parameters
+# are the centre angle and transition width. Connectivity then decreases gradually across
+# the band.
 
 # +
-grainsSoft = calcGrains(ebsd.copy(), gbcSoft(10 * degree, 2 * degree), minPixel=5)
-grainsHard14 = calcGrains(ebsd.copy(), angle=14 * degree, minPixel=5)
+grainsSoft = smoothBoundary(calcGrains(ebsd.copy(), gbcSoft(10 * degree, 2 * degree), minPixel=5))
 
-softPhaseCounts = np.bincount(grainsSoft.phaseId, minlength=len(ebsd.CSList))
-hardPhaseCounts = np.bincount(grainsHard14.phaseId, minlength=len(ebsd.CSList))
-
-print(f'Soft [10 2] and hard 14 degree phase counts agree: {int(np.array_equal(softPhaseCounts, hardPhaseCounts))}')
-print(f'Soft-criterion boundary segments inside grains: {len(grainsSoft.innerBoundary)}')
+plot(ebsd, micronbar=False, legend=False)
+hold(True)
+plot(grainsSoft.boundary, lineWidth=1)
+plot(grainsSoft.innerBoundary, lineWidth=2, lineColor='red')
+hold(False)
 # -
 
 # On its own, the soft criterion still forms grains from positive graph connections. The
 # error function reaches numerical zero only after its transition has saturated, so this
-# example merely raises the effective splitting angle. Its phase counts match a hard 14
-# degree threshold.
+# example merely raises the effective splitting angle. It returns as many grains of each
+# phase as a hard 14 degree threshold.
 #
 # The fractional values still record the transition band. A pair past the centre can have
-# a boundary drawn while remaining connected inside its grain. Those weights become useful
-# when [Markovian Clustering](GrainReconstructionMCL.html) replaces connected components
-# with a weighted graph clustering.
+# a boundary drawn while remaining connected inside its grain; these are the red segments
+# ending inside a grain. Those weights become useful when
+# [Markovian Clustering](GrainReconstructionMCL.html) replaces connected components with a
+# weighted graph clustering.
 
 # ## Segmenting by another per-pixel property
 #
-# `gbcCustom` separates neighbouring pixels when a supplied per-pixel property differs by
-# more than a threshold. The property may be numeric, a `vector3d`, or a `quaternion`.
+# [`gbcCustom`](gbcCustom.html) separates neighbouring pixels when a supplied per-pixel
+# property differs by more than a threshold. The property may be numeric, a
+# [`vector3d`](vector3d.vector3d.html), or a [`quaternion`](quaternion.quaternion.html).
 # Vectors and quaternions are compared by their angle.
 #
-# The custom criterion compares only that property; it does not add a phase check. Subset
-# a multiphase map to one phase, as below, or enforce phase separation in a criterion of
-# your own. This keeps the resulting grains phase-homogeneous.
+# The custom criterion compares only that property; it does not add a phase check. Subset a
+# multiphase map to one phase, as below, or enforce phase separation in a criterion of your
+# own. This keeps the resulting grains phase-homogeneous.
 #
 # Here grains are defined by their c-axis alone. Two forsterite pixels may belong to the
 # same grain whenever their c-axes agree, regardless of the rotation about that axis.
@@ -150,12 +154,11 @@ cAxis = fo.orientations * Miller(0, 0, 1, fo.CS)
 
 grainsC = calcGrains(fo.copy(), gbcCustom(cAxis, 10 * degree, antipodal=True), minPixel=5)
 grainsA = calcGrains(fo.copy(), angle=10 * degree, minPixel=5)
-
-print(f'Full-orientation grains: {len(grainsA)}; c-axis grains: {len(grainsC)}')
 # -
 
-# The flag `antipodal` is passed to `angle`. It makes the c-axis an axis rather than a
-# direction. Without it, opposite senses of the same axis would be treated as different.
+# The keyword `antipodal` is passed to [`angle`](vector3d.angle.html). It makes the c-axis
+# an axis rather than a direction. Without it, opposite senses of the same axis would be
+# treated as different.
 #
 # Draw the ordinary reconstruction in black and the c-axis reconstruction in red. Black
 # segments that remain visible mark boundaries across which the c-axes agree but the
@@ -172,20 +175,20 @@ plot(grainsC.boundary, lineWidth=1, lineColor='red')
 hold(False)
 # -
 
-# Only a few black segments remain on this specimen. The printed counts show that 69
-# full-orientation grains become 66 c-axis grains. Such mergers would be more common in a
-# material with a strong fibre texture.
+# Only a few black segments remain on this specimen, so the c-axis joins hardly any grains.
+# Such mergers would be more common in a material with a strong fibre texture.
 
 # ## Writing your own criterion
 #
-# A custom criterion is a subclass of `grainBoundaryCriterion`. Implement the method
-# `connectivity(ebsd, i, j)`. The arrays `i` and `j` list neighbouring pixel indices and
+# A custom criterion is a subclass of
+# [`grainBoundaryCriterion`](grainBoundaryCriterion.html). Implement the method
+# `evaluate(self, ebsd, i, j)`. The arrays `i` and `j` list neighbouring pixel indices and
 # the output must have the same size.
 #
-# This example requires both a small misorientation and adequate band contrast. The
-# second condition stops a grain from leaking through a chain of poorly indexed pixels.
-# The value `minBC = 50` is specific to the data and acquisition settings; inspect the
-# band-contrast distribution before choosing it.
+# This example requires both a small misorientation and adequate band contrast. The second
+# condition stops a grain from leaking through a chain of poorly indexed pixels. The value
+# `minBC = 50` is specific to the data and acquisition settings; inspect the band-contrast
+# distribution before choosing it.
 #
 # ```python
 # class gbcAngleAndBC(grainBoundaryCriterion):
@@ -193,14 +196,14 @@ hold(False)
 #   def __init__(self, threshold=10 * degree, minBC=50):
 #     self.threshold, self.minBC = threshold, minBC
 #
-#   def connectivity(self, ebsd, i, j):
+#   def evaluate(self, ebsd, i, j):
 #
 #     # delegate the misorientation part
-#     out = gbcAngle(self.threshold).connectivity(ebsd, i, j)
+#     out = gbcAngle(self.threshold).evaluate(ebsd, i, j)
 #
 #     # veto connections through low band contrast
-#     bad = (ebsd.bc.reshape(-1)[i] < self.minBC) | (ebsd.bc.reshape(-1)[j] < self.minBC)
-#     out[bad] = 0
+#     bc = ebsd.bc.reshape(-1)
+#     out[(bc[i] < self.minBC) | (bc[j] < self.minBC)] = 0
 #     return out
 # ```
 #
@@ -209,108 +212,175 @@ hold(False)
 # ```python
 # grains = calcGrains(ebsd, gbcAngleAndBC(), minPixel=5)
 # ```
+#
+# A criterion that needs information from the whole map computes it in its constructor, as
+# `gbcCustom` takes the per-pixel property it compares.
 
-# ## The spatial decomposition
+# ## Grain reconstruction in heavily deformed microstructures
 #
-# The option `alpha` changes the first reconstruction operation: the spatial support from
-# which cells are built. By default, MTEX closes the indexed region with a raster disk
-# whose radius is `alpha` pixel spacings. A `notIndexed` region narrower than `2*alpha` is
-# crossed by surrounding cells; a wider region remains a separate `notIndexed` grain. The
-# default is `alpha = 3.1`.
+# The threshold angle rests on one assumption: that a misorientation between two
+# neighbouring pixels means the same thing everywhere on the map. A single threshold should
+# then separate "inside a grain" from "across a grain boundary". In a heavily deformed
+# material that assumption fails from both sides. Inside a grain the lattice is bent. Small
+# neighbour-to-neighbour changes can accumulate to tens of degrees across it. Between two
+# grains, the misorientation may be below any threshold one would call high angle.
 #
-# The work of raster closing grows with the area of the disk. MATLAB's flag `'delaunay'`
-# instead computes a Delaunay triangulation of the indexed pixels and keeps a triangle
-# when its circumradius is at most `alpha` pixel spacings, an exact alpha complex whose
-# cost changes little as `alpha` grows; that route is not part of this port, the closing
-# here is by a distance transform whose cost does not grow with the disk either.
+# We use an austenitic steel deformed in situ. It was indexed by spherical pattern matching
+# rather than by the Hough transform. Its orientation noise is about 0.1 degree. This is
+# roughly one order of magnitude below that of a typical Hough-indexed map, so the
+# deformation substructure is resolved.
 
 # +
-t = time.time()
-grainsRaster = calcGrains(ebsd.copy(), angle=10 * degree, minPixel=5, alpha=60)
-print(f'Elapsed time is {time.time() - t:.3f} seconds.')
+plottingConvention.default('y↓→x')
+ebsd = mtexdata('EMSphinx', verbose=False)
+
+# the deformed austenite
+ebsd = ebsd['Iron fcc']
+
+plot(ebsd, ipfDirection=zvector)
 # -
 
-# ## Diagnose the `notIndexed` regions first
-#
-# Choosing one `alpha` for a whole map need not be guesswork. `calcGrains` returns
-# connected `notIndexed` areas as grains, so their size and shape can be inspected with
-# the tools from [Shape Parameters](ShapeParameters.html). Setting `alpha = 0` closes
-# nothing, so narrow `notIndexed` areas stay where they are instead of being absorbed into
-# their neighbours.
+# The colour gradients within the elongated grains show the bent lattice. We zoom into a
+# smaller region to see what a threshold makes of it.
 
 # +
-grainsOpen = calcGrains(ebsd.copy(), angle=10 * degree, alpha=0)
-notIndexedGrains = grainsOpen['notIndexed']
-notIndexedGrains
+region = [40, 30, 80, 60]
+ebsd = ebsd[ebsd.inpolygon(region)]
+
+plot(ebsd, ipfDirection=zvector)
 # -
 
-# Pixel counts give a first scale estimate. The equivalent-circle radius of a region with
-# `n` pixels is `sqrt(n/pi)` pixel spacings.
+# At the usual 10 degree threshold, the reconstruction misses every boundary below that
+# angle. The figure shows several such low-angle boundaries with no black line on them.
 
 # +
-numPixel = notIndexedGrains.numPixel
-print(f'median pixels: {np.median(numPixel):g}, 99th percentile: {np.nanquantile(numPixel, 0.99):g}, '
-      f'maximum: {np.max(numPixel)}, maximum equivalent radius in pixels: {np.sqrt(np.max(numPixel) / np.pi):.2f}')
+grains = smoothBoundary(calcGrains(ebsd.copy(), angle=10 * degree, minPixel=10))
+
+plot(ebsd, ipfDirection=zvector)
+hold(True)
+plot(grains.boundary, lineWidth=1.5)
+hold(False)
 # -
 
-# The table shows that most areas are isolated failed measurements, while a few are
-# regions in their own right. The largest contains 355 pixels and has an equivalent-circle
-# radius of about 10.6 pixels. This radius suggests the scale to inspect; it does not
-# predict the closing value by itself. Closing responds to the narrowest width and
-# therefore also to shape.
-#
-# The ratio below is a quick size-and-compactness diagnostic. It is high for large,
-# compact blobs and low for small or ragged areas. It is not a scale-free compactness
-# measure because the numerator grows with area and the denominator counts boundary
-# segments. Use `shapeFactor` when shape must be compared apart from size.
+# Lowering the threshold does not solve the problem. Before it reaches all the boundary
+# angles of interest, it cuts through the bent lattice inside grains. The dense black lines
+# in the next figure follow contours of the smooth orientation field rather than physical
+# grain boundaries.
 
-plot(notIndexedGrains, np.log(notIndexedGrains.numPixel / notIndexedGrains.boundarySize))
-mtexColorbar(title='log(pixels / boundary segments)')
+# +
+grains = smoothBoundary(calcGrains(ebsd.copy(), angle=0.5 * degree, minPixel=10))
 
-# High colours identify the larger, more compact holes that can justify preservation. Low
-# colours mark isolated pixels and ragged indexing failures that a closing may reasonably
-# absorb. The map is a diagnostic, not an automatic choice of `alpha`.
-#
-# A `notIndexed` pixel and an absent grid position have different experimental meanings.
-# The first is a real measurement whose pattern could not be indexed; the second has no
-# retained measurement. The spatial decomposition treats both as positions without an
-# indexed orientation, so `alpha` acts on both. Deleting measurements therefore creates a
-# gap for segmentation; it does not assign orientations there. To reconstruct
-# orientations, see [Fill Missing Data in Orientation Maps](EBSDFilling.html).
+plot(ebsd, ipfDirection=zvector)
+hold(True)
+plot(grains.boundary, lineWidth=1.5)
+hold(False)
+# -
 
-# ## Choosing the next step
+# ## Fast multiscale clustering
 #
-# Use a custom criterion when the physical separator is another per-pixel quantity. Use
-# the spatial options when the uncertainty is where the map has support. In either case,
-# repeat the reconstruction over defensible nearby settings before treating a grain count
-# or size distribution as measured.
+# The way out is to stop asking about pixel pairs in isolation. Fast multiscale clustering,
+# [`gbcFMC`](gbcFMC.gbcFMC.html), builds a hierarchy of progressively coarser pixel
+# aggregates. It fits the lattice gradient within each aggregate. It then compares the
+# residual misorientation between aggregates with their internal orientation spread. A 1
+# degree step between two uniform aggregates can therefore be a boundary. A comparable step
+# explained by bending within one grain is not. FMC has no threshold angle.
 #
-# Continue with [Markovian Clustering](GrainReconstructionMCL.html) when fractional
-# criterion weights should influence the grouping itself. The resulting boundaries and
-# their internal boundaries are developed in [Grain Boundaries](GrainBoundaries.html) and
-# [Subgrain Boundaries](SubGrainBoundaries.html). Standards for reporting EBSD grain size
-# are listed on the [basic reconstruction page](GrainReconstruction.html).
+# The keyword `fmc` selects this criterion. Its value is `cmaha`. This controls how sharply
+# an unexpected residual misorientation suppresses the coupling between two aggregates.
+# Larger values return more grains.
+
+# +
+grains = calcGrains(ebsd.copy(), fmc=0.5, minPixel=10)
+grains = smoothBoundary(grains)
+
+plot(ebsd, ipfDirection=zvector)
+hold(True)
+plot(grains.boundary, lineWidth=1.5)
+hold(False)
+# -
+
+# The low-angle boundaries missed by the 10 degree threshold now appear, without the dense
+# spurious contours produced by the 0.5 degree threshold.
+#
+# Raising `cmaha` resolves more of the substructure within those grains, including the
+# dislocation cells that carry the deformation.
+
+# +
+grains = calcGrains(ebsd.copy(), fmc=1.5, minPixel=10)
+grains = smoothBoundary(grains)
+
+plot(ebsd, ipfDirection=zvector)
+hold(True)
+plot(grains.boundary, lineWidth=1.5)
+hold(False)
+# -
+
+# Finally, we apply the same reconstruction to the full map. Unlike a local threshold
+# criterion, FMC clusters the entire map at once rather than one pixel pair at a time, which
+# is why this takes a few seconds. The keyword `verbose` prints how far the hierarchy
+# coarsened and the scales from which the final grains were read.
+
+# +
+ebsd = mtexdata('EMSphinx', verbose=False)
+ebsd = ebsd['Iron fcc']
+
+grains = calcGrains(ebsd.copy(), fmc=1.5, minPixel=10, verbose=True)
+grains = smoothBoundary(grains)
+
+plot(ebsd, ipfDirection=zvector)
+hold(True)
+plot(grains.boundary)
+hold(False)
+# -
+
+# ## Choosing a criterion
+#
+# Use a phase-dependent threshold when the phases deform differently, a custom criterion
+# when the physical separator is another per-pixel quantity, and fast multiscale clustering
+# when the lattice bends inside the grains. In every case, repeat the reconstruction over
+# defensible nearby settings before treating a grain count or size distribution as
+# measured.
 
 # ## References
 #
 # * F. Bachmann, R. Hielscher, and H. Schaeben,
 #   [Grain Detection from 2d and 3d EBSD Data - Specification of the MTEX Algorithm](https://doi.org/10.1016/j.ultramic.2011.08.002),
-#   *Ultramicroscopy* 111 (2011), 1720-1733. This paper derives the Voronoi
-#   reconstruction used by `calcGrains`.
-# * H. Edelsbrunner, D. G. Kirkpatrick, and R. Seidel,
-#   [On the Shape of a Set of Points in the Plane](https://doi.org/10.1109/TIT.1983.1056714),
-#   *IEEE Transactions on Information Theory* 29 (1983), 551-559. This paper introduces
-#   planar alpha shapes.
-# * P. Soille,
-#   [Morphological Image Analysis: Principles and Applications](https://doi.org/10.1007/978-3-662-05088-0),
-#   2nd ed., Springer, 2003. The chapters on dilation, erosion, opening, and closing
-#   provide the image-processing basis for the raster decomposition.
+#   *Ultramicroscopy* 111 (2011), 1720-1733. This paper derives the Voronoi reconstruction
+#   used by `calcGrains`.
+# * C. McMahon, B. Soe, A. Loeb, A. Vemulkar, M. Ferry, and L. Bassman,
+#   [Boundary identification in EBSD data with a generalization of fast multiscale clustering](https://doi.org/10.1016/j.ultramic.2013.04.009),
+#   *Ultramicroscopy* 133 (2013), 16-25. This paper introduces the criterion behind
+#   `gbcFMC`.
+# * R. Hielscher, F. Bartel, and T. B. Britton,
+#   [Gazing at crystal balls: Electron backscatter diffraction pattern analysis and cross correlation on the sphere](https://doi.org/10.1016/j.ultramic.2019.112836),
+#   *Ultramicroscopy* 207 (2019), 112836. This paper describes the spherical indexing of
+#   the deformed steel map. For a direct precision comparison with Hough indexing, see G.
+#   Sparks et al., *Ultramicroscopy* 222 (2021), 113187,
+#   [doi:10.1016/j.ultramic.2020.113187](https://doi.org/10.1016/j.ultramic.2020.113187).
+
+# ## Next
+#
+# [Markovian Clustering](GrainReconstructionMCL.html) continues on the same steel region and
+# lets the fractional criterion weights influence the grouping itself. The boundaries and
+# the internal boundaries a criterion draws are developed in
+# [Grain Boundaries](GrainBoundaries.html) and [Subgrain Boundaries](SubGrainBoundaries.html).
 
 # ## Technical details
 #
-# `calcGrains` writes into the map it is given, so every reconstruction here runs on
-# `ebsd.copy()` to keep the comparisons on the same map. `gbcSoft([10 2]*degree)` is
-# `gbcSoft(10 * degree, 2 * degree)`, and a custom criterion overrides `connectivity`
-# where MATLAB's overrides `doEvaluate`. The Delaunay route and the Markovian clustering
-# are not ported; the closing is a distance transform at integer radius, which absorbs
-# less than MATLAB's raster disk at small `alpha`.
+# `calcGrains` writes the grain ids into the map it is given, and `minPixel` marks the
+# pixels of the grains it culls notIndexed there. Every reconstruction on this page
+# therefore runs on `ebsd.copy()`, so that the maps drawn under the boundaries are the
+# measured ones. `gbcSoft([10 2]*degree)` is `gbcSoft(10 * degree, 2 * degree)`. A custom
+# criterion overrides `evaluate` where MATLAB's overrides `doEvaluate`, and the base class
+# has no `prepare` hook.
+#
+# Fast multiscale clustering picks its seeds in order of coupling and aggregate size, and
+# the order of the pixels decides between equal values. MATLAB stores this map with y
+# running fastest, the port with x. Taken in MATLAB's order, the zoom gives MATLAB's 55 and
+# 107 grains at `cmaha` 0.5 and 1.5 and the same hierarchy pair for pair; in the port's own
+# order it gives 56 and 113. The full map gives 1902 grains for MATLAB's 1894.
+#
+# `verbose` prints one report for every set of pixel pairs the reconstruction hands the
+# criterion: the decomposition, the segmentation and the split of the quadruple points each
+# ask it. The grains are read off the report whose hierarchy coarsens to about 1900
+# aggregates; the others see too few neighbouring pairs to coarsen at all.
