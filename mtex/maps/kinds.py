@@ -1,7 +1,7 @@
 # the kinds of the notIndexed parts the closing leaves open (MATLAB's kindOfParts in
 # spatialDecompositionGrid.m)
 #
-#   kindP, parts = kindOfParts(closed, present, outside, pixelOf, connects, override, stencil, A)
+#   kindP, parts, lab = kindOfParts(closed, present, outside, pixelOf, connects, override, stencil, A)
 #   labelCells(mask, stencil)       the connected components of a raster mask over the stencil
 #   kindCodes(kinds)                the codes of kinds given by name
 #
@@ -57,8 +57,8 @@ def _contacts(px, nb, ok, n1, n2):
 def kindOfParts(closed, present, outside, pixelOf, connects, override, stencil, A):
   """the kind of every raster cell of the notIndexed parts the closing leaves open, 1 pore, 2
   pocket, 3 crack, 4 void and 0 elsewhere, the filled cells between two parts of a crack marked
-  crack, and the table of the parts with their measures; connects(i, j) is the criterion on pairs
-  of pixels, override a code per pixel replacing the computed kind of its part"""
+  crack, the table of the parts with their measures and the part of every cell; connects(i, j) is
+  the criterion on pairs of pixels, override a code per pixel replacing the computed kind of its part"""
   from .segment import components
 
   # the criterion on pairs of raster cells, none to judge when there are no pairs
@@ -159,7 +159,7 @@ def kindOfParts(closed, present, outside, pixelOf, connects, override, stencil, 
   kindP[thin[between[nP + ct[thin] - 1]]] = CRACK
   parts = dict(id=np.arange(1, nP + 1), kind=KINDS[kind - 1], area=area, feret=feret, elong=elong, border=border,
                gap=gap, rim=rim, share=share)
-  return kindP.reshape(n1, n2), parts
+  return kindP.reshape(n1, n2), parts, lab.reshape(n1, n2)
 
 
 __all__ = []

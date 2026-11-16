@@ -15,6 +15,7 @@
 # of what it joins (M3), and the grain table over the components.
 from __future__ import annotations
 
+import copy
 from functools import partial
 
 import numpy as np
@@ -22,11 +23,11 @@ import numpy as np
 from ..geometry.symreduce import chordAngle, closestImage
 from .boundary import buildBoundary
 from .criteria import DEFAULT_ANGLE, connectivity, gbcAngle, gbcEqual, grainBoundaryCriterion
-from .decomposition import closeLattice, decompose, defaultAlpha, splitPinches
+from .decomposition import closeKinds, closeLattice, decompose, defaultAlpha, splitPinches
 from .criteria.fmc import gbcFMC
 from .grains import grain2d
 from .kernels import absorbNumba, grainKernel
-from .kinds import INDEXED, KINDS, SPECK, VOID, kindCodes, kindOfParts
+from .kinds import INDEXED, KINDS, SPECK, VOID, kindCodes
 from .lattice import STENCIL
 from .quadruple import splitQuadruplePoints
 from .segment import segment
@@ -45,7 +46,7 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
   every pixel back, edited or not; straighten draws the boundaries through
   the filled cells straight (False: along the bisectors between the pixels around them);
   removeQuadruplePoints splits every point where four pixels of a square grid meet into two
-  triple points, joining the diagonal pair that merges two grains (False keeps them); mcl and
+  triple points, joining the diagonal pair that merges two grains (False keeps them, as does fmc); mcl and
   fmc select Markov clustering and fast multiscale clustering, grainId=True joins the pixels of
   one grain id stored with the map, ebsd.prop['grainId']. The map keeps the grain ids"""
   if isinstance(angle, grainBoundaryCriterion):
@@ -66,8 +67,11 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
     crit = crit.setMinPixel(minPixel) if minPixel > 1 else crit
     minPixel = 1
   releaseAbsorbed(ebsd)
+  # the kinds of the notIndexed regions are read with the criterion too, without its report
+  quiet = copy.copy(crit)
+  quiet.verbose = False
   decomposed = partial(decompose, ebsd, alpha, backend=backend, alphaPore=alphaPore, alphaPocket=alphaPocket, alphaCrack=alphaCrack,
-                       kinds=kinds, criterion=crit, delaunay=delaunay)
+                       kinds=kinds, criterion=quiet, delaunay=delaunay)
   c = decomposed()
   # the cull changes the map the closing runs on, so it is a pass over the whole reconstruction;
   # the first sizes the grains before the pinches are split, as MATLAB's minPixelMask, and the
@@ -84,7 +88,7 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
     c, seg = straightenInFill(c, seg)
   # the diagonal ambiguity is decided on the map the grains are built from, so the split
   # runs after the cull and before anything reads the boundary
-  if removeQuadruplePoints:
+  if removeQuadruplePoints and crit.evaluatesPairs:
     c, seg = splitQuadruplePoints(c, seg, ebsd, crit, backend)
   grains = grainTable(seg, ebsd, buildBoundary(c, seg, ebsd), buildBoundary(c, seg, ebsd, inner=True))
   checkClosed(grains.boundary)
@@ -94,7 +98,7 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
 
 
 def classifyNotIndexed(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, alpha=None, kinds=None, delaunay=False, minPixel=1,
-                       **options):
+                       alphaPore=np.inf, alphaPocket=None, alphaCrack=0, **options):
   """the kinds of the notIndexed regions of a map, as calcGrains sees them; MATLAB's classifyNotIndexed
 
     kinds, parts = classifyNotIndexed(ebsd, alpha=3.1)
@@ -113,7 +117,8 @@ def classifyNotIndexed(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None
   grains for at least half of its length is a crack; one touching the edge of the scan is a void;
   one whose rim is held to 85 percent by pixels the criterion connects is a pore; the rest are
   pockets. What lies between two parts of a crack, joined to both by notIndexed pixels, is part
-  of the crack.
+  of the crack. The parts left open by the closings of their kinds are classified again until
+  nothing changes, and a pixel has the kind of the last part it was open in.
 
   Input
     ebsd - EBSD on a lattice
@@ -130,6 +135,7 @@ def classifyNotIndexed(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None
     threshold - the same as angle, which it replaces when given
     criterion - a grainBoundaryCriterion instead of the angle
     kinds - a kind per pixel replacing the computed kind of every part it covers
+    alphaPore, alphaPocket, alphaCrack - the closing radii of the kinds, as calcGrains
     minPixel - the grains below it are culled first, as calcGrains culls them, which takes a
         reconstruction; the other keywords of calcGrains go to it
   See also
@@ -141,17 +147,22 @@ def classifyNotIndexed(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None
   # the map calcGrains decomposes, with the grains below minPixel culled
   if minPixel > 1:
     ebsd = ebsd.copy()
-    calcGrains(ebsd, angle, threshold, criterion, minPixel=minPixel, alpha=alpha, kinds=kinds, delaunay=delaunay, **options)
+    calcGrains(ebsd, angle, threshold, criterion, minPixel=minPixel, alpha=alpha, kinds=kinds, delaunay=delaunay, alphaPore=alphaPore,
+               alphaPocket=alphaPocket, alphaCrack=alphaCrack, **options)
   # an indexed pixel without rotation is notIndexed, as in calcGrains
   present = ebsd.isIndexed.reshape(-1) & ~np.isnan(ebsd.rotations.data.reshape(-1, 4)[:, 0])
-  closed, isPresent, outside, pixelOf, lo = closeLattice(l, l.plane.to2d(ebsd.pos.data.reshape(-1, 3)), present, defaultAlpha(alpha, delaunay),
-                                                         None if ebsd._pad is None else ~ebsd._pad.reshape(-1), delaunay=delaunay)[:5]
+  alpha = defaultAlpha(alpha, delaunay)
+  radii = (alphaPore, alpha if alphaPocket is None else alphaPocket, alphaCrack)
+  closed, isPresent, outside, pixelOf, lo, _, rMin = closeLattice(l, l.plane.to2d(ebsd.pos.data.reshape(-1, 3)), present, alpha,
+                                                                  None if ebsd._pad is None else ~ebsd._pad.reshape(-1),
+                                                                  max(a for a in (alpha, *radii) if np.isfinite(a)), delaunay)
 
   # the criterion on pairs of pixels
   def connects(i, j):
     return np.asarray(connectivity(crit, ebsd, i, j)) > 0
 
-  k, parts = kindOfParts(closed, isPresent, outside, pixelOf, connects, kindCodes(kinds), STENCIL[l.shape], l.A)
+  k, parts = closeKinds(closed, isPresent, outside, pixelOf, connects, kindCodes(kinds), STENCIL[l.shape], l.A, alpha, radii, rMin,
+                        l.dxy / 100)[2:]
   k = np.where(isPresent, INDEXED, np.where(k > 0, k, np.where(outside, VOID, SPECK)))
   return KINDS[k[l.ij[:, 0] - lo[0], l.ij[:, 1] - lo[1]] - 1].reshape(ebsd.shape), parts
 

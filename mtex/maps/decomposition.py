@@ -376,6 +376,37 @@ def closeLattice(l, P, present, alpha=3.1, measured=None, rMax=None, delaunay=Fa
   return closed, isPresent, outside, pixelOf, lo, cellPos, None
 
 
+def closeKinds(closed, isPresent, outside, pixelOf, connects, kinds, st, A, alpha, radii, rMin=None, tol=0):
+  """a kind's radius replaces alpha on the cells of its kind: below alpha it reopens what the
+  closing filled, 0 leaves the kind open, inf fills it whole; what it closes stays closed. A
+  closing that cuts a part apart leaves pieces of another kind, so the parts left open are
+  classified again until no cell changes. The closing, the cells a kind's radius filled, the kind
+  of every cell in the last part it was open in, and the parts whenever their kind was new"""
+  dxy = (np.linalg.norm(A[:, 0]) + np.linalg.norm(A[:, 1])) / 2
+  closed, prev = closed.copy(), None
+  byKind, K = np.zeros(closed.size, dtype=bool), np.zeros(closed.size, dtype=np.int8)
+  parts = []
+  while prev is None or not np.array_equal(closed, prev):
+    prev = closed.copy()
+    kindP, pp, lab = kindOfParts(closed, isPresent, outside, pixelOf, connects, kinds, st, A)
+    kindP, lab = kindP.reshape(-1), lab.reshape(-1)
+    kindP[byKind] = 0   # what the closing of a kind has filled stays filled
+    new = np.unique(lab[(kindP > 0) & (kindP != K) & (lab > 0)]) - 1
+    parts.append({c: v[new] for c, v in pp.items()})
+    K[kindP > 0] = kindP[kindP > 0]
+    for k, a in enumerate(radii, 1):
+      x = np.flatnonzero(kindP == k) if a != alpha else np.zeros(0, dtype=np.int64)
+      if rMin is not None:
+        c = rMin.reshape(-1)[x] <= a * dxy + tol
+      else:
+        c = np.ones(len(x), dtype=bool) if np.isinf(a) else closedAt(x, isPresent, outside, diskOffsets(A, a * dxy, st))
+      byKind[x[c]] = True
+      closed.reshape(-1)[x] = c
+  parts = {c: np.concatenate([p[c] for p in parts]) for c in parts[0]}
+  parts["id"] = np.arange(1, len(parts["id"]) + 1)
+  return closed, byKind.reshape(closed.shape), K.reshape(closed.shape), parts
+
+
 def buildSites(l, P, present, alpha=3.1, measured=None, radii=None, connects=None, kinds=None, delaunay=False, tol=None):
   """classify every lattice cell and place the sites; radii are the closing radii of the pores,
   the pockets and the cracks the closing with alpha leaves open, each replacing alpha on the cells
@@ -390,19 +421,9 @@ def buildSites(l, P, present, alpha=3.1, measured=None, radii=None, connects=Non
   rMax = max(a for a in (alpha, *radii) if np.isfinite(a))
   closed, isPresent, outside, pixelOf, lo, cellPos, rMin = closeLattice(l, P, present, alpha, measured, rMax, delaunay, tol)
   dims = closed.shape
-  # a kind's radius replaces alpha on the cells of its kind: below alpha it reopens what the
-  # closing filled, 0 leaves the kind open, inf fills it whole; what it closes stays closed
   byKind = np.zeros(dims, dtype=bool)
   if any(a != alpha for a in radii):
-    kindP = kindOfParts(closed, isPresent, outside, pixelOf, connects, kinds, st, l.A)[0].reshape(-1)
-    for k, a in enumerate(radii, 1):
-      x = np.flatnonzero(kindP == k) if a != alpha else np.zeros(0, dtype=np.int64)
-      if rMin is not None:
-        c = rMin.reshape(-1)[x] <= a * l.dxy + tol
-      else:
-        c = np.ones(len(x), dtype=bool) if np.isinf(a) else closedAt(x, isPresent, outside, diskOffsets(l.A, a * l.dxy, st))
-      byKind.reshape(-1)[x[c]] = True
-      closed.reshape(-1)[x] = c
+    closed, byKind = closeKinds(closed, isPresent, outside, pixelOf, connects, kinds, st, l.A, alpha, radii, rMin, tol)[:2]
   closed, ext = openCorridors(closed, floodBorder(~closed, st), isPresent, outside, l.A, alpha, st, byKind, rMin, tol)
   material = ~ext
   filled = closed & ~isPresent                 # the neighbours grow into these
