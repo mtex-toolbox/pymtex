@@ -35,7 +35,7 @@ from mtex import *
 #
 # We demonstrate the distinction on the deformed austenite in the `EMSphinx` data set. This
 # is the same region used for the threshold and [`gbcFMC`](gbcFMC.gbcFMC.html) comparison
-# in [Grain Boundary Criteria](GrainReconstructionAdvanced.html).
+# in [Grain Reconstruction in Deformed Microstructures](GrainReconstructionDeformed.html).
 
 # +
 plottingConvention.default('y↓→x')
@@ -113,8 +113,8 @@ mtexTitle('Soft threshold + MCL')
 # the walk is forced onto its likely paths. A larger value generally breaks the graph into
 # more and smaller clusters.
 
-newMtexFigure(layout=[1, 3])
-for k, p in enumerate([1.1, 1.4, 1.8]):
+newMtexFigure(layout=[2, 2])
+for k, p in enumerate([1.1, 1.4, 1.8, 2.2]):
   if k > 0:
     nextAxis()
   grains = calcGrains(ebsd.copy(), gbcSoft(1 * degree, 0.5 * degree), mcl=(p, 4), minPixel=10)
@@ -128,28 +128,27 @@ for k, p in enumerate([1.1, 1.4, 1.8]):
 # the large grains keep their boundaries. Judge the boundaries rather than the number
 # of grains, because a finer partition is not automatically a more physical one.
 #
-# The second parameter limits the number of MCL iterations and defaults to 4. Raising it
-# changes the result very little and costs a great deal. The transition matrix fills in as
-# the walk expands, so on this map eight iterations take more than ten times as long as four
-# and return one grain more.
+# The second parameter limits the number of MCL iterations and defaults to 4. At a small
+# inflation power more iterations change little and cost a great deal, because the
+# transition matrix fills in as the walk expands. At p = 1.2, eight iterations take ten
+# times as long as four and return one grain more. At p = 2.2 the walk collapses onto
+# clusters of one or two pixels after five iterations. `minPixel` then removes them all,
+# and eight iterations leave almost no pixel of the map in a grain.
 
 # ## When to use it
 #
 # MCL is a global clustering step. It does not decide from one pixel pair in isolation, but
-# from how the weighted graph hangs together. This is useful in deformed material, where no
-# single threshold angle separates every physical boundary without also cutting through
-# bent lattices.
+# from how the weighted graph hangs together. On maps with known grains, MCL with a soft
+# criterion found them no better than the best threshold, and it takes several times as
+# long. For deformed material, use the threshold with `closeInnerBoundary`, the variational
+# reconstruction or fast multiscale clustering, as described in
+# [Grain Reconstruction in Deformed Microstructures](GrainReconstructionDeformed.html).
 #
-# MCL is not the only global approach in MTEX. The criterion
-# [`gbcFMC`](gbcFMC.gbcFMC.html) reaches a comparable segmentation of this map in a fraction
-# of the time and needs no threshold angle. See
-# [Grain Boundary Criteria](GrainReconstructionAdvanced.html) for that route.
-#
-# MCL remains the more flexible option. It clusters the weights produced by
-# [`gbcSoft`](gbcSoft.html), [`gbcCustom`](gbcCustom.html), or a criterion of your own
-# without needing to know what those weights mean. Since expansion can make the sparse
-# transition matrix much denser, test the method on a representative subregion before
-# applying it to a large map.
+# MCL clusters the weights produced by [`gbcSoft`](gbcSoft.html),
+# [`gbcCustom`](gbcCustom.html), or a criterion of your own without needing to know what
+# those weights mean. That makes it a tool for experimenting with a criterion of your own.
+# Since expansion can make the sparse transition matrix much denser, test the method on a
+# representative subregion before applying it to a large map.
 
 # ## References
 #
@@ -171,4 +170,5 @@ for k, p in enumerate([1.1, 1.4, 1.8]):
 # `'soft',[1 0.5]*degree` is the criterion `gbcSoft(1 * degree, 0.5 * degree)`.
 #
 # The grain counts the text quotes, 19, 40, 45 and 214, are MATLAB's and the port's alike.
-# Eight MCL iterations return 46 grains, where MATLAB's return 47.
+# At p = 1.2 eight iterations return 46 grains for the 45 of four in 13 times the time, and
+# at p = 2.2 they leave 802 indexed pixels in a grain.

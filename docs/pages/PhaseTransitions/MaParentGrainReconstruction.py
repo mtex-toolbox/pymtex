@@ -22,9 +22,13 @@ ebsd = mtexdata('martensite', verbose=False)
 # A grain is a phase-homogeneous, spatially connected region of EBSD pixels produced by
 # segmentation. A 3-degree threshold separates the child grains. Grains with fewer than two
 # pixels are removed during segmentation.
+# Many boundaries between neighbouring martensite grains stop short of another boundary, so
+# the two grains stay connected around the open end. The keyword `closeInnerBoundary` closes
+# such gaps and separates the grains, see
+# [Grain Reconstruction in Deformed Microstructures](GrainReconstructionDeformed.html).
 
 # +
-grains = calcGrains(ebsd, angle=3 * degree, minPixel=2, alpha=12)
+grains = calcGrains(ebsd, angle=3 * degree, minPixel=2, alpha=12, closeInnerBoundary=True)
 
 plot(ebsd['Iron bcc'], ipfDirection=zvector, figSize='large')
 hold(True)
@@ -54,7 +58,7 @@ job
 
 # The displayed summary reports parent and child grain counts, their areas, and the fraction
 # of input child grains already transformed. It also reports four quintiles of the boundary OR
-# misfit. For the initial Kurdjumov-Sachs (KS) guess these are 2.51, 3.49, 4.41, and 5.35
+# misfit. For the initial Kurdjumov-Sachs (KS) guess these are 2.28, 3.26, 4.18, and 5.14
 # degrees, as printed below.
 #
 # ## Fit the parent-to-child orientation relationship
@@ -85,8 +89,8 @@ plt.legend()
 job
 # -
 
-# The fitted OR is 2.5 degrees from the ideal Nishiyama-Wassermann OR. Its first misfit
-# quintile is 1.2 degrees, rather than 2.5 degrees. The fitted histogram is therefore shifted
+# The fitted OR is 2.4 degrees from the ideal Nishiyama-Wassermann OR. Its first misfit
+# quintile is 1.2 degrees, rather than 2.3 degrees. The fitted histogram is therefore shifted
 # towards smaller disorientations.
 #
 # The earlier version of this page said that `calcParent2Child` stored these values in
@@ -180,7 +184,7 @@ plot(job.parentGrains, ipfDirection=zvector)
 # -
 
 # The map contains transformed parent fragments rather than final parent grain footprints. The
-# strict vote transforms 10,580 child grains, leaving 65 child grains that occupy 0.65% of the
+# strict vote transforms 15,813 child grains, leaving 60 child grains that occupy 0.3% of the
 # indexed area. A manual alternative is
 # [`selectInteractive`](parentGrainReconstructor.selectInteractive.html):
 #
@@ -210,7 +214,7 @@ plot(job.parentGrains, ipfDirection=zvector)
 
 # Earlier versions passed `'tortuosity'` to `calcGBVotes` as well. That function also has no
 # such option, so it had no effect. The new parent fragments fill much of the space left by
-# the strict vote. It leaves 46 child grains, occupying 0.077% of the indexed area.
+# the strict vote. It leaves 41 child grains, occupying 0.053% of the indexed area.
 #
 # ## Merge compatible parent fragments
 #
@@ -290,7 +294,7 @@ hold(False)
 # -
 
 # The original page described this grain as parent 279. The printed `selectedParentId` checks
-# that concrete ID against the current segmentation. It is 118 in the current run, showing why
+# that concrete ID against the current segmentation. It is 115 in the current run, showing why
 # IDs should not be assumed to remain fixed across releases. The child-grain mosaic exactly
 # fills the selected parent outline.
 #
@@ -305,7 +309,7 @@ parentOri = grainSelected.meanOrientation
 variantId, packetId, _, _ = calcVariantId(parentOri, childOri, job.p2c)
 
 color = ind2color(packetId - 1)
-plotPF(childOri, color, Miller(0, 0, 1, childOri.CS), markerSize=2, all=True)
+plotPF(childOri, color, Miller(0, 0, 1, childOri.CS), markerSize=2, markerEdgeColor='none', all=True)
 
 hold(True)
 plot(parentOri.symmetrise() * Miller(0, 0, 1, parentOri.CS), markerSize=10, marker='s', markerFaceColor='w', markerEdgeColor='k',

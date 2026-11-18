@@ -22,9 +22,13 @@ ebsd = mtexdata('martensite', verbose=False)
 #
 # The 3-degree segmentation is deliberately finer than the parent structure. It removes grains
 # below five pixels and smooths the retained boundaries.
+# Many boundaries between neighbouring martensite grains stop short of another boundary, so
+# the two grains stay connected around the open end. The keyword `closeInnerBoundary` closes
+# such gaps and separates the grains, see
+# [Grain Reconstruction in Deformed Microstructures](GrainReconstructionDeformed.html).
 
 # +
-grains = calcGrains(ebsd, angle=3 * degree, minPixel=5, alpha=6.1)
+grains = calcGrains(ebsd, angle=3 * degree, minPixel=5, alpha=6.1, closeInnerBoundary=True)
 grains = smoothBoundary(grains)
 
 plot(ebsd['Iron bcc'], ipfDirection=zvector, figSize='large')
@@ -55,8 +59,7 @@ fitQuantilesInitial = np.nanquantile(initialFit, [0.2, 0.4, 0.6, 0.8])
 fitQuantilesInitial
 # -
 
-# The former page reported initial fit quintiles of 2.5, 3.5, 4.5, and 5.5 degrees. This run
-# gives 2.365, 3.372, 4.431, and 5.501 degrees.
+# The initial fit quintiles are 2.061, 3.029, 3.980, and 5.055 degrees.
 # [Parent Austenite Reconstruction](MaParentGrainReconstruction.html) shows how to overlay the
 # full histograms and map the fit onto boundary segments.
 
@@ -73,8 +76,8 @@ changeFromKS
 
 # [`calcParent2Child`](parentGrainReconstructor.calcParent2Child.html) uses the iterative
 # method of Nyyssönen and co-workers. It assumes that most measured boundaries are
-# child-to-child boundaries. The first fit quintile is 1.477 degrees, consistent with the
-# former rounded value of 1.5 degrees. The change from KS is 3.068 degrees, not 2.3 degrees.
+# child-to-child boundaries. The first fit quintile is 1.091 degrees and the change from KS is
+# 3.465 degrees.
 # The 2.3-degree value in the displayed summary is the distance to the closest rounded ideal
 # OR, so the earlier text compared two different quantities.
 #
@@ -109,8 +112,8 @@ graphWeightQuantiles
 # -
 
 # The printed count is the number of weighted neighbour relations retained by the graph:
-# 11,159 in this run. Its 10th, 50th, and 90th weight percentiles are 0.0083, 0.6600, and
-# 0.9448.
+# 24,657 in this run. Its 10th, 50th, and 90th weight percentiles are 0.3185, 0.8379, and
+# 0.9722.
 #
 # ## Read the graph on the map
 #
@@ -137,7 +140,7 @@ job.clusterGraph(inflationPower=1.6)
 job
 
 # The displayed graph summary gives clustered grains, component count, and single-grain
-# components. Here 4,413 grains form 238 components and 52 components contain only one grain.
+# components. Here 9,160 grains form 408 components and 21 components contain only one grain.
 # These are hypotheses, not yet accepted parent grains.
 #
 # ## Transform grains from the graph components
@@ -156,8 +159,8 @@ print(numGraphTransformed)
 plot(job.parentGrains, ipfDirection=zvector)
 # -
 
-# Most child grains now appear in the parent phase. The graph transforms 4,413 grains and
-# leaves 51 child grains unchanged. Neighbouring fragments with similar colours belong to graph
+# Most child grains now appear in the parent phase. The graph transforms 9,160 grains and
+# leaves 20 child grains unchanged. Neighbouring fragments with similar colours belong to graph
 # components that still await quality control and merging.
 #
 # ## Diagnose and reject weak components
@@ -192,8 +195,8 @@ plot(job.parentGrains, ipfDirection=zvector)
 # -
 
 # [`revert`](parentGrainReconstructor.revert.html) restores the measured child phase and
-# orientation for the rejected grains. The criteria flag 852 grains. Of those, 52 carry no
-# graph assignment to undo, so this call reverts 800 of them and leaves 851 child grains.
+# orientation for the rejected grains. The criteria flag 793 grains, and 792 child grains
+# remain after the call.
 # Called without an argument, `job.revert()` undoes the entire reconstruction. That full reset
 # is useful when comparing graph parameters.
 #
@@ -214,8 +217,8 @@ print(childGrainsAfterVote)
 plot(job.parentGrains, ipfDirection=zvector)
 # -
 
-# The printed sequence should decrease as the reconstructed neighbourhood expands. It is 611,
-# 390, and 190 child grains in this run. The final map fills most rejected regions without
+# The printed sequence should decrease as the reconstructed neighbourhood expands. It is 524,
+# 303, and 140 child grains in this run. The final map fills most rejected regions without
 # accepting their original weak graph assignments.
 #
 # ## Merge parent fragments and inclusions
@@ -275,7 +278,7 @@ numChildrenInSelectedParent
 #
 # `job.grainsPrior` preserves the input grains, while `job.mergeId` maps each one to its
 # current parent ID. The printed child count confirms the selected footprint can be traced back
-# to its 93 measured grains.
+# to its 263 measured grains.
 #
 # ## Reuse the common crystallographic and pixel checks
 #
@@ -294,7 +297,7 @@ pixelFitQuantiles = np.nanquantile(pixelFit, [0.5, 0.9, 0.99])
 pixelFitQuantiles
 
 # The printed fit quantiles are the compact numerical check for this graph reconstruction. The
-# median, 90th, and 99th percentiles are 2.270, 4.196, and 7.190 degrees. Low values mean the
+# median, 90th, and 99th percentiles are 1.844, 3.674, and 6.459 degrees. Low values mean the
 # measured child pixels agree with their assigned parent orientation.
 #
 # To fill remaining notIndexed or not reconstructed pixels, the earlier page segments
@@ -313,11 +316,13 @@ pixelFitQuantiles
 #
 # ## Technical Details
 #
-# The port's `calcParent2Child` gives a first quintile of 1.477 degrees and 3.068 degrees from
-# KS, for MATLAB's 1.452 and 3.095, and the counts after the fit differ from MATLAB's by a
-# few grains: 11,159 edges for 11,160, 4,413 grains in 238 components for 4,412 in 236, 852
-# grains rejected for 874, and 611, 390 and 190 child grains after the three voting passes
-# for 616, 380 and 174.
+# The segmentation with `closeInnerBoundary` gives 9,180 child grains, and the port's
+# `calcParent2Child` a first quintile of 1.091 degrees and 3.465 degrees from KS, for MATLAB's
+# 1.102 and 3.449. The counts after the fit differ from MATLAB's by a few grains: 24,657
+# edges for 24,662, 9,160 grains in 408 components for 9,160 in 413, 793 grains rejected
+# for 773, and 524, 303 and 140 child grains after the three voting passes for 513, 299 and
+# 140; the selected parent has 263 children and the pixel fit percentiles 1.844, 3.674 and
+# 6.459 degrees for MATLAB's 263 and 1.850, 3.667 and 6.434.
 #
 # ## References
 #

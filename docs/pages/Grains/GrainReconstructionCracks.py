@@ -305,7 +305,9 @@ for j, (g, label) in enumerate(zip([grainsP, grainsD], ['raster closing', 'alpha
 # ## Next
 #
 # [Grain Boundary Criteria](GrainReconstructionAdvanced.html) replaces the threshold angle
-# that decides which pixels join, for example in heavily deformed material.
+# that decides which pixels join, and
+# [Grain Reconstruction in Deformed Microstructures](GrainReconstructionDeformed.html)
+# applies it to heavily deformed material.
 # [Merging Grains](GrainMerge.html) explains merging grains by other criteria, such as a
 # twin relationship, and how an inclusion is merged into the grain around it.
 # [Grain Boundary Smoothing](GrainSmoothing.html) compares the smoothing filters.

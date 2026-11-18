@@ -54,11 +54,13 @@ ebsd = ebsd[ebsd.inpolygon(np.array([5, 2, 10, 5]) * 1e3)]
 grainsUniform = calcGrains(ebsd.copy(), gbcAngle(10 * degree), minPixel=5)
 
 # MTEX supplies [`gbcAngle`](gbcAngle.html), [`gbcSoft`](gbcSoft.html),
-# [`gbcCustom`](gbcCustom.html), [`gbcVariants`](gbcVariants.html), and
-# [`gbcFMC`](gbcFMC.gbcFMC.html). The default is `gbcAngle`. The criterion `gbcVariants`
-# separates variant ids during
-# [parent grain reconstruction](MaParentGrainReconstruction.html). The other alternatives
-# are developed here.
+# [`gbcCustom`](gbcCustom.html), [`gbcVariants`](gbcVariants.html),
+# [`gbcFMC`](gbcFMC.gbcFMC.html), and [`gbcVariational`](gbcVariational.html). The default
+# is `gbcAngle`. The criterion `gbcVariants` separates variant ids during
+# [parent grain reconstruction](MaParentGrainReconstruction.html), and `gbcFMC` and
+# `gbcVariational` are the subject of
+# [Grain Reconstruction in Deformed Microstructures](GrainReconstructionDeformed.html). The
+# other alternatives are developed here.
 
 # ## Phase-dependent thresholds
 #
@@ -130,9 +132,8 @@ hold(False)
 #
 # The fractional values still record the transition band. A pair past the centre can have
 # a boundary drawn while remaining connected inside its grain; these are the red segments
-# ending inside a grain. Those weights become useful when
-# [Markovian Clustering](GrainReconstructionMCL.html) replaces connected components with a
-# weighted graph clustering.
+# ending inside a grain. [Markovian Clustering](GrainReconstructionMCL.html) clusters these
+# weights instead of taking the connected components.
 
 # ## Segmenting by another per-pixel property
 #
@@ -216,130 +217,15 @@ hold(False)
 # A criterion that needs information from the whole map computes it in its constructor, as
 # `gbcCustom` takes the per-pixel property it compares.
 
-# ## Grain reconstruction in heavily deformed microstructures
-#
-# The threshold angle rests on one assumption: that a misorientation between two
-# neighbouring pixels means the same thing everywhere on the map. A single threshold should
-# then separate "inside a grain" from "across a grain boundary". In a heavily deformed
-# material that assumption fails from both sides. Inside a grain the lattice is bent. Small
-# neighbour-to-neighbour changes can accumulate to tens of degrees across it. Between two
-# grains, the misorientation may be below any threshold one would call high angle.
-#
-# We use an austenitic steel deformed in situ. It was indexed by spherical pattern matching
-# rather than by the Hough transform. Its orientation noise is about 0.1 degree. This is
-# roughly one order of magnitude below that of a typical Hough-indexed map, so the
-# deformation substructure is resolved.
-
-# +
-plottingConvention.default('y↓→x')
-ebsd = mtexdata('EMSphinx', verbose=False)
-
-# the deformed austenite
-ebsd = ebsd['Iron fcc']
-
-plot(ebsd, ipfDirection=zvector)
-# -
-
-# The colour gradients within the elongated grains show the bent lattice. We zoom into a
-# smaller region to see what a threshold makes of it.
-
-# +
-region = [40, 30, 80, 60]
-ebsd = ebsd[ebsd.inpolygon(region)]
-
-plot(ebsd, ipfDirection=zvector)
-# -
-
-# At the usual 10 degree threshold, the reconstruction misses every boundary below that
-# angle. The figure shows several such low-angle boundaries with no black line on them.
-
-# +
-grains = smoothBoundary(calcGrains(ebsd.copy(), angle=10 * degree, minPixel=10))
-
-plot(ebsd, ipfDirection=zvector)
-hold(True)
-plot(grains.boundary, lineWidth=1.5)
-hold(False)
-# -
-
-# Lowering the threshold does not solve the problem. Before it reaches all the boundary
-# angles of interest, it cuts through the bent lattice inside grains. The dense black lines
-# in the next figure follow contours of the smooth orientation field rather than physical
-# grain boundaries.
-
-# +
-grains = smoothBoundary(calcGrains(ebsd.copy(), angle=0.5 * degree, minPixel=10))
-
-plot(ebsd, ipfDirection=zvector)
-hold(True)
-plot(grains.boundary, lineWidth=1.5)
-hold(False)
-# -
-
-# ## Fast multiscale clustering
-#
-# The way out is to stop asking about pixel pairs in isolation. Fast multiscale clustering,
-# [`gbcFMC`](gbcFMC.gbcFMC.html), builds a hierarchy of progressively coarser pixel
-# aggregates. It fits the lattice gradient within each aggregate. It then compares the
-# residual misorientation between aggregates with their internal orientation spread. A 1
-# degree step between two uniform aggregates can therefore be a boundary. A comparable step
-# explained by bending within one grain is not. FMC has no threshold angle.
-#
-# The keyword `fmc` selects this criterion. Its value is `cmaha`. This controls how sharply
-# an unexpected residual misorientation suppresses the coupling between two aggregates.
-# Larger values return more grains.
-
-# +
-grains = calcGrains(ebsd.copy(), fmc=0.5, minPixel=10)
-grains = smoothBoundary(grains)
-
-plot(ebsd, ipfDirection=zvector)
-hold(True)
-plot(grains.boundary, lineWidth=1.5)
-hold(False)
-# -
-
-# The low-angle boundaries missed by the 10 degree threshold now appear, without the dense
-# spurious contours produced by the 0.5 degree threshold.
-#
-# Raising `cmaha` resolves more of the substructure within those grains, including the
-# dislocation cells that carry the deformation.
-
-# +
-grains = calcGrains(ebsd.copy(), fmc=1.5, minPixel=10)
-grains = smoothBoundary(grains)
-
-plot(ebsd, ipfDirection=zvector)
-hold(True)
-plot(grains.boundary, lineWidth=1.5)
-hold(False)
-# -
-
-# Finally, we apply the same reconstruction to the full map. Unlike a local threshold
-# criterion, FMC clusters the entire map at once rather than one pixel pair at a time, which
-# is why this takes a few seconds. The keyword `verbose` prints how far the hierarchy
-# coarsened and the scales from which the final grains were read.
-
-# +
-ebsd = mtexdata('EMSphinx', verbose=False)
-ebsd = ebsd['Iron fcc']
-
-grains = calcGrains(ebsd.copy(), fmc=1.5, minPixel=10, verbose=True)
-grains = smoothBoundary(grains)
-
-plot(ebsd, ipfDirection=zvector)
-hold(True)
-plot(grains.boundary)
-hold(False)
-# -
-
 # ## Choosing a criterion
 #
 # Use a phase-dependent threshold when the phases deform differently, a custom criterion
 # when the physical separator is another per-pixel quantity, and fast multiscale clustering
-# when the lattice bends inside the grains. In every case, repeat the reconstruction over
-# defensible nearby settings before treating a grain count or size distribution as
-# measured.
+# when the lattice bends inside the grains or the variational criterion when the boundaries
+# are smeared over several pixels, as in
+# [Grain Reconstruction in Deformed Microstructures](GrainReconstructionDeformed.html). In
+# every case, repeat the reconstruction over defensible nearby settings before treating a
+# grain count or size distribution as measured.
 
 # ## References
 #
@@ -351,19 +237,13 @@ hold(False)
 #   [Boundary identification in EBSD data with a generalization of fast multiscale clustering](https://doi.org/10.1016/j.ultramic.2013.04.009),
 #   *Ultramicroscopy* 133 (2013), 16-25. This paper introduces the criterion behind
 #   `gbcFMC`.
-# * R. Hielscher, F. Bartel, and T. B. Britton,
-#   [Gazing at crystal balls: Electron backscatter diffraction pattern analysis and cross correlation on the sphere](https://doi.org/10.1016/j.ultramic.2019.112836),
-#   *Ultramicroscopy* 207 (2019), 112836. This paper describes the spherical indexing of
-#   the deformed steel map. For a direct precision comparison with Hough indexing, see G.
-#   Sparks et al., *Ultramicroscopy* 222 (2021), 113187,
-#   [doi:10.1016/j.ultramic.2020.113187](https://doi.org/10.1016/j.ultramic.2020.113187).
 
 # ## Next
 #
-# [Markovian Clustering](GrainReconstructionMCL.html) continues on the same steel region and
-# lets the fractional criterion weights influence the grouping itself. The boundaries and
-# the internal boundaries a criterion draws are developed in
-# [Grain Boundaries](GrainBoundaries.html) and [Subgrain Boundaries](SubGrainBoundaries.html).
+# [Grain Reconstruction in Deformed Microstructures](GrainReconstructionDeformed.html) applies
+# the threshold, the variational reconstruction and fast multiscale clustering to a heavily
+# deformed steel. The boundaries and the internal boundaries a criterion draws are developed
+# in [Grain Boundaries](GrainBoundaries.html) and [Subgrain Boundaries](SubGrainBoundaries.html).
 
 # ## Technical details
 #
@@ -373,12 +253,3 @@ hold(False)
 # measured ones. `gbcSoft([10 2]*degree)` is `gbcSoft(10 * degree, 2 * degree)`. A custom
 # criterion overrides `evaluate` where MATLAB's overrides `doEvaluate`, and the base class
 # has no `prepare` hook.
-#
-# Fast multiscale clustering picks its seeds in order of coupling and aggregate size, and
-# the order of the pixels decides between equal values. MATLAB stores this map with y
-# running fastest, the port with x. Taken in MATLAB's order, the zoom gives MATLAB's 55 and
-# 107 grains at `cmaha` 0.5 and 1.5 and the same hierarchy pair for pair; in the port's own
-# order it gives 56 and 113. The full map gives 1902 grains for MATLAB's 1894.
-#
-# `verbose` reports the segmentation only. MATLAB also prints the four runs that judge the
-# rims of the notIndexed regions.

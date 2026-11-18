@@ -258,12 +258,13 @@ hold(False)
 #
 # [Cracks, Pores and Pockets](GrainReconstructionCracks.html) develops the treatment of
 # notIndexed regions: their kinds, a closing radius for each kind and the boundaries
-# through the filled regions. A single threshold angle fails in heavily deformed material,
-# where the lattice bends inside the grains.
-# [Grain Boundary Criteria](GrainReconstructionAdvanced.html) replaces it by fast multiscale
-# clustering, by phase-dependent or soft thresholds, by another per-pixel property or by a
-# criterion of your own. [Markovian Clustering](GrainReconstructionMCL.html) groups the
-# pixels by clustering the weighted pixel graph instead of taking its connected components.
+# through the filled regions. [Grain Boundary Criteria](GrainReconstructionAdvanced.html)
+# replaces the threshold by phase-dependent or soft thresholds, by another per-pixel
+# property or by a criterion of your own. A single threshold angle fails in heavily
+# deformed material, where the lattice bends inside the grains;
+# [Grain Reconstruction in Deformed Microstructures](GrainReconstructionDeformed.html)
+# closes the subgrain boundaries it leaves open, finds the grains as the minimiser of a
+# functional, denoises a noisy map first and uses fast multiscale clustering.
 
 # ## Technical details
 #
