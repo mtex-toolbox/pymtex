@@ -69,11 +69,10 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
   if criterion is None and fmc is not None:
     criterion = gbcFMC(fmc, verbose=verbose)
   crit = criterionOf(angle, threshold, criterion)
-  least = minPixel
-  # a criterion that absorbs the small regions itself takes minPixel instead of the cull
-  if crit.handlesMinPixel:
-    crit = crit.setMinPixel(minPixel) if minPixel > 1 else crit
-    minPixel = 1
+  # a criterion that absorbs the small regions itself takes minPixel instead of the first cull; what
+  # it leaves below minPixel, a speck of another phase, is culled as after any criterion
+  if crit.handlesMinPixel and minPixel > 1:
+    crit = crit.setMinPixel(minPixel)
   releaseAbsorbed(ebsd)
   # the kinds of the notIndexed regions are read with the criterion too, without its report
   quiet = copy.copy(crit)
@@ -84,7 +83,7 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
   # the cull changes the map the closing runs on, so it is a pass over the whole reconstruction;
   # the first sizes the grains before the pinches are split, as MATLAB's minPixelMask, and the
   # decomposition repeats until no grain re-fragments below minPixel
-  if minPixel > 1 and markUndersized(ebsd, segment(c, ebsd, crit, backend, mcl), minPixel):
+  if minPixel > 1 and not crit.handlesMinPixel and markUndersized(ebsd, segment(c, ebsd, crit, backend, mcl), minPixel):
     c = decomposed()
   while True:
     c = splitPinches(c)
@@ -94,8 +93,8 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
     c = decomposed()
   # the inner boundaries that stop inside a grain are closed, once, on the map after the cull
   if closeInnerBoundary is not False and closeInnerBoundary is not None:
-    share = 0.4 if closeInnerBoundary is True else float(closeInnerBoundary)
-    seg = closeInner(c, seg, ebsd, share, least, backend)
+    least = 0.4 if closeInnerBoundary is True else float(closeInnerBoundary)
+    seg = closeInner(c, seg, ebsd, least, minPixel, backend)
   if straighten:
     c, seg = straightenInFill(c, seg)
   # the diagonal ambiguity is decided on the map the grains are built from, so the split

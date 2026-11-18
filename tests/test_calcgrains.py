@@ -383,3 +383,13 @@ def test_each_kind_closes_with_its_own_circumradius_bound():
 def test_a_map_without_an_indexed_pixel_left_is_refused():
   with pytest.raises(ValueError, match="no indexed pixel"):
     calcGrains(blockMap(SQ3, 2, 3), angle=5 * degree, minPixel=20)
+
+
+def test_a_criterion_that_absorbs_small_regions_leaves_no_speck_of_another_phase_below_minPixel():
+  # one pixel of a second phase in a block of one orientation: the criterion cannot join it, the cull removes it
+  b = blockMap(SQ3, 1, 10, step=0)
+  ph = np.ones(100, dtype=np.int8)
+  ph[55] = 2
+  e = EBSD(b.pos, b.rotations, ph, phaseList(CS, crystalFrame("6/mmm", mineral="other")))
+  g = calcGrains(e, fmc=3, minPixel=5)
+  assert g[g.phaseId > 0].numPixel.min() >= 5
