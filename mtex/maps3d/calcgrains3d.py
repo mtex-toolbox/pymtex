@@ -28,7 +28,7 @@ from .grain3d import grain3d
 
 def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPixel=1, alpha=None, alphaPore=np.inf, alphaPocket=None,
                alphaCrack=0, kinds=None, delaunay=False, removeQuadruplePoints=True, mcl=None, fmc=None, verbose=False, backend=None,
-               grainId=False, straighten=True):
+               grainId=False, straighten=True, closeInnerBoundary=False, variational=None, share=None):
   """the grains of a map, the pixels joined across every boundary the criterion keeps; MATLAB's
   grain reconstruction from 2d and 3d EBSD data
 
@@ -39,6 +39,8 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
     grains = calcGrains(ebsd, criterion=gbcAngle(10*degree, byPhase={'Enstatite': 5*degree}))  # a threshold per phase
     grains = calcGrains(ebsd, criterion=gbcSoft(10*degree, 2*degree), mcl=(1.4, 4))  # a soft threshold and Markov clustering
     grains = calcGrains(ebsd, fmc=1.5, minPixel=10)            # fast multiscale clustering
+    grains = calcGrains(ebsd, angle=1.5*degree, closeInnerBoundary=True)  # subgrain boundaries closed
+    grains = calcGrains(ebsd, variational=1.5*degree, minPixel=10)  # the minimiser of boundary length and jumps
     grains = calcGrains(ebsd, grainId=True)                    # the grains stored with the map
 
   Two neighbouring pixels belong to one grain when the misorientation between them stays
@@ -102,6 +104,16 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
         with a soft criterion it merges grains a hard threshold would split (map of the plane)
     fmc - fast multiscale clustering with the sharpness cmaha, larger giving more grains;
         gbcFMC as the criterion takes its other parameters (map of the plane)
+    closeInnerBoundary - continue every inner boundary that stops inside a grain along the cell
+        edges to the next boundary, by the path that is short, runs along edges of larger
+        misorientation than the edges next to them and keeps the direction of the boundary;
+        True, or the least share of the boundary between the two grains this separates (0.4),
+        an inner boundary counting in full and a closing edge by that excess relative to the
+        threshold, below which they stay one grain (map of the plane)
+    variational - the jump at which a boundary pays for its length: the grains minimise
+        boundary length against orientation jumps, see gbcVariational (map of the plane)
+    share - the least share of a closed boundary that jumps by the variational delta, within
+        (0.5, 1], 0.6 by default
     verbose - report the cluster hierarchy of fast multiscale clustering
     backend - 'numba' or 'numpy', the loops of the decomposition and the segmentation; by
         default the preference 'kernels' (map of the plane)
@@ -136,17 +148,18 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
         in EBSD data with a generalization of fast multiscale clustering, Ultramicroscopy
         133 (2013) 16-25
   See also
-    GrainReconstruction, GrainReconstructionAdvanced, GrainReconstructionMCL, gbcAngle,
+    GrainReconstruction, GrainReconstructionAdvanced, GrainReconstructionDeformed, GrainReconstructionMCL, gbcAngle, gbcVariational,
     grain2d.merge, smoothBoundary"""
   # calcGrains(ebsd, 'grainId'): MATLAB's flag
   if isinstance(angle, str) and angle == "grainId":
     angle, grainId = DEFAULT_ANGLE, True
   if not isinstance(ebsd, EBSD3):
     return _calcGrains2d(ebsd, angle, threshold, criterion, minPixel, alpha, alphaPore, alphaPocket, alphaCrack, kinds, delaunay,
-                         removeQuadruplePoints, mcl, fmc, verbose, backend, grainId, straighten)
+                         removeQuadruplePoints, mcl, fmc, verbose, backend, grainId, straighten, closeInnerBoundary, variational, share)
   planar = {"alpha": alpha is not None, "alphaPore": alphaPore != np.inf, "alphaPocket": alphaPocket is not None, "alphaCrack": alphaCrack != 0,
             "kinds": kinds is not None, "delaunay": delaunay, "straighten": straighten is not True, "removeQuadruplePoints": removeQuadruplePoints is not True,
-            "mcl": mcl is not None, "fmc": fmc is not None, "verbose": verbose, "backend": backend is not None}
+            "mcl": mcl is not None, "fmc": fmc is not None, "verbose": verbose, "backend": backend is not None,
+            "closeInnerBoundary": closeInnerBoundary not in (False, None), "variational": variational is not None, "share": share is not None}
   if any(planar.values()):
     raise TypeError(f"calcGrains of a map of volumes takes no {', '.join(k for k, v in planar.items() if v)}")
   return _calcGrains3d(ebsd, angle, threshold, criterion, minPixel, grainId)

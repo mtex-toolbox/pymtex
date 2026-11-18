@@ -714,6 +714,8 @@ def decompose(ebsd, alpha=None, tol=None, backend=None, alphaPore=np.inf, alphaP
   alpha = defaultAlpha(alpha, delaunay)
   P = l.plane.to2d(ebsd.pos.data.reshape(-1, 3))
   present = ebsd.isIndexed.reshape(-1)
+  if not present.any():
+    raise ValueError("no indexed pixel is left to segment, e.g. every grain was below minPixel")
   crit = gbcAngle() if criterion is None else criterion
 
   # the criterion on pairs of pixels

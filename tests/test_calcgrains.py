@@ -378,3 +378,8 @@ def test_each_kind_closes_with_its_own_circumradius_bound():
   from test_kinds import kindsMap
   e = kindsMap()[0]
   assert [len(calcGrains(e.copy(), threshold=5 * degree, delaunay=True, **kw)) for kw in ({}, dict(alphaPore=0), dict(alphaCrack=np.inf))] == [21, 22, 17]
+
+
+def test_a_map_without_an_indexed_pixel_left_is_refused():
+  with pytest.raises(ValueError, match="no indexed pixel"):
+    calcGrains(blockMap(SQ3, 2, 3), angle=5 * degree, minPixel=20)

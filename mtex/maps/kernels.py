@@ -2172,10 +2172,109 @@ def _insideOutlinesLoop(V, flat, start, length, loopStart, box, bstart, items, x
           break
 
 
+# the cheapest path of every end of an inner boundary along the free faces to a boundary vertex
+# that is not its own: the own boundary is what lies within minLoop steps of A (CSR Aptr, Aidx)
+# from the end, an edge costs cost[fid] times 2 less the cosine of its direction to the end's,
+# and a path stops at the first boundary vertex it meets and costs at most maxGap and at most the
+# cheapest target so far. The search relaxes the vertices reached in the last round, in rounds,
+# as MATLAB's closeInnerBoundary does for all ends at once, with its ties: the first candidate of
+# a round wins a vertex, a vertex is improved by 1e-12 or more, and the first state made wins a
+# target. paths[e, :plen[e]] are the faces from the target back to the end, plen[e] = 0 where none
+# is in reach; closeinnerboundary.innerPaths runs it uncompiled as the fallback
+def _innerPathsLoop(ends, endDir, deg, Aptr, Aidx, ptr, dst, fid, edgeDir, cost, maxGap, minLoop,
+                    dist, made, prev, via, mark, queue, level, front, nxt, cw, cd, cf, cp, cand, touched, paths, plen):
+  cap = paths.shape[1]
+  for e in range(ends.shape[0]):
+    s = ends[e]
+    # the own boundary
+    qh, qt = 0, 1
+    queue[0], level[0], mark[s] = s, 0, e + 1
+    while qh < qt:
+      v, lv = queue[qh], level[qh]
+      qh += 1
+      if lv == minLoop:
+        continue
+      for t in range(Aptr[v], Aptr[v + 1]):
+        w = Aidx[t]
+        if mark[w] != e + 1:
+          mark[w] = e + 1
+          queue[qt], level[qt] = w, lv + 1
+          qt += 1
+    # the rounds of relaxation from the end
+    ex, ey = endDir[e, 0], endDir[e, 1]
+    nt, nMade, best = 1, 1, np.inf
+    touched[0], dist[s], made[s] = s, 0.0, 0
+    front[0] = s
+    nf = 1
+    while nf > 0:
+      bound = min(maxGap, best)
+      # the best candidate of every vertex reached, the first one on a tie
+      nc, nw = 0, 0
+      for a in range(nf):
+        v = front[a]
+        for t in range(ptr[v], ptr[v + 1]):
+          w = dst[t]
+          nd = dist[v] + cost[fid[t]] * (2.0 - edgeDir[t, 0] * ex - edgeDir[t, 1] * ey)
+          if nd > bound:
+            continue
+          if cand[w] < 0:
+            cand[w] = nc
+            queue[nw] = w
+            nw += 1
+          elif nd < cd[cand[w]]:
+            cand[w] = nc
+          cw[nc], cd[nc], cf[nc], cp[nc] = w, nd, fid[t], v
+          nc += 1
+      if nc == 0:
+        break
+      ws = np.sort(queue[:nw])
+      nf2 = 0
+      for a in range(nw):
+        w = ws[a]
+        c = cand[w]
+        cand[w] = -1
+        nd = cd[c]
+        if made[w] >= 0:
+          if not nd < dist[w] - 1e-12:
+            continue
+        else:
+          made[w] = nMade
+          nMade += 1
+          touched[nt] = w
+          nt += 1
+        dist[w], prev[w], via[w] = nd, cp[c], cf[c]
+        if deg[w] > 0:
+          if mark[w] != e + 1 and nd < best:
+            best = nd
+        else:
+          nxt[nf2] = w
+          nf2 += 1
+      for a in range(nf2):
+        front[a] = nxt[a]
+      nf = nf2
+    # the cheapest target, the first made on a tie
+    target, td, tm = -1, np.inf, 0
+    for a in range(nt):
+      w = touched[a]
+      if deg[w] > 0 and mark[w] != e + 1 and (dist[w] < td or (dist[w] == td and made[w] < tm)):
+        target, td, tm = w, dist[w], made[w]
+    n = 0
+    if target >= 0:
+      v = target
+      while v != s and n < cap:
+        paths[e, n] = via[v]
+        n += 1
+        v = prev[v]
+    plen[e] = n
+    for a in range(nt):
+      dist[touched[a]] = np.inf
+      made[touched[a]] = -1
+
+
 _GRAIN_LOOPS = {"angleCriterion": (_angleCriterionLoop, True), "toReference": (_toReferenceLoop, True),
                 "firstPixel": (_firstPixelLoop, False), "sumByGrain": (_sumByGrainLoop, False), "relabel": (_relabelLoop, False),
                 "fmcSeeds": (_fmcSeedsLoop, False), "loopSums": (_loopSumsLoop, False), "projectionLength": (_projectionLengthLoop, True),
-                "insideOutlines": (_insideOutlinesLoop, True)}
+                "insideOutlines": (_insideOutlinesLoop, True), "innerPaths": (_innerPathsLoop, False)}
 
 
 def grainKernel(name, backend=None):
