@@ -16,12 +16,14 @@ for k = 1:numel(names)
 end
 if any(strcmp(ops, 'peridotite_kinds')) && ~isfield(maps, 'peridotite'), maps.peridotite = load('peridotite'); end
 % the partitions: the grain of every pixel
-pNames = {'emsphinx_close','emsphinx_close_0.8','emsphinx_full_close','martensite_close','emsphinx_full','martensite'};
+pNames = {'emsphinx_close','emsphinx_close_0.8','emsphinx_full_close','martensite_close','emsphinx_full','martensite', ...
+  'emsphinx_variational','emsphinx_variational_0.8','emsphinx_full_variational'};
 pArgs = {{'angle',1.5*degree,'minPixel',10,'closeInnerBoundary',0.4}, {'angle',1.5*degree,'minPixel',10,'closeInnerBoundary',0.8}, ...
   {'angle',1.5*degree,'minPixel',10,'closeInnerBoundary',0.4}, {'angle',3*degree,'minPixel',2,'alpha',12,'closeInnerBoundary',0.4}, ...
-  {'angle',1.5*degree,'minPixel',10}, {'angle',3*degree,'minPixel',2,'alpha',12}};
-pSrc = {'emsphinx_region','emsphinx_region','EMSphinx','martensite','EMSphinx','martensite'};
-pAlgo = repmat({'closing of inner boundaries'}, 1, numel(pNames));
+  {'angle',1.5*degree,'minPixel',10}, {'angle',3*degree,'minPixel',2,'alpha',12}, ...
+  {'variational',1.5*degree,'minPixel',10}, {'variational',1.5*degree,'minPixel',10,'share',0.8}, {'variational',1.5*degree,'minPixel',10}};
+pSrc = {'emsphinx_region','emsphinx_region','EMSphinx','martensite','EMSphinx','martensite','emsphinx_region','emsphinx_region','EMSphinx'};
+pAlgo = [repmat({'closing of inner boundaries'}, 1, 6), repmat({'variational grain reconstruction'}, 1, 3)];
 for k = 1:numel(pNames)
   if any(strcmp(ops, pNames{k})) && ~isfield(maps, fieldName(pSrc{k})), maps.(fieldName(pSrc{k})) = load(pSrc{k}); end
 end

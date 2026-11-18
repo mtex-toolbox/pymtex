@@ -7,6 +7,7 @@
 #   grains = calcGrains(ebsd, fmc=3, minPixel=10, verbose=True)     fast multiscale clustering, gbcFMC
 #   grains = calcGrains(ebsd, alphaCrack=15)                        cracks up to 30 pixels wide bridged
 #   grains = calcGrains(ebsd, angle=1.5 * degree, closeInnerBoundary=True)   subgrain boundaries closed
+#   grains = calcGrains(ebsd, variational=1.5 * degree, minPixel=10)          the minimiser, gbcVariational
 #   kinds, parts = classifyNotIndexed(ebsd, alpha=3.1)              the kind of every notIndexed pixel
 #
 # The map is written into: every measurement gets its grain id in ebsd.grainId, and the
@@ -27,6 +28,7 @@ from .closeinnerboundary import closeInnerBoundary as closeInner
 from .criteria import DEFAULT_ANGLE, connectivity, gbcAngle, gbcEqual, grainBoundaryCriterion
 from .decomposition import closeKinds, closeLattice, decompose, defaultAlpha, splitPinches
 from .criteria.fmc import gbcFMC
+from .criteria.variationalgrains import gbcVariational
 from .grains import grain2d
 from .kernels import absorbNumba, grainKernel
 from .kinds import INDEXED, KINDS, SPECK, VOID, kindCodes
@@ -53,7 +55,10 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
   to the next boundary, by the path that is short, runs along edges of larger misorientation than
   the edges next to them and keeps the direction of the boundary, True or the least share of the
   boundary between the two grains this separates (0.4), an inner boundary counting in full and a
-  closing edge by that excess relative to the threshold; below it they stay one grain; mcl and
+  closing edge by that excess relative to the threshold; below it they stay one grain;
+  variational is the jump at which a boundary pays for its length and share the least share of a
+  closed boundary that jumps by it (0.6), the grains minimising boundary length against the
+  orientation jumps, gbcVariational; mcl and
   fmc select Markov clustering and fast multiscale clustering, grainId=True joins the pixels of
   one grain id stored with the map, ebsd.prop['grainId']. The map keeps the grain ids"""
   if isinstance(angle, grainBoundaryCriterion):
@@ -68,6 +73,8 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
     criterion = gbcEqual(stored)
   if criterion is None and fmc is not None:
     criterion = gbcFMC(fmc, verbose=verbose)
+  if criterion is None and variational is not None:
+    criterion = gbcVariational(variational, 0.6 if share is None else share)
   crit = criterionOf(angle, threshold, criterion)
   # a criterion that absorbs the small regions itself takes minPixel instead of the first cull; what
   # it leaves below minPixel, a speck of another phase, is culled as after any criterion

@@ -2271,10 +2271,106 @@ def _innerPathsLoop(ends, endDir, deg, Aptr, Aidx, ptr, dst, fid, edgeDir, cost,
       made[touched[a]] = -1
 
 
+# the minimum cut of a graph between a source and a sink by Dinic's blocking flows, one region at
+# a time: the arcs head[a] out of the nodes in CSR order (ptr), each with its residual capacity
+# cap[a] and its reverse arc rev[a], an undirected edge being two arcs that are each other's
+# reverse; the source pulls node v with src[v] and the sink with snk[v]. The nodes of region r are
+# nodes[nstart[r]:nstart[r + 1]] and no arc of positive capacity joins two regions. After an
+# augmentation the search resumes at the first arc it saturated. side[v] is True for the nodes
+# the source reaches through residuals above tol, the source side of a minimum cut.
+# criteria.variationalgrains.minCut runs it uncompiled as the fallback
+def _minCutLoop(ptr, head, cap, rev, src, snk, nodes, nstart, tol, level, it, queue, stack, side):
+  for r in range(nstart.shape[0] - 1):
+    n0, n1 = nstart[r], nstart[r + 1]
+    while True:
+      # the levels from the source; the sink's is the first level of a node it pulls, plus one
+      for x in range(n0, n1):
+        level[nodes[x]] = -1
+      qh, qt = 0, 0
+      for x in range(n0, n1):
+        v = nodes[x]
+        if src[v] > tol:
+          level[v] = 1
+          queue[qt] = v
+          qt += 1
+      lt = -1
+      while qh < qt:
+        v = queue[qh]
+        qh += 1
+        if lt < 0 and snk[v] > tol:
+          lt = level[v] + 1
+        # beyond the sink's level no path is shorter
+        if lt >= 0 and level[v] + 1 >= lt:
+          continue
+        for a in range(ptr[v], ptr[v + 1]):
+          w = head[a]
+          if level[w] < 0 and cap[a] > tol:
+            level[w] = level[v] + 1
+            queue[qt] = w
+            qt += 1
+      if lt < 0:
+        break
+      for x in range(n0, n1):
+        it[nodes[x]] = ptr[nodes[x]]
+      # the augmenting paths along increasing levels: the first node, the arcs on the stack
+      xs = n0
+      while True:
+        while xs < n1 and not (src[nodes[xs]] > tol and level[nodes[xs]] == 1):
+          xs += 1
+        if xs == n1:
+          break
+        first = nodes[xs]
+        v, depth = first, 0
+        while True:
+          if snk[v] > tol and level[v] + 1 == lt:
+            # the bottleneck, pushed along the path
+            f = min(src[first], snk[v])
+            for d in range(depth):
+              if cap[stack[d]] < f:
+                f = cap[stack[d]]
+            src[first] -= f
+            snk[v] -= f
+            for d in range(depth):
+              a = stack[d]
+              cap[a] -= f
+              cap[rev[a]] += f
+            if not src[first] > tol:
+              break
+            # resumed at the tail of the first arc saturated
+            for d in range(depth):
+              if not cap[stack[d]] > tol:
+                depth = d
+                v = head[rev[stack[d]]]
+                break
+            continue
+          advanced = False
+          while it[v] < ptr[v + 1]:
+            a = it[v]
+            w = head[a]
+            if cap[a] > tol and level[w] == level[v] + 1:
+              stack[depth] = a
+              depth += 1
+              v = w
+              advanced = True
+              break
+            it[v] += 1
+          if not advanced:
+            # a dead end is not entered again
+            level[v] = -1
+            if depth == 0:
+              break
+            depth -= 1
+            v = head[rev[stack[depth]]]
+            it[v] += 1
+    for x in range(n0, n1):
+      side[nodes[x]] = level[nodes[x]] >= 0
+
+
 _GRAIN_LOOPS = {"angleCriterion": (_angleCriterionLoop, True), "toReference": (_toReferenceLoop, True),
                 "firstPixel": (_firstPixelLoop, False), "sumByGrain": (_sumByGrainLoop, False), "relabel": (_relabelLoop, False),
                 "fmcSeeds": (_fmcSeedsLoop, False), "loopSums": (_loopSumsLoop, False), "projectionLength": (_projectionLengthLoop, True),
-                "insideOutlines": (_insideOutlinesLoop, True), "innerPaths": (_innerPathsLoop, False)}
+                "insideOutlines": (_insideOutlinesLoop, True), "innerPaths": (_innerPathsLoop, False),
+                "minCut": (_minCutLoop, False)}
 
 
 def grainKernel(name, backend=None):

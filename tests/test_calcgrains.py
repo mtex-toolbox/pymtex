@@ -393,3 +393,34 @@ def test_a_criterion_that_absorbs_small_regions_leaves_no_speck_of_another_phase
   e = EBSD(b.pos, b.rotations, ph, phaseList(CS, crystalFrame("6/mmm", mineral="other")))
   g = calcGrains(e, fmc=3, minPixel=5)
   assert g[g.phaseId > 0].numPixel.min() >= 5
+
+
+# three stripes of a bent lattice, square or hexagonal, the 3.6 degree steps between them smeared
+# over three pairs of 1.2 degree; sym=True stores a random symmetric equivalent in every pixel
+def stripeMap(hexagonal, sym=False, n=24):
+  c, r = np.meshgrid(np.arange(n), np.arange(n), indexing="xy")
+  x, y = (c + (r % 2) / 2, r * np.sqrt(3) / 2) if hexagonal else (c.astype(float), r.astype(float))
+  w = 1.2 * degree * (np.clip(x - 6.5, 0, 3) + np.clip(x - 14.5, 0, 3)) + 0.4 * degree * y
+  rng = np.random.default_rng(1)
+  o0 = rotation.byEuler(20 * degree, 35 * degree, 10 * degree)
+  rot = rotation.byAxisAngle(zvector, w.reshape(-1) + 0.1 * degree * rng.standard_normal(n * n)) * o0
+  if sym:
+    S = CS.properGroup().rotations()
+    rot = rot * S[rng.integers(0, len(S), n * n)]
+  pos = np.stack([x.reshape(-1), y.reshape(-1), np.zeros(n * n)], axis=-1)
+  return EBSD(pos, rot, np.ones(n * n, dtype=np.int8), phaseList(CS))
+
+
+@pytest.mark.parametrize("hexagonal", [False, True])
+def test_the_variational_criterion_finds_the_stripes_whose_steps_a_threshold_misses(hexagonal):
+  assert len(calcGrains(stripeMap(hexagonal), angle=1.5 * degree)) == 1
+  g = calcGrains(stripeMap(hexagonal), variational=1.5 * degree)
+  assert len(g) == 3 and np.all(np.abs(g.numPixel - 24 ** 2 / 3) <= 24)
+
+
+@pytest.mark.parametrize("hexagonal", [False, True])
+def test_the_variational_grains_do_not_depend_on_the_symmetric_equivalent_a_pixel_stores(hexagonal):
+  e1, e2 = stripeMap(hexagonal), stripeMap(hexagonal, sym=True)
+  calcGrains(e1, variational=1.5 * degree)
+  calcGrains(e2, variational=1.5 * degree)
+  assert np.array_equal(e1.grainId, e2.grainId)

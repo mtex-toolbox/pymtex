@@ -16,7 +16,9 @@
 # The partitions: emsphinx_close is the EMSphinx region [40 30 80 60] of the doc page at 1.5 degree and
 # minPixel 10 with closeInnerBoundary, emsphinx_close_0.8 the same at a share of 0.8, emsphinx_full_close
 # the whole map, martensite_close the segmentation of the martensite pages (3 degree, minPixel 2, alpha 12),
-# emsphinx_full and martensite the same without the closing.
+# emsphinx_full and martensite the same without the closing; emsphinx_variational the region by
+# gbcVariational at 1.5 degree, minPixel 10, emsphinx_variational_0.8 at a share of 0.8, and
+# emsphinx_full_variational the whole map at 1.5 degree.
 # Their result is the grain count, then the grain id of every pixel at its position, as rows
 # (x, y, grainId, 0); the ports' grains are matched one to one by their largest overlap.
 # The ports number grains their own way, so a result is the grain count, then every segment between
@@ -50,7 +52,10 @@ PARTITIONS = {"emsphinx_close": ("emsphinx_region", dict(angle=1.5, minPixel=10,
               "emsphinx_close_0.8": ("emsphinx_region", dict(angle=1.5, minPixel=10, closeInnerBoundary=0.8)),
               "emsphinx_full_close": ("EMSphinx", dict(angle=1.5, minPixel=10, closeInnerBoundary=0.4)),
               "martensite_close": ("martensite", dict(angle=3, minPixel=2, alpha=12, closeInnerBoundary=0.4)),
-              "emsphinx_full": ("EMSphinx", dict(angle=1.5, minPixel=10)), "martensite": ("martensite", dict(angle=3, minPixel=2, alpha=12))}
+              "emsphinx_full": ("EMSphinx", dict(angle=1.5, minPixel=10)), "martensite": ("martensite", dict(angle=3, minPixel=2, alpha=12)),
+              "emsphinx_variational": ("emsphinx_region", dict(variational=1.5, minPixel=10)),
+              "emsphinx_variational_0.8": ("emsphinx_region", dict(variational=1.5, minPixel=10, share=0.8)),
+              "emsphinx_full_variational": ("EMSphinx", dict(variational=1.5, minPixel=10))}
 OPS = [m + s for m in MAPS for s in ("", "_bisectors")] + [KINDS_OP] + list(PARTITIONS)
 STRAIGHT = "the straightened vertices: the cut points are bisections whose midpoint falls on a lattice edge, decided by 1e-14 of either port"
 ALGORITHM = [
@@ -76,10 +81,14 @@ ALGORITHM = [
   {"name": "closing of inner boundaries",
    "entry": {"matlab": ["@EBSD.calcGrains", "closeInnerBoundary"], "python": ["mtex.maps.calcgrains.calcGrains", "mtex.maps.closeinnerboundary.closeInnerBoundary"]},
    "cases": {op: f"calcGrains of {PARTITIONS[op][0]} {PARTITIONS[op][1]}, the grain of every pixel" + ("" if "close" in op else ", without the closing")
-             for op in PARTITIONS},
+             for op in PARTITIONS if "variational" not in op},
    # every pixel in the matching grain where both ports give it one; MATLAB's second output leaves a
    # pixel whose position the straightened boundary passes through without a grain, which this port
    # does not, and that is counted apart
+   "tolerance": 0},
+  {"name": "variational grain reconstruction",
+   "entry": {"matlab": ["@EBSD.calcGrains", "gbcVariational"], "python": ["mtex.maps.calcgrains.calcGrains", "mtex.maps.criteria.variationalgrains.gbcVariational"]},
+   "cases": {op: f"calcGrains of {PARTITIONS[op][0]} {PARTITIONS[op][1]}, the grain of every pixel" for op in PARTITIONS if "variational" in op},
    "tolerance": 0},
 ]
 
@@ -168,7 +177,7 @@ def run(ops):
 
   def partition(op):
     name, kw = PARTITIONS[op]
-    kw = {k: v * degree if k == "angle" else v for k, v in kw.items()}
+    kw = {k: v * degree if k in ("angle", "variational") else v for k, v in kw.items()}
     return lambda: (lambda e: (calcGrains(e, **kw), e))(maps[name].copy())
 
   table = {op: (call(op), result) for op in OPS if op != KINDS_OP and op not in PARTITIONS}
