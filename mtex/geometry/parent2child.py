@@ -142,14 +142,14 @@ def _report(p2c, fit, verbose):
     print(f"  ({e[0]:6.2f}°,{e[1]:6.2f}°,{e[2]:6.2f}°)  {np.degrees(np.arccos(1 - fit)):.4g}")
 
 
-# the seeds of the local fits: the relationships of a grid scored on a small subsample,
-# the best few far enough apart, the start given always among them
+# the relationship of the lowest misfit over the misorientation space: a grid scored on a
+# small subsample, its best few points and the start given iterated, the best two of them
+# refined on all the data
 def _globalSearch(mori, p2c, h, tau, searchResolution, scanSample, numLocal, maxIteration, verbose):
   from .grids.so3grid import equispacedSO3Grid
   sub = _subSample(mori, scanSample)
   hSub = max(1, int(np.ceil(h / mori.size * sub.size)))
   g = orientation(equispacedSO3Grid(p2c.frameA, p2c.frameB, resolution=searchResolution)).flatten()
-  g = orientation.cat(p2c.flatten(), g)
   # conjugating the parent group directly: the duplicates variants would drop cannot change
   # a minimum over the variants
   S = p2c.frameA.sym.properGroup().rotations().data.reshape(-1, 4)
@@ -164,23 +164,22 @@ def _globalSearch(mori, p2c, h, tau, searchResolution, scanSample, numLocal, max
     omega = sub.reshape(sub.size, 1, 1).angle(c2c.reshape(1, b - a, len(S)))
     r = np.sort(np.minimum(1 - np.cos(np.min(omega, axis=2)), tau), axis=0)
     fit[a:b] = np.mean(r[:hSub], axis=0)
-  seeds = [p2c]
+  # the best grid points, apart from each other but not from the start, whose basin may lie
+  # next to a deeper one
+  seeds = []
   for j in np.argsort(fit, kind="stable"):
-    if len(seeds) >= numLocal + 1:
+    if len(seeds) >= numLocal:
       break
     if all(float(sd.angle(g[j])) > searchResolution for sd in seeds):
       seeds.append(g[j])
-  # a candidate only has to reach its basin, so a subsample serves; every candidate is
-  # scored on all the data, and the caller refines the winner there
+  # a candidate only has to reach its basin, so it is iterated on a subsample
   pSub = _subSample(mori, 3000)
   hLocal = int(np.ceil(h / mori.size * pSub.size))
-  best, bestFit = p2c, np.inf
-  for sd in seeds:
-    pj, _ = _fitLocal(pSub, sd, hLocal, tau, maxIteration)
-    s = _misfit(mori, pj, h, tau)
-    if s.fit < bestFit:
-      best, bestFit = pj, s.fit
-  return best
+  seeds = [_fitLocal(pSub, sd, hLocal, tau, maxIteration)[0] for sd in [p2c] + seeds]
+  # the subsample moves the minima of the basins by different amounts, so the best two
+  # candidates are refined on all the data before one is chosen
+  order = np.argsort([_misfit(mori, sd, h, tau).fit for sd in seeds], kind="stable")
+  return min((_fitLocal(mori, seeds[j], h, tau, maxIteration) for j in order[:2]), key=lambda ps: ps[1].fit)[0]
 
 
 def calcParent2Child(mori, p2c, local=False, quantile=0.5, threshold=np.inf, maxIteration=30, maxSample=50000,
@@ -201,7 +200,7 @@ def calcParent2Child(mori, p2c, local=False, quantile=0.5, threshold=np.inf, max
 
   With local=True the iteration starts from p2c0 alone. By default it also starts from the
   best basins of a scan over all relationships, so that a poor start still finds the global
-  minimum; p2c0 refined on its own remains a candidate.
+  minimum; the best two of these candidates are refined on all the misorientations.
 
   Pairs of child orientations, an (n, 2) array in the specimen frame, are turned into their
   misorientations. The progress is reported unless verbose=False.
@@ -243,16 +242,9 @@ def calcParent2Child(mori, p2c, local=False, quantile=0.5, threshold=np.inf, max
   mori = _subSample(mori, maxSample)
   h = int(np.ceil(quantile * mori.size))
   _vprint(verbose, " optimizing parent to child orientation relationship")
-  start = p2c
   if not local:
     p2c = _globalSearch(mori, p2c, h, tau, searchResolution, scanSample, numLocal, maxIteration, verbose)
-  p2c, s = _fitLocal(mori, p2c, h, tau, maxIteration, verbose)
-  # the candidates were refined on a subsample, so the start refined on all the data may
-  # still reach a lower minimum; it stays a candidate
-  if not local:
-    p0, s0 = _fitLocal(mori, start, h, tau, maxIteration)
-    if s0.fit < s.fit:
-      p2c = p0
+  p2c, _ = _fitLocal(mori, p2c, h, tau, maxIteration, verbose)
   if fit:
     return p2c, _misfit(moriAll, p2c, moriAll.size, tau).omega
   return p2c
