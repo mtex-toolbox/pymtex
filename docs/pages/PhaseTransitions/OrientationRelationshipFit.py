@@ -64,14 +64,14 @@ p2cGlobal
 
 plt.close('all')
 plt.hist(fitGlobal / degree, bins=50)
-plt.axvline(np.nanquantile(fitGlobal, 0.9) / degree, color='k', linestyle='--', label='90% cutoff')
+plt.axvline(np.nanquantile(fitGlobal, 0.5) / degree, color='k', linestyle='--', label='50% cutoff')
 plt.legend()
 plt.xlabel('disorientation to the closest variant in degrees')
 plt.ylabel('number of neighbouring grain pairs')
 
 # Notice the main population at small residuals and the longer tail. Not every neighbouring
-# pair belongs to one former parent grain. The default fit therefore uses the best 90 percent
-# rather than allowing the tail to pull an ordinary mean away from the main population.
+# pair belongs to one former parent grain. The default fit therefore uses the best half rather
+# than allowing the tail to pull an ordinary mean away from the main population.
 #
 # The `quantile` option changes that retained fraction. The `threshold` option caps the loss
 # of larger residuals. Use a threshold in degrees only when the experiment supplies a
@@ -156,7 +156,7 @@ hold(False)
 omega = np.min(angle(mori.reshape(-1, 1), c2c[isInformative].reshape(1, -1)), axis=1)
 
 # `calcParent2Child` minimises a trimmed chordal misfit. It averages `1 - cos(omega)` over the
-# best `quantile` fraction of the observations, which is 90 percent by default. This robust
+# best `quantile` fraction of the observations, which is half of them by default. This robust
 # objective limits the influence of pairs from different parents.
 #
 # The misfit is unchanged when `p2c` is multiplied by child symmetry on the left or parent

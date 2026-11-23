@@ -183,7 +183,7 @@ def _globalSearch(mori, p2c, h, tau, searchResolution, scanSample, numLocal, max
   return best
 
 
-def calcParent2Child(mori, p2c, local=False, quantile=0.9, threshold=np.inf, maxIteration=30, maxSample=50000,
+def calcParent2Child(mori, p2c, local=False, quantile=0.5, threshold=np.inf, maxIteration=30, maxSample=50000,
                      searchResolution=4 * degree, scanSample=250, numLocal=5, verbose=True, fit=False):
   """the parent to child orientation relationship that fits child to child misorientations
   best, refined from an initial guess
