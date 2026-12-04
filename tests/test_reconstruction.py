@@ -140,12 +140,14 @@ def test_calcGBVotes_parentGrowsIntoItsChildren(plain):
   assert np.array_equal(np.flatnonzero(job.isParent), np.sort(right)) and np.max(fitsParent(job.grains)[right]) < 2 * degree
 
 
-# the growth step again from the measured orientations, a grain with a child neighbour
-# left undecided as MATLAB leaves it
-def test_calcGBVotes_reconsiderAllLeavesAChildWithAChildNeighbourUndecided(plain):
+# the growth step again from the measured orientations: the children of the second parent
+# agree with the first along none of their boundary
+def test_calcGBVotes_reconsiderAllLeavesTheChildrenOfAnotherParentChildren(plain):
   job = grownJob(plain)
+  isChild = job.isChild.copy()
   job.calcGBVotes(p2c=True, reconsiderAll=True, threshold=3 * degree)
-  assert np.all(np.isnan(job.votes.prob[job.isChild, 0]))
+  job.calcParentFromVote()
+  assert np.array_equal(job.isChild, isChild)
 
 
 def test_calcTPVotes_areSureOfOneParent(plain):

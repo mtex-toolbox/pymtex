@@ -196,7 +196,8 @@ plot(job.parentGrains, ipfDirection=zvector)
 # A second variant-graph pass with relaxed probabilities is one route. Here
 # [`calcGBVotes`](parentGrainReconstructor.calcGBVotes.html) instead asks the already
 # reconstructed neighbours to vote for potential parents. `reconsiderAll` also permits an
-# earlier assignment to be replaced.
+# earlier assignment to be replaced. Grains switch to their best fitting parent in rounds of
+# non-neighbouring grains, until no grain can shorten the boundary to disagreeing neighbours.
 
 # +
 job.calcGBVotes(p2c=True, reconsiderAll=True, threshold=4 * degree, tol=1.5 * degree)
@@ -210,7 +211,7 @@ plot(job.parentGrains, ipfDirection=zvector)
 
 # Earlier versions passed `'tortuosity'` to `calcGBVotes` as well. That function also has no
 # such option, so it had no effect. The new parent fragments fill much of the space left by
-# the strict vote. It leaves 46 child grains, occupying 0.077% of the indexed area.
+# the strict vote. It leaves 47 child grains, occupying 0.078% of the indexed area.
 #
 # ## Merge compatible parent fragments
 #

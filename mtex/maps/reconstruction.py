@@ -771,10 +771,15 @@ class parentGrainReconstructor:
     probabilities are summed per grain and variant into job.votes, a table whose rows are
     job.grains, the best variant first, which calcParentFromVote reads.
 
-    With reconsiderAll every measured child grain votes afresh, from its own orientation,
-    for the variant that fits its parent neighbours: the growth step of a reconstruction,
-    which takes back an earlier wrong decision. It needs the grains as measured, before
-    mergeSimilar or after revert.
+    With reconsiderAll every measured child grain is decided afresh, from its own
+    orientation: the growth step of a reconstruction, which takes back an earlier wrong
+    decision. In rounds of non-neighbouring grains, a grain moves to the variant that agrees
+    with the current parent orientations of its neighbours along the longest boundary, the
+    probability above weighing the agreement, until no grain gains; this lowers the boundary
+    length times one minus the probability, summed over all neighbouring grains, in every
+    round. The votes are those of the final state, the chosen variant first and its
+    probability the agreeing share of the grain's boundary. It needs the grains as measured,
+    before mergeSimilar or after revert.
 
     Input
       job - parentGrainReconstructor, with job.p2c set
@@ -785,8 +790,8 @@ class parentGrainReconstructor:
     Keywords
       p2c - only the parent to child boundaries vote
       c2c - only the child to child boundaries vote
-      reconsiderAll - every measured child grain votes for the variant that fits its parent
-          neighbours, the decided ones too
+      reconsiderAll - every measured child grain, the decided ones too, takes the variant
+          that agrees with its parent neighbours along the longest boundary
       numFit - the number of best fitting variants every boundary votes for
       threshold - the misfit angle at which the probability is one half, by default 2
           degree or minFit when smaller
@@ -841,38 +846,80 @@ class parentGrainReconstructor:
       fit = np.zeros((0, numFit))
     self.votes = accumVotes(grain, vid, fit, g.size, numFit=numFit, **opts)
 
-  # every prior child grain against its parent neighbours, every variant of its measured
-  # orientation one column of the vote
+  # every prior child grain moved to the variant of its measured orientation that agrees with
+  # its parent neighbours along the longest boundary, in rounds of non-neighbouring grains
+  # until none gains; the votes of that state, the chosen variant first
   def _reconsiderVotes(self, ind, curvatureFactor, opts):
     g = self.grains
-    P, C = self.parentPhaseId, self.childPhaseId
     pos = g._positions()
-    sel = np.flatnonzero(self.grainsPrior.phaseId == C) if ind is None else np.asarray(ind, dtype=np.int64).reshape(-1)
+    sel = np.flatnonzero(self.grainsPrior.phaseId == self.childPhaseId) if ind is None else np.asarray(ind, dtype=np.int64).reshape(-1)
     PV = self._PV()
-    numV = len(PV)
+    numV, nS = len(PV), len(sel)
+    cand = qmul(self.grainsPrior.meanRotation.data.reshape(-1, 4)[sel][:, None, :], PV[None, :, :])
+    oV = _ori(cand.reshape(-1, 4), self.csParent, g.frame).reshape(-1, numV)
+    me = pos[self.mergeId[sel]]
+    # the current parent orientations, the variant of a grain closest to its own, 0 for a child
+    q = g.meanRotation.data.reshape(-1, 4).copy()
+    isP = g.phaseId == self.parentPhaseId
+    lab = np.zeros(nS, dtype=np.int64)
+    if isP[me].any():
+      d = np.asarray(oV[isP[me]].angle(_ori(q[me[isP[me]]], self.csParent, g.frame).reshape(-1, 1)))
+      lab[isP[me]] = np.argmin(d.reshape(-1, numV), axis=1) + 1
+    # directed neighbour pairs k -> nb with the length L of their common boundary
     pairs = g.neighbors(full=True)
-    both = np.concatenate([pairs, pairs[:, ::-1]])
-    cur = self.mergeId[sel]
-    hit = np.isin(both[:, 0], cur)
-    both = both[hit]
-    r = _idPositions(cur, both[:, 0])
+    gB = g.boundary
+    row = _segmentRows(pairs, gB.grainId)
+    L = np.bincount(row[row >= 0], gB.segLength[row >= 0], minlength=len(pairs))
+    if curvatureFactor is not None and len(pairs):
+      L = L * self._boundaryWeights(pairs, curvatureFactor)
+    both, L = np.concatenate([pairs, pairs[:, ::-1]]), np.concatenate([L, L])
+    inSel = np.full(g.size, -1, dtype=np.int64)
+    inSel[me] = np.arange(nS)
+    k = inSel[pos[both[:, 0]]]
+    both, L, k = both[k >= 0], L[k >= 0], k[k >= 0]
     nb = pos[both[:, 1]]
-    isP = g.phaseId[nb] == P
-    fit = np.full((len(both), numV), np.nan)
-    if isP.any():
-      child = self.grainsPrior.meanRotation.data.reshape(-1, 4)[sel[r[isP]]]
-      cand = qmul(child[:, None, :], PV[None, :, :])
-      oP = _ori(g.meanRotation.data.reshape(-1, 4)[nb[isP]], self.csParent, g.frame)
-      oV = _ori(cand.reshape(-1, 4), self.csParent, g.frame).reshape(-1, numV)
-      fit[isP] = np.asarray(oV.angle(oP.reshape(-1, 1))).reshape(-1, numV)
-    w = None
-    if curvatureFactor is not None and len(both):
-      w = np.repeat(self._boundaryWeights(both, curvatureFactor)[:, None], numV, axis=1)
-    # the grain a row votes for is its place in the whole list of grains
-    grain = np.repeat(sel[r][:, None], numV, axis=1) if ind is None else np.repeat(r[:, None], numV, axis=1)
-    n = self.grains.size if ind is None else len(sel)
-    vid = np.repeat(np.arange(1, numV + 1)[None, :], len(both), axis=0)
-    return accumVotes(grain, vid, fit, n, numFit=numV, weights=w, **opts)
+    kN = inSel[nb]
+    threshold = min(2 * degree, opts["minFit"]) if opts["threshold"] is None else opts["threshold"]
+    tol = threshold if opts["tol"] is None else opts["tol"]
+    from scipy.sparse import csr_matrix
+    M = csr_matrix((L, (k, np.arange(len(k)))), shape=(nS, len(k)))
+    prob = np.zeros((len(k), numV))
+    upd = np.ones(len(k), dtype=bool)
+    while True:
+      e = upd & isP[nb]
+      fit = np.asarray(oV[k[e]].angle(_ori(q[nb[e]], self.csParent, g.frame).reshape(-1, 1))).reshape(-1, numV)
+      if opts["bestFit"]:
+        grain = np.repeat((sel[k[e]] if ind is None else k[e])[:, None], numV, axis=1)
+        vid = np.repeat(np.arange(1, numV + 1)[None, :], len(fit), axis=0)
+        return accumVotes(grain, vid, fit, g.size if ind is None else nS, numFit=numV, **opts)
+      p = probabilityOf(fit, threshold, tol)
+      p[~(p >= 1e-2)] = 0
+      prob[upd] = 0
+      prob[e] = p
+      # S[k, v] - the boundary length agreeing with variant v of grain k
+      S = M @ prob
+      new = np.argmax(S, axis=1) + 1
+      gain = S[np.arange(nS), new - 1] - np.where(lab > 0, S[np.arange(nS), np.maximum(lab, 1) - 1], 0)
+      # a grain moves only if it gains more than every gaining neighbour
+      move = gain > 1e-9
+      gN = np.where(kN >= 0, np.where(move, gain, 0)[kN], 0)
+      move[k[(gN > gain[k]) | ((gN == gain[k]) & (kN < k))]] = False
+      if not move.any():
+        break
+      lab[move] = new[move]
+      q[me[move]] = cand[move, new[move] - 1]
+      isP[me[move]] = True
+      upd = (kN >= 0) & move[kN]
+    # the chosen variant first, the probability the agreeing share of the boundary
+    key = S.copy()
+    key[np.flatnonzero(lab), lab[lab > 0] - 1] = np.inf
+    order = np.argsort(-key, axis=1, kind="stable")
+    share = np.take_along_axis(S, order, axis=1) / np.maximum(np.bincount(k, L, minlength=nS), np.finfo(float).eps)[:, None]
+    n = g.size if ind is None else nS
+    rows = sel if ind is None else np.arange(nS)
+    parentId, value = np.zeros((n, numV), dtype=np.int64), np.zeros((n, numV))
+    parentId[rows], value[rows] = order + 1, share
+    return voteTable(parentId, prob=value)
 
   # the weight of a boundary by its curvature: 1 plus the upper quartile of the capped and
   # normalised curvature of its segments
