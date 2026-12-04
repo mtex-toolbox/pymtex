@@ -308,12 +308,22 @@ def openCorridors(closed, ext, present, outside, A, alpha, stencil, byKind=None,
   return closed, ext
 
 
-def recesses(material, A, r, stencil):
-  """the cells with material within the reach of the closing on both sides along a stencil
-  direction"""
+def recesses(material, cells, A, r, stencil):
+  """whether each of the cells, a mask, has material within the reach of the closing on both
+  sides along a stencil direction"""
+  i, j = np.nonzero(cells)
+  n1, n2 = material.shape
+
   def reach(s):
-    return dilate(material, -np.outer(np.arange(1, np.floor(r / np.linalg.norm(A @ s)) + 1), s))
-  return np.any([reach(s) & reach(-s) for s in stencil], axis=0)
+    hit = np.zeros(len(i), dtype=bool)
+    for k in range(1, int(np.floor(r / np.linalg.norm(A @ s))) + 1):
+      a, b = i + k * s[0], j + k * s[1]
+      ok = (a >= 0) & (a < n1) & (b >= 0) & (b < n2)
+      hit[ok] |= material[a[ok], b[ok]]
+    return hit
+  out = np.zeros_like(cells)
+  out[i, j] = np.any([reach(s) & reach(-s) for s in stencil], axis=0)
+  return out
 
 
 def floodBorder(bg, stencil):
@@ -445,16 +455,14 @@ def buildSites(l, P, present, alpha=3.1, measured=None, radii=None, connects=Non
   closed, ext = openCorridors(closed, floodBorder(~closed, st), isPresent, outside, l.A, alpha, st, byKind, rMin, tol)
   material = ~ext
   filled = closed & ~isPresent                 # the neighbours grow into these
-  # a cell reaches as far as the widest filled region: the closing bounds that by alpha, a kind's
-  # radius does not, so it is measured
-  m, reach = ~filled, 0
-  while not m[filled].all():
-    m, reach = dilate(m, st), reach + 1
+  # a cell reaches as far as the widest filled region, the steps from its farthest cell to one
+  # not filled: the closing bounds that by alpha, a kind's radius does not, so it is measured
+  reach = int(geoDist(~filled, filled, st, filled.size)[0][filled].max(initial=0))
   # the band, one ring outside, closes the map's cells; a band cell touching only filled cells,
   # or in a recess too wide for the closing, makes way for one further out, so that the outer
   # boundary runs straight across the filled cells
   band = dilate(material, st) & ext
-  vacated = band & (~dilate(material & ~filled, st) | recesses(material, l.A, r, st))
+  vacated = band & (~dilate(material & ~filled, st) | recesses(material, band, l.A, r, st))
   band = (band | dilate(vacated, st) & ext) & ~vacated
   dummy = dilate(material | band, st) & ext & ~band & ~vacated
   isSite = (material & ~filled) | band | dummy
