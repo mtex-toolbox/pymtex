@@ -8,7 +8,7 @@ from .ebsd import EBSD
 # which matrix index carries the stagger and which way its first line leans, read off the
 # positions so that it holds at any rotation of the map
 def _hexLayout(ebsd):
-  if ebsd.ndim != 2 or ebsd.lattice is None or ebsd.lattice.shape != "hex":
+  if not ebsd.isGridded or ebsd.lattice is None or ebsd.lattice.shape != "hex":
     raise ValueError("hex2cube and cube2hex need a map gridded on a hexagonal lattice")
   p = np.asarray(ebsd.pos.data, dtype=float)
   if min(ebsd.shape) < 3:

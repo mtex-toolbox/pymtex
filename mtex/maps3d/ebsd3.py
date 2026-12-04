@@ -87,8 +87,8 @@ class EBSD3(EBSD):
 
   @property
   def isGridded(self):
-    """whether the voxels are held as an (n1, n2, n3) array"""
-    return self.ndim == 3
+    """whether the voxels are held as an (n1, n2, n3) array along the axes of the lattice"""
+    return self.ndim == 3 and not self._list
 
   def _vec(self, k):
     if self.lattice is None:
@@ -166,10 +166,12 @@ class EBSD3(EBSD):
 
   def copy(self):
     """a copy of the volume with its own arrays, the frames shared"""
-    return EBSD3(self.pos.copy(), self.rotations.copy(), self.phaseId.copy(), self.CSList,
-                 {k: v.copy() for k, v in self.prop.items()}, scanUnit=self.scanUnit, frame=self.frame,
-                 lattice=self.lattice or False, meta=dict(self.meta), phaseMap=self.phaseMap, id=self.id.copy(),
-                 isPadding=self._pad)
+    out = EBSD3(self.pos.copy(), self.rotations.copy(), self.phaseId.copy(), self.CSList,
+                {k: v.copy() for k, v in self.prop.items()}, scanUnit=self.scanUnit, frame=self.frame,
+                lattice=self.lattice or False, meta=dict(self.meta), phaseMap=self.phaseMap, id=self.id.copy(),
+                isPadding=self._pad)
+    out._list = self._list
+    return out
 
   def flatten(self):
     """the voxels as a list, the volume itself when it is one"""

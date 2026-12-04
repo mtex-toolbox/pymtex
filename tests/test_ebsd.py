@@ -208,6 +208,16 @@ def test_EBSD_selectionKeepsTheLatticeOfItsParent():
   assert ebsd[[1, 1]].lattice is None
 
 
+# MATLAB develop 218ad11a6: a block of subscripts stays a grid, a matrix of ids or indices is a list
+# in its shape
+def test_EBSD_selectionFromAGridStaysAGridOnlyAsABlock():
+  g = sampleMap().gridify()
+  ids = np.asarray(g.id)[[[1, 2], [5, 1], [7, 7]], [[3, 3], [0, 4], [2, 1]]]
+  assert g[2:5, 1:7].isGridded and g[np.ix_([1, 4], [0, 3, 5])].isGridded
+  assert not g["id", ids].isGridded and g["id", ids].shape == (3, 2) and np.array_equal(g["id", ids].id, ids)
+  assert not g[np.arange(6).reshape(2, 3)].isGridded and np.array_equal(g[np.arange(6).reshape(2, 3)].id, np.asarray(g.id).reshape(-1)[:6].reshape(2, 3))
+
+
 # a unit cell given to the constructor is the basis the lattice is built on
 def test_EBSD_givenUnitCellIsTheBasisOfTheLattice():
   ebsd = sampleMap()

@@ -65,7 +65,8 @@ class EBSD:
         the lattice is built
     scanUnit - the unit of the positions
     frame - specimenFrame of the positions, by default that of pos or the default one
-    lattice - the lattice of the positions, when it is known, instead of reading it off them
+    lattice - the lattice of the positions, when it is known, instead of reading it off them;
+        False for none
     meta - dict, what a file states besides the measurements
     phaseMap - the phase number the file gives each entry of CSList
     id - the id of every pixel, by default its position in the list
@@ -138,7 +139,7 @@ class EBSD:
     if lattice is None and unitCell is not None:
       A, stencil, _ = latticeBasis(unitCell)
       lattice = _tryLattice(self.pos, basis=(A, "hex" if len(stencil) == 6 else "square"))
-    self.lattice = _tryLattice(self.pos) if lattice is None else lattice
+    self.lattice = None if lattice is False else _tryLattice(self.pos) if lattice is None else lattice
 
   # ------------------------------------------------------------------ the table
 
@@ -165,10 +166,15 @@ class EBSD:
     """whether the map holds no measurement"""
     return self.size == 0
 
+  # a selection of measurements in the shape of the matrix that names them, ebsd['id', gB.ebsdId],
+  # is a list of that shape, not a grid
+  _list = False
+
   @property
   def isGridded(self):
-    """whether the arrays are in map shape, two dimensional"""
-    return self.ndim == 2
+    """whether the arrays are in map shape, two dimensional along the rows and columns of the
+    lattice"""
+    return self.ndim == 2 and not self._list
 
   @property
   def dtype(self):
@@ -377,16 +383,20 @@ class EBSD:
     return self._subset(sel)
 
   def _subset(self, sel):
-    # a flat mask or a flat list of positions addresses a gridded map by its linear order
-    if isinstance(sel, np.ndarray) and sel.ndim == 1 and self.ndim > 1:
-      if sel.dtype == bool and sel.size == self.size:
+    # a flat mask, or an array of positions in any shape, addresses a gridded map by its linear order
+    if isinstance(sel, np.ndarray) and self.ndim > 1:
+      if sel.dtype == bool and sel.ndim == 1 and sel.size == self.size:
         sel = sel.reshape(self.shape)
       elif np.issubdtype(sel.dtype, np.integer):
         sel = np.unravel_index(sel, self.shape)
     ids = np.arange(self.size).reshape(self.shape)[sel]
     if ids.ndim == 0:
       ids = ids.reshape(1)
-    return self._take(ids.reshape(-1), ids.shape)
+    out = self._take(ids.reshape(-1), ids.shape)
+    # a block of a grid, every subscript varying along its own dimension alone, stays a grid;
+    # any other selection is a list in the shape asked for, as MATLAB's subSet
+    out._list = out.ndim > 1 and not (self.isGridded and _isBlock(ids, self.shape))
+    return out
 
   # the measurements of the flat indices, in the given shape; the lattice follows them where
   # no measurement is taken twice
@@ -395,18 +405,21 @@ class EBSD:
     rot = _rotations(self.rotations.data.reshape(-1, 4)[flat].reshape(shape + (4,)))
     ph = self.phaseId.reshape(-1)[flat].reshape(shape)
     prop = {k: v.reshape((-1,) + v.shape[self.ndim:])[flat].reshape(shape + v.shape[self.ndim:]) for k, v in self.prop.items()}
+    # a measurement taken twice leaves no lattice, and none is read off the positions again
     l = self.lattice
     if l is not None:
-      l = l.subset(flat) if len(flat) and _distinct(flat, self.size) else None
+      l = l.subset(flat) if len(flat) and _distinct(flat, self.size) else False
     pad = None if self._pad is None else self._pad.reshape(-1)[flat].reshape(shape)
     return EBSD(pos, rot, ph, self.CSList, prop, scanUnit=self.scanUnit, frame=self.frame, lattice=l, meta=self.meta, phaseMap=self.phaseMap,
                 id=self.id.reshape(-1)[flat].reshape(shape), isPadding=pad)
 
   def copy(self):
     """a copy of the map with its own arrays; the phase list and the lattice are shared"""
-    return EBSD(self.pos.copy(), self.rotations.copy(), self.phaseId.copy(), self.CSList,
-                {k: v.copy() for k, v in self.prop.items()}, scanUnit=self.scanUnit, frame=self.frame,
-                lattice=self.lattice, meta=dict(self.meta), phaseMap=self.phaseMap, id=self.id.copy(), isPadding=self._pad)
+    out = EBSD(self.pos.copy(), self.rotations.copy(), self.phaseId.copy(), self.CSList,
+               {k: v.copy() for k, v in self.prop.items()}, scanUnit=self.scanUnit, frame=self.frame,
+               lattice=self.lattice, meta=dict(self.meta), phaseMap=self.phaseMap, id=self.id.copy(), isPadding=self._pad)
+    out._list = self._list
+    return out
 
   @classmethod
   def cat(cls, *maps):
@@ -843,6 +856,15 @@ def _rotations(q):
 
 # whether a list of positions into n measurements names none twice: one mark per measurement,
 # since hashing the list costs a hundred times as much
+# whether flat indices into an array of the given shape, in an array of as many dimensions, take
+# every subscript along its own dimension alone, a block as ebsd[r0:r1, c0:c1] or np.ix_ selects
+def _isBlock(ids, shape):
+  if ids.ndim != len(shape):
+    return False
+  subs = np.unravel_index(ids, shape)
+  return all(np.all(np.diff(s, axis=a) == 0) for d, s in enumerate(subs) for a in range(ids.ndim) if a != d)
+
+
 def _distinct(flat, n):
   if len(flat) > n:
     return False

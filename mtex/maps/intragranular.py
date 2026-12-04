@@ -434,7 +434,7 @@ def weightedBurgersVec(ebsd, *args, windowSize=1, stencil="oneSided", gradient=F
   if gradient:
     alpha = dislocationDensity(curvature(ebsd, stencil=stencil))
     return vector3d(alpha.M[..., :, 2], frame=ebsd.frame)
-  if ebsd.ndim != 2:
+  if not ebsd.isGridded:
     raise ValueError("the integral method runs on the rows and columns of a map: gridify it first")
   # every orientation the equivalent nearest the last measured one of its grain, as MATLAB's
   # projectIntoFundamentalRegion of a map, so that the loop sums no jumps between equivalents
