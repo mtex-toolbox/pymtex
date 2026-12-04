@@ -91,7 +91,8 @@ class gbcFMC(grainBoundaryCriterion):
 
   def evaluate(self, ebsd, i, j):
     """1 for every pair of pixels i, j that FMC puts into one cluster, 0 otherwise, each indexed phase
-    clustered on its own; the pairs within a not indexed phase are always connected"""
+    clustered on its own over the pixels its pairs reach; the pairs within a not indexed phase are
+    always connected"""
     i, j = np.asarray(i, dtype=np.int64).reshape(-1), np.asarray(j, dtype=np.int64).reshape(-1)
     ph = ebsd.phaseId.reshape(-1)
     out = np.zeros(len(i))
@@ -103,7 +104,8 @@ class gbcFMC(grainBoundaryCriterion):
       if not fr.isIndexed:
         out[pair] = 1                             # nothing was measured, nothing separates
         continue
-      isP = np.flatnonzero(ph == p)
+      # the hierarchy spans only the pixels the pairs reach, the others are never coupled
+      isP = np.unique(np.concatenate([i[pair], j[pair]]))
       loc = np.full(ph.size, -1, dtype=np.int64)
       loc[isP] = np.arange(len(isP))
       ip, jp = loc[i[pair]], loc[j[pair]]

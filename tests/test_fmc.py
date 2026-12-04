@@ -58,6 +58,15 @@ def test_the_seed_loop_and_its_fallback_agree():
   assert np.array_equal(a, b)
 
 
+def test_the_hierarchy_spans_the_pixels_the_pairs_reach(monkeypatch):
+  seen = []
+  cluster = gbcFMC.clusterPhase
+  monkeypatch.setattr(gbcFMC, "clusterPhase", lambda self, ebsd, isP, ip, jp, fr: seen.append(len(isP)) or cluster(self, ebsd, isP, ip, jp, fr))
+  i = np.array([0, 1, 2])
+  gbcFMC(3).evaluate(blockMap(nb=2, bs=10), i, i + 1)
+  assert seen == [4]
+
+
 def test_the_report(capsys):
   calcGrains(blockMap(), fmc=3, verbose=True)
   out = capsys.readouterr().out
