@@ -107,8 +107,8 @@ def _vote(mori, p2c, s):
 def _subSample(mori, n):
   if mori.size <= n:
     return mori
-  order = np.argsort(mori.angle(symmetry=False), kind="stable")
-  return mori[order[np.unique(np.round(np.linspace(0, mori.size - 1, n)).astype(int))]]
+  order = np.argsort(np.asarray(mori.angle()).reshape(-1), kind="stable")
+  return mori[order[np.unique(np.floor(np.linspace(0, mori.size - 1, n) + 0.5).astype(int))]]
 
 
 # the fixed point iteration from one start, every step backtracked until it descends
@@ -119,14 +119,16 @@ def _fitLocal(mori, p2c, h, tau, maxIteration, verbose=False):
     trial = _vote(mori, p2c, s)
     if trial is None:
       break
-    step, ok = 1.0, s.fit * (1 + 1e-9)
-    while True:
+    # the full step always, halved steps down to the stopping tolerance of 0.01 degree
+    step, ok, sNew = 1.0, s.fit * (1 + 1e-9), None
+    least = max(2.0 ** -7, 0.01 * degree / max(float(trial.angle(p2c, symmetry=False)), 1e-300))
+    while step == 1 or step >= least:
       new = p2c._new(quaternion(np.stack([p2c.data.reshape(4), trial.data.reshape(4)])).mean(weights=[1 - step, step]).data)
       sNew = _misfit(mori, new, h, tau)
-      if sNew.fit <= ok or step < 2.0 ** -6:
+      if sNew.fit <= ok:
         break
-      step /= 2
-    if sNew.fit > ok:
+      step, sNew = step / 2, None
+    if sNew is None:
       break
     moved = float(new.angle(p2c, symmetry=False))
     p2c, s = new, sNew
