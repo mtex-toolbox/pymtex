@@ -9,7 +9,8 @@
 # pixelRadius, plus pixelSupport where neither its child nor a neighbouring child of the family
 # carries the member; the pixels of a retained parent grain at the cost of their grain. Neighbours
 # are the pixels within pixelStencil steps; a host-twin boundary costs by its direction to the trace
-# through the cut metric of the stencil (Boykov and Kolmogorov 2003). Minimised by expansion moves,
+# through the cut metric of the stencil (Boykov and Kolmogorov 2003), pixelTrace along it, inside a
+# child grain and between two alike. Minimised by expansion moves,
 # one cut per family and member (kernels.expansionMove), twice, the support and the cores of the
 # second round from the members of the first; then every twin island that touches no other family
 # and no retained grain goes to the member most of its neighbours carry where E rises by less than
@@ -109,18 +110,16 @@ def _pixelEdges(idg, cp, z, model, S, R, epsT, xDir):
   cal = np.ones(len(pair))
   cal[~inside] = model.len[S.e[b[~inside]]] / np.maximum(pixLen[b[~inside]], np.finfo(float).eps)
 
-  # the trace discounts apply within children and on the measured boundaries between children
+  # the trace discounts apply within children and on the measured boundaries between children alike
   v = qrot(S.H[:, None, :], model.planes[None, :, :])
   trace = np.mod(np.arctan2(v[..., 0], -v[..., 1]), np.pi)
   if nx > 1:
     trace = trace - np.arctan2(xDir[1], xDir[0])
   angleId = np.mod(_round(trace / degree), 180).astype(np.int64)
   inclined = np.hypot(v[..., 0], v[..., 1]) >= np.sin(25 * degree)
-  wAn = np.zeros((180, len(offset), 2))
-  epsB = model.twinCost[0] / model.twinCost[1]
+  wAn = np.zeros((180, len(offset)))
   for t in np.unique(angleId[inclined]):
-    wAn[t, :, 0] = _cutWeights(offset, t * degree, epsT)
-    wAn[t, :, 1] = _cutWeights(offset, t * degree, epsB)
+    wAn[t] = _cutWeights(offset, t * degree, epsT)
   family = z[prices.children[:, 0]]
   nt = len(model.planes)
   prices.hostTwin = np.zeros((nTypes, nt), dtype=np.float32)
@@ -128,7 +127,7 @@ def _pixelEdges(idg, cp, z, model, S, R, epsT, xDir):
   for t in range(nt):
     w = wIso[q].copy()
     use = inclined[family, t]
-    w[use] = wAn[angleId[family[use], t], q[use], np.where(inside[use], 0, 1)]
+    w[use] = wAn[angleId[family[use], t], q[use]]
     prices.on[~inside, t] = S.on[b[~inside], t]
     prices.hostTwin[:, t] = w * cal * model.twinCost[1]
   prices.twinTwin = model.twinCost[1] * wIso[q] * cal

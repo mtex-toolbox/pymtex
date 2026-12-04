@@ -155,7 +155,9 @@ class energyModel:
       d = self.misfit(self.pairs[e, 0], self.oriParent[self.pairs[e, 1] - self.nChild]).min(axis=1)
       self.len[e] = self.len[e] * (1 + 4 * np.maximum(0, 1 - d / self.cap))
       np.minimum.at(dR, self.pairs[e, 1] - self.nChild, d)
-    # a retained grain that no neighbouring child fits within twinCap is misindexed and pays no misfit
+    # a retained grain without a retained neighbour that no neighbouring child fits within twinCap is
+    # misindexed and pays no misfit
+    dR[self.pairs[self.pairs[:, 0] >= self.nChild].reshape(-1) - self.nChild] = 0
     self.w = np.concatenate([np.ones(self.nChild, dtype=bool), dR < self.twinCap])
 
   # ------------------------------------------------------------------ the misfit and its cost

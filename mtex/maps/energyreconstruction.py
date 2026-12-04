@@ -58,8 +58,8 @@ def calcParentFromEnergy(job, twin=None, pixel=False, scale=None, verbose=True, 
   Retained parent grains take part with their own orientation as only candidate: their misfit is
   the angle to the nearest member of the host, without free zone and cap. A boundary between a
   child and a retained grain counts in L up to five times, by 1 + 4 max(0, 1 - d/cap) with d the
-  misfit of the child to the retained grain. A retained grain that no neighbouring child fits within
-  twinCap is taken as misindexed and pays no misfit. Retained grains keep their orientation.
+  misfit of the child to the retained grain. A retained grain without a retained neighbour that no
+  neighbouring child fits within twinCap is taken as misindexed and pays no misfit. Retained grains keep their orientation.
 
   The boundary cost lambda is 8, or 0.11 D / h from the mean equivalent circle diameter D of the
   parent grains with their twins, h^2 the area of a pixel. The scale k is the area weighted median
@@ -81,7 +81,8 @@ def calcParentFromEnergy(job, twin=None, pixel=False, scale=None, verbose=True, 
   With pixel, step 2 is refined pixel by pixel: every pixel of the child grains of a family takes a
   member by minimising the cost of its child on the member, corrected by the misfit of the pixel
   itself, plus pixelSupport where no near child carries the member, and a boundary price by the
-  direction of the boundary to the trace (pixelTrace inside a child grain), by expansion moves;
+  direction of the boundary to the trace (pixelTrace along it, inside a child grain and between two
+  alike), by expansion moves;
   twin islands that touch no other family cost pixelIsland lambda s. The pixels of the retained
   parent grains take part at the cost of their grain. calcParentEBSD gives every pixel the parent
   orientation of its member, calcParentGrainsPixel makes parent grains of them.
@@ -113,7 +114,7 @@ def calcParentFromEnergy(job, twin=None, pixel=False, scale=None, verbose=True, 
     lamellaVote - the weight of the lamella vote (1, 0 for none)
     lamellaMove - the moves of whole lamellae at the end of step 2 (True)
     pixelSupport - with pixel, the price per pixel of a member no near child carries (0.5)
-    pixelTrace - with pixel, the price along the trace inside a child grain (1/8)
+    pixelTrace - with pixel, the price along the trace of a host-twin boundary (1/8)
     pixelStencil, pixelRadius, pixelMisfit, pixelRounds, pixelIsland - (3, 2, 1, 2, 2)
   References
     H. Isack, Y. Boykov, Energy-based geometric multi-model fitting, International Journal of
