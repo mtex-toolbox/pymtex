@@ -45,9 +45,10 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
   every pixel back, edited or not; straighten draws the boundaries through
   the filled cells straight (False: along the bisectors between the pixels around them);
   removeQuadruplePoints splits every point where four pixels of a square grid meet into two
-  triple points, joining the diagonal pair that merges two grains (False keeps them); mcl and
-  fmc select Markov clustering and fast multiscale clustering, grainId=True joins the pixels of
-  one grain id stored with the map, ebsd.prop['grainId']. The map keeps the grain ids"""
+  triple points, joining the diagonal pair that merges two grains (False keeps them, as does a
+  criterion that labels the whole map); mcl and fmc select Markov clustering and fast multiscale
+  clustering, grainId=True joins the pixels of one grain id stored with the map,
+  ebsd.prop['grainId']. The map keeps the grain ids"""
   if isinstance(angle, grainBoundaryCriterion):
     criterion, angle = angle, None
   if grainId:
@@ -61,18 +62,18 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
   if criterion is None and fmc is not None:
     criterion = gbcFMC(fmc, verbose=verbose)
   crit = criterionOf(angle, threshold, criterion)
-  # a criterion that absorbs the small regions itself takes minPixel instead of the cull
-  if crit.handlesMinPixel:
-    crit = crit.setMinPixel(minPixel) if minPixel > 1 else crit
-    minPixel = 1
+  # a criterion that absorbs the small regions itself takes minPixel instead of the first cull
+  if crit.handlesMinPixel and minPixel > 1:
+    crit = crit.setMinPixel(minPixel)
   releaseAbsorbed(ebsd)
   decomposed = partial(decompose, ebsd, alpha, backend=backend, alphaPore=alphaPore, alphaPocket=alphaPocket, alphaCrack=alphaCrack,
                        kinds=kinds, criterion=crit, delaunay=delaunay)
   c = decomposed()
   # the cull changes the map the closing runs on, so it is a pass over the whole reconstruction;
   # the first sizes the grains before the pinches are split, as MATLAB's minPixelMask, and the
-  # decomposition repeats until no grain re-fragments below minPixel
-  if minPixel > 1 and markUndersized(ebsd, segment(c, ebsd, crit, backend, mcl), minPixel):
+  # decomposition repeats until no grain re-fragments below minPixel, a grain of a phase speck
+  # the criterion left included
+  if minPixel > 1 and not crit.handlesMinPixel and markUndersized(ebsd, segment(c, ebsd, crit, backend, mcl), minPixel):
     c = decomposed()
   while True:
     c = splitPinches(c)
@@ -84,7 +85,7 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
     c, seg = straightenInFill(c, seg)
   # the diagonal ambiguity is decided on the map the grains are built from, so the split
   # runs after the cull and before anything reads the boundary
-  if removeQuadruplePoints:
+  if removeQuadruplePoints and crit.evaluatesPairs:
     c, seg = splitQuadruplePoints(c, seg, ebsd, crit, backend)
   grains = grainTable(seg, ebsd, buildBoundary(c, seg, ebsd), buildBoundary(c, seg, ebsd, inner=True))
   checkClosed(grains.boundary)
