@@ -2331,33 +2331,25 @@ def minCut(q, i, j, w, backend=None):
   return move
 
 
-# one expansion move to the member al on the families fam of the pixel step, family by family: the
-# graph of a family from the prices W[edgeType, code[li, lj]] of its edges, its cut, its energy
-# after the move (Enew) and whether it falls (better); the pixels that take al in the families
-# that fall listed in mv, its count returned. The sums run in the order of the edges and pixels, as
-# accumarray takes them
-def _expansionMoveLoop(al, fam, L, unary, u, pixPtr, pix, ePtr, ei, ej, et, W, code, Ecur, Enew, better, mv):
-  nR = fam.shape[0]
-  maxN, maxE = 0, 0
-  for f in range(nR):
-    if fam[f]:
-      maxN = max(maxN, pixPtr[f + 1] - pixPtr[f])
-      maxE = max(maxE, ePtr[f + 1] - ePtr[f])
-  first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans, st = _cutBuffers(maxN, maxE)
-  loc = np.empty(L.shape[0], np.int32)
-  q, acc, w = np.empty(maxN + 1), np.empty(maxN + 1), np.empty(maxE + 1)
-  ii, jj = np.empty(maxE + 1, np.int32), np.empty(maxE + 1, np.int32)
-  move = np.empty(maxN + 1, np.bool_)
-  nMv = 0
-  for f in range(nR):
+# one expansion move to the member al on the families fam of the pixel step, the families in
+# parallel: the graph of a family from the prices W[edgeType, code[li, lj]] of its edges, its cut,
+# its energy after the move (Enew) and whether it falls (better); moved marks the pixels that take
+# al in the families that fall. The sums run in the order of the edges and pixels, as accumarray
+# takes them
+def _expansionMoveLoop(al, fam, L, unary, u, pixPtr, pix, ePtr, ei, ej, et, W, code, Ecur, Enew, better, moved, loc):
+  for f in prange(fam.shape[0]):
     Enew[f], better[f] = 0.0, False
     if not fam[f]:
       continue
     p0, e0 = pixPtr[f], ePtr[f]
     n, m = pixPtr[f + 1] - p0, ePtr[f + 1] - e0
+    first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans, st = _cutBuffers(n, m)
+    q, acc, w = np.zeros(n + 1), np.zeros(n + 1), np.empty(m + 1)
+    ii, jj = np.empty(m + 1, np.int32), np.empty(m + 1, np.int32)
+    move = np.empty(n + 1, np.bool_)
+    # the position of every pixel within its family, the families' pixels apart
     for k in range(n):
       loc[pix[p0 + k]] = k
-      q[k], acc[k] = 0.0, 0.0
     for e in range(m):
       a, b, t = ei[e0 + e], ej[e0 + e], et[e0 + e]
       A = W[t, code[L[a], L[b]]]
@@ -2384,9 +2376,7 @@ def _expansionMoveLoop(al, fam, L, unary, u, pixPtr, pix, ePtr, ei, ej, et, W, c
     if better[f]:
       for k in range(n):
         if move[k]:
-          mv[nMv] = pix[p0 + k]
-          nMv += 1
-  return nMv
+          moved[pix[p0 + k]] = True
 
 
 def expansionMove(al, fam, L, unary, u, rp, re, ei, ej, edgeType, W, code, Ecur, backend=None):
@@ -2404,13 +2394,14 @@ def expansionMove(al, fam, L, unary, u, rp, re, ei, ej, edgeType, W, code, Ecur,
           np.ascontiguousarray(ei, dtype=np.int32), np.ascontiguousarray(ej, dtype=np.int32),
           np.ascontiguousarray(edgeType, dtype=np.int64), np.ascontiguousarray(W, dtype=np.float64),
           np.ascontiguousarray(code, dtype=np.int64), np.ascontiguousarray(Ecur, dtype=np.float64))
-  Enew, better, mv = np.empty(nR), np.empty(nR, dtype=np.bool_), np.empty(len(L), dtype=np.int32)
+  Enew, better, moved = np.empty(nR), np.empty(nR, dtype=np.bool_), np.zeros(len(L), dtype=np.bool_)
+  loc = np.empty(len(L), dtype=np.int32)
   if _useNumba(backend):
     _bindHelpers(_CUT_HELPERS)
-    nMv = _compiledLoop(_expansionMoveLoop, backend=backend)(*args, Enew, better, mv)
+    _compiledLoop(_expansionMoveLoop, parallel=True, backend=backend)(*args, Enew, better, moved, loc)
   else:
-    nMv = _expansionMoveLoop(*args, Enew, better, mv)
-  return mv[:nMv].astype(np.int64), better, Enew
+    _expansionMoveLoop(*args, Enew, better, moved, loc)
+  return np.flatnonzero(moved), better, Enew
 
 
 _GRID_LOOPS = {"rowOrder": _rowOrderLoop, "scanCells": _scanCellsLoop, "scanSites": _scanSitesLoop}
