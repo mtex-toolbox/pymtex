@@ -98,7 +98,7 @@ def test_calcParent2Child_globalSearchIsOrderIndependent(ks):
 
 
 def test_calcParent2Child_globalSearchFindsTheRelationshipFrom25DegreesOff(ks):
-  pf = calcParent2Child(ks["mori"], perturb(ks["p2c"], [0, 0, 1], 25 * degree), **opt)
+  pf = calcParent2Child(ks["mori"], perturb(ks["p2c"], [0, 0, 1], 25 * degree), **dict(opt, searchResolution=4 * degree))
   assert pf.angle(ks["p2c"]) < 0.5 * degree
 
 

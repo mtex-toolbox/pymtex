@@ -671,7 +671,7 @@ class parentGrainReconstructor:
       return np.zeros(0), np.zeros((0, 2), dtype=np.int64)
     return np.concatenate(fits), np.concatenate(pairs)
 
-  def calcParent2Child(self, p2c0=None, p2c=False, c2c=False, threshold=None, quantile=None, useP2C=True, **fitOptions):
+  def calcParent2Child(self, p2c0=None, p2c=False, c2c=False, threshold=None, quantile=0.5, useP2C=True, **fitOptions):
     """the parent to child orientation relationship job.p2c refined on the boundaries of the
     map; MATLAB's calcParent2Child of the job
 
@@ -703,8 +703,7 @@ class parentGrainReconstructor:
       c2c - fit to the child to child boundaries alone
       threshold - the misorientations further than this from the start are left out, 5
           degree for the parent to child boundaries
-      quantile - the share of the misorientations closest to the start that is fitted, 0.5
-          for the parent to child boundaries
+      quantile - the share of the misorientations closest to the start that is fitted
       useP2C - combine the fit to the child to child boundaries with that to the parent to
           child ones; False keeps the first alone
     References
@@ -717,7 +716,6 @@ class parentGrainReconstructor:
     noOpt = not (p2c or c2c)
     guess = p2c0 if p2c0 is not None else self.p2c
     thr = 5 * degree if threshold is None else threshold
-    quant = 0.5 if quantile is None else quantile
     p2cData, nP2C = None, 0
     ph = self.ebsdPrior.phaseId.reshape(-1)
     if np.count_nonzero(ph == self.parentPhaseId) > 0.01 * ph.size and (noOpt or p2c):
@@ -725,7 +723,7 @@ class parentGrainReconstructor:
       mori = oC.inv() * oP
       for _ in range(3):
         omega = np.asarray(mori.angle(guess)).reshape(-1)
-        ind = omega < min(thr, _quantile(omega, quant))
+        ind = omega < min(thr, _quantile(omega, quantile))
         guess = mori[ind].mean()
       p2cData, nP2C = guess, len(pr)
     if (noOpt and guess.angle(symmetry=True) > 5 * degree) or c2c:
@@ -733,11 +731,9 @@ class parentGrainReconstructor:
       mori = (o1.inv() * o2).flatten()
       mori = mori[np.asarray(mori.angle()).reshape(-1) >= 5 * degree]
       start = p2c0 if p2c0 is not None else self.p2c
-      kw = dict(fitOptions)
+      kw = dict(fitOptions, quantile=quantile)
       if threshold is not None:
         kw["threshold"] = threshold
-      if quantile is not None:
-        kw["quantile"] = quantile
       new = calcParent2Child(mori, start, **kw)
       if p2cData is not None and useP2C:
         both = _ori(np.stack([new.data.reshape(4), p2cData.data.reshape(4)]), new.frameA, new.frameB)
