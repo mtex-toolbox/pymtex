@@ -45,9 +45,10 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
   every pixel back, edited or not; straighten draws the boundaries through
   the filled cells straight (False: along the bisectors between the pixels around them);
   removeQuadruplePoints splits every point where four pixels of a square grid meet into two
-  triple points, joining the diagonal pair that merges two grains (False keeps them); mcl and
-  fmc select Markov clustering and fast multiscale clustering, grainId=True joins the pixels of
-  one grain id stored with the map, ebsd.prop['grainId']. The map keeps the grain ids"""
+  triple points, joining the diagonal pair that merges two grains (False keeps them, as does a
+  criterion that clusters the whole map, as fmc); mcl and fmc select Markov clustering and fast
+  multiscale clustering, grainId=True joins the pixels of one grain id stored with the map,
+  ebsd.prop['grainId']. The map keeps the grain ids"""
   if isinstance(angle, grainBoundaryCriterion):
     criterion, angle = angle, None
   if grainId:
@@ -84,7 +85,7 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
     c, seg = straightenInFill(c, seg)
   # the diagonal ambiguity is decided on the map the grains are built from, so the split
   # runs after the cull and before anything reads the boundary
-  if removeQuadruplePoints:
+  if removeQuadruplePoints and crit.evaluatesPairs:
     c, seg = splitQuadruplePoints(c, seg, ebsd, crit, backend)
   grains = grainTable(seg, ebsd, buildBoundary(c, seg, ebsd), buildBoundary(c, seg, ebsd, inner=True))
   checkClosed(grains.boundary)
