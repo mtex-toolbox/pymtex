@@ -1591,7 +1591,7 @@ def _fillLoop(P, p0, Minv, M, fill, lo0, lo1, out):
     out[k] = _fillAt(P[k, 0], P[k, 1], p0, Minv, M, fill, lo0, lo1)
 
 
-_PIXEL_HELPERS = ("_fillAt", "_absorbSetupLoop", "_absorbBox", "_absorbListLoop", "_separated", "_cuts", "_range", "_closestTo", "_closestAngle", "_neighbour", "_comparable", "_pivot", "_reducedCosts", "_simplexSolve", "_linearProgram",
+_PIXEL_HELPERS = ("_bkDistance", "_fillAt", "_absorbSetupLoop", "_absorbBox", "_absorbListLoop", "_separated", "_cuts", "_range", "_closestTo", "_closestAngle", "_neighbour", "_comparable", "_pivot", "_reducedCosts", "_simplexSolve", "_linearProgram",
                   "_choleskySolve", "_centreProgram")
 _PARALLEL_HELPERS = ("_applyOperator",)
 
@@ -1861,10 +1861,276 @@ def _insideOutlinesLoop(V, flat, start, length, loopStart, box, bstart, items, x
           break
 
 
+# every grid pair of a direction loses the mean of its parallel pairs on the adjacent grid lines two
+# pixels back and forth, weighted by W, shrunk by how strongly they correlate with it; T and W carry
+# a last row for none, t is changed in place. removeSlope's NumPy loop in criteria/gbcvariational.py is
+# the fallback
+def _removeSlopeLoop(T, W, reg, nb, ps, i, k, t):
+  n1, K2 = nb.shape
+  K = K2 // 2
+  side = np.empty((n1, 3))
+  val = np.empty((n1, 3))
+  sideMass = np.empty(n1)
+  mass = np.empty(n1)
+  for kk in range(K):
+    side[:] = 0
+    sideMass[:] = 0
+    cv, vr = 0.0, 0.0
+    # the parallel pairs one line across, and how far they correlate with the pair
+    for ll in range(K2):
+      if ll == kk or ll == kk + K:
+        continue
+      for x in range(n1):
+        e0, adj = ps[x, kk], ps[nb[x, ll], kk]
+        w = W[adj] * reg[ps[x, ll]]
+        if w == 0:
+          continue
+        uv, uu, vv = 0.0, 0.0, 0.0
+        for c in range(3):
+          side[x, c] += w * T[adj, c]
+          uv += T[e0, c] * T[adj, c]
+          uu += T[e0, c] * T[e0, c]
+          vv += T[adj, c] * T[adj, c]
+        sideMass[x] += w
+        cv += W[e0] * w * uv
+        vr += W[e0] * w * (uu + vv) / 2
+    if cv <= 0:
+      continue
+    # their mean two pixels back and forth, the pair itself left out
+    for x in range(n1):
+      e0 = ps[x, kk]
+      mass[x] = W[e0] + sideMass[x]
+      for c in range(3):
+        val[x, c] = W[e0] * T[e0, c] + side[x, c]
+    for p in range(t.shape[0]):
+      if k[p] != kk or not reg[p]:
+        continue
+      x = i[p]
+      b1, f1 = nb[x, kk + K], nb[x, kk]
+      b2, f2 = nb[b1, kk + K], nb[f1, kk]
+      den = max(1.0, sideMass[x] + mass[b1] + mass[b2] + mass[f1] + mass[f2] + vr / cv - 1)
+      for c in range(3):
+        t[p, c] -= (side[x, c] + val[b1, c] + val[b2, c] + val[f1, c] + val[f2, c]) / den
+
+
+# the edge preserving smoothing of the jumps t of the pairs (i, j): every pixel's offset m moves
+# towards its neighbours within c noise levels, for every c of cs in turn; edgePreserving's NumPy
+# loop in criteria/gbcvariational.py is the fallback
+def _edgePreservingLoop(t, i, j, sigma, cs, m):
+  N = m.shape[0]
+  num = np.empty((N, 3))
+  den = np.empty(N)
+  dm = np.empty(3)
+  for c in cs:
+    num[:] = 0
+    den[:] = 1
+    s2 = 2 * (c * sigma) ** 2
+    for p in range(t.shape[0]):
+      a, b = i[p], j[p]
+      for x in range(3):
+        dm[x] = t[p, x] + m[b, x] - m[a, x]
+      w = np.exp(-(dm[0] * dm[0] + dm[1] * dm[1] + dm[2] * dm[2]) / s2)
+      for x in range(3):
+        num[a, x] += w * dm[x]
+        num[b, x] -= w * dm[x]
+      den[a] += w
+      den[b] += w
+    for a in range(N):
+      for x in range(3):
+        m[a, x] += num[a, x] / den[a]
+
+
+# the walk from node k up its tree to the terminal, the parent of a node being the arc from it
+# towards the terminal: its length, -1 where it meets an orphan; the nodes passed get the time stamp
+# now and their distances, so that later walks stop at them
+def _bkDistance(k, head, parent, stamp, dist, now):
+  d = 0
+  j = k
+  while True:
+    if stamp[j] == now:
+      d += dist[j]
+      break
+    a = parent[j]
+    d += 1
+    if a == -1:
+      stamp[j] = now
+      dist[j] = 1
+      break
+    if a < 0:
+      return -1
+    j = head[a]
+  j = k
+  while stamp[j] != now:
+    stamp[j] = now
+    dist[j] = d
+    d -= 1
+    j = head[parent[j]]
+  return dist[k]
+
+
+# the maximal flow of a network in compressed rows (start, head), rc the residual capacity of every
+# arc, changed in place, sis the position of its reverse, and tr the capacity of the arc from the
+# source, where positive, or to the sink, where negative, of every node, by the search trees of
+# Boykov and Kolmogorov; a capacity up to tol counts as none, so that what rounding leaves of a
+# saturated arc carries nothing. side marks the source tree at the end, the nodes the source reaches
+# in the residual network. A parent is the arc from a node towards its terminal, -1 the terminal itself,
+# -2 an orphan, -3 none. The SciPy flow over integer capacities in criteria/gbcvariational.py is the
+# fallback
+def _maxFlowLoop(start, head, rc, sis, tr, tol, side):
+  n = start.shape[0] - 1
+  tree = np.zeros(n, np.int8)
+  parent = np.full(n, -3, np.int64)
+  stamp = np.zeros(n, np.int64)
+  dist = np.zeros(n, np.int64)
+  active = np.zeros(n, np.bool_)
+  queue = np.empty(n + 1, np.int64)
+  orphans = np.empty(n + 1, np.int64)
+  qh, qt = 0, 0
+  for i in range(n):
+    if abs(tr[i]) > tol:
+      tree[i] = 1 if tr[i] > 0 else 2
+      parent[i] = -1
+      dist[i] = 1
+      active[i] = True
+      queue[qt] = i
+      qt = (qt + 1) % (n + 1)
+  now = 0
+  cur = -1
+  while True:
+    # the next active node of a tree
+    if cur < 0 or tree[cur] == 0:
+      cur = -1
+      while qh != qt:
+        i = queue[qh]
+        qh = (qh + 1) % (n + 1)
+        active[i] = False
+        if tree[i] != 0:
+          cur = i
+          break
+      if cur < 0:
+        break
+    i = cur
+    # grow the tree of i, mid the arc from the source tree to the sink tree that closes a path
+    mid = -1
+    if tree[i] == 1:
+      for a in range(start[i], start[i + 1]):
+        if rc[a] > tol:
+          j = head[a]
+          if tree[j] == 0:
+            tree[j], parent[j], stamp[j], dist[j] = 1, sis[a], stamp[i], dist[i] + 1
+            if not active[j]:
+              active[j] = True
+              queue[qt] = j
+              qt = (qt + 1) % (n + 1)
+          elif tree[j] == 2:
+            mid = a
+            break
+          elif stamp[j] <= stamp[i] and dist[j] > dist[i]:
+            parent[j], stamp[j], dist[j] = sis[a], stamp[i], dist[i] + 1
+    else:
+      for a in range(start[i], start[i + 1]):
+        if rc[sis[a]] > tol:
+          j = head[a]
+          if tree[j] == 0:
+            tree[j], parent[j], stamp[j], dist[j] = 2, sis[a], stamp[i], dist[i] + 1
+            if not active[j]:
+              active[j] = True
+              queue[qt] = j
+              qt = (qt + 1) % (n + 1)
+          elif tree[j] == 1:
+            mid = sis[a]
+            break
+          elif stamp[j] <= stamp[i] and dist[j] > dist[i]:
+            parent[j], stamp[j], dist[j] = sis[a], stamp[i], dist[i] + 1
+    if mid < 0:
+      cur = -1
+      continue
+    now += 1
+
+    # the bottleneck of the path through mid, and the push along it
+    f = rc[mid]
+    k = head[sis[mid]]
+    while parent[k] != -1:
+      f = min(f, rc[sis[parent[k]]])
+      k = head[parent[k]]
+    f = min(f, tr[k])
+    k = head[mid]
+    while parent[k] != -1:
+      f = min(f, rc[parent[k]])
+      k = head[parent[k]]
+    f = min(f, -tr[k])
+    rc[mid] -= f
+    rc[sis[mid]] += f
+    oh, ot = 0, 0
+    k = head[sis[mid]]
+    while parent[k] != -1:
+      a = parent[k]
+      rc[a] += f
+      rc[sis[a]] -= f
+      if rc[sis[a]] <= tol:
+        parent[k] = -2
+        orphans[ot] = k
+        ot += 1
+      k = head[a]
+    tr[k] -= f
+    if tr[k] <= tol:
+      parent[k] = -2
+      orphans[ot] = k
+      ot += 1
+    k = head[mid]
+    while parent[k] != -1:
+      a = parent[k]
+      rc[sis[a]] += f
+      rc[a] -= f
+      if rc[a] <= tol:
+        parent[k] = -2
+        orphans[ot] = k
+        ot += 1
+      k = head[a]
+    tr[k] += f
+    if tr[k] >= -tol:
+      parent[k] = -2
+      orphans[ot] = k
+      ot += 1
+
+    # every orphan takes a parent of its tree that still leads to the terminal, the nearest, or is freed
+    while oh != ot:
+      i = orphans[oh % (n + 1)]
+      oh += 1
+      t = tree[i]
+      best, dmin = -1, n + 1
+      for a in range(start[i], start[i + 1]):
+        if (rc[sis[a]] if t == 1 else rc[a]) > tol:
+          j = head[a]
+          if tree[j] == t and parent[j] != -3:
+            d = _bkDistance(j, head, parent, stamp, dist, now)
+            if d >= 0 and d < dmin:
+              best, dmin = a, d
+      if best >= 0:
+        parent[i], stamp[i], dist[i] = best, now, dmin + 1
+        continue
+      tree[i] = 0
+      parent[i] = -3
+      for a in range(start[i], start[i + 1]):
+        j = head[a]
+        if tree[j] == t:
+          if (rc[sis[a]] if t == 1 else rc[a]) > tol and not active[j]:
+            active[j] = True
+            queue[qt] = j
+            qt = (qt + 1) % (n + 1)
+          if parent[j] >= 0 and head[parent[j]] == i:
+            parent[j] = -2
+            orphans[ot % (n + 1)] = j
+            ot += 1
+  for i in range(n):
+    side[i] = tree[i] == 1
+
+
 _GRAIN_LOOPS = {"angleCriterion": (_angleCriterionLoop, True), "toReference": (_toReferenceLoop, True),
                 "firstPixel": (_firstPixelLoop, False), "sumByGrain": (_sumByGrainLoop, False), "relabel": (_relabelLoop, False),
                 "fmcSeeds": (_fmcSeedsLoop, False), "loopSums": (_loopSumsLoop, False), "projectionLength": (_projectionLengthLoop, True),
-                "insideOutlines": (_insideOutlinesLoop, True)}
+                "insideOutlines": (_insideOutlinesLoop, True), "maxFlow": (_maxFlowLoop, False),
+                "removeSlope": (_removeSlopeLoop, False), "edgePreserving": (_edgePreservingLoop, False)}
 
 
 def grainKernel(name, backend=None):

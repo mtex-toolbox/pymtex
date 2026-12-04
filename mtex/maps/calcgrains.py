@@ -5,6 +5,7 @@
 #   grains = calcGrains(ebsd, angle=[10 * degree, 2 * degree], minPixel=5, alpha=3.1)
 #   grains = calcGrains(ebsd, criterion=gbcSoft(10 * degree))
 #   grains = calcGrains(ebsd, fmc=3, minPixel=10, verbose=True)     fast multiscale clustering, gbcFMC
+#   grains = calcGrains(ebsd, variational=1.5 * degree, minPixel=10)  boundary length against jumps, gbcVariational
 #   grains = calcGrains(ebsd, alphaCrack=15)                        cracks up to 30 pixels wide bridged
 #   kinds, parts = classifyNotIndexed(ebsd, alpha=3.1)              the kind of every notIndexed pixel
 #
@@ -24,6 +25,7 @@ from .boundary import buildBoundary
 from .criteria import DEFAULT_ANGLE, connectivity, gbcAngle, gbcEqual, grainBoundaryCriterion
 from .decomposition import closeKinds, closeLattice, decompose, defaultAlpha, splitPinches
 from .criteria.fmc import gbcFMC
+from .criteria.gbcvariational import gbcVariational
 from .grains import grain2d
 from .kernels import absorbNumba, grainKernel
 from .kinds import INDEXED, KINDS, SPECK, VOID, kindCodes
@@ -34,8 +36,8 @@ from .straighten import straightenInFill
 
 
 def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPixel=1, alpha=None, alphaPore=np.inf, alphaPocket=None,
-               alphaCrack=0, kinds=None, delaunay=False, removeQuadruplePoints=True, mcl=None, fmc=None, verbose=False, backend=None,
-               grainId=False, straighten=True):
+               alphaCrack=0, kinds=None, delaunay=False, removeQuadruplePoints=True, mcl=None, fmc=None, variational=None, verbose=False,
+               backend=None, grainId=False, straighten=True):
   """the grains of a map, the pixels joined across every boundary the criterion keeps: a
   misorientation angle below angle (or threshold), or a grainBoundaryCriterion; minPixel
   culls smaller grains, alpha bounds the decomposition (3.1, or 2.2 with delaunay, which fills
@@ -46,9 +48,9 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
   the filled cells straight (False: along the bisectors between the pixels around them);
   removeQuadruplePoints splits every point where four pixels of a square grid meet into two
   triple points, joining the diagonal pair that merges two grains (False keeps them, as does a
-  criterion that labels the whole map); mcl and fmc select Markov clustering and fast multiscale
-  clustering, grainId=True joins the pixels of one grain id stored with the map,
-  ebsd.prop['grainId']. The map keeps the grain ids"""
+  criterion that labels the whole map); mcl, fmc and variational select Markov clustering, fast
+  multiscale clustering and the variational criterion with its delta, grainId=True joins the
+  pixels of one grain id stored with the map, ebsd.prop['grainId']. The map keeps the grain ids"""
   if isinstance(angle, grainBoundaryCriterion):
     criterion, angle = angle, None
   if grainId:
@@ -61,6 +63,8 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
     criterion = gbcEqual(stored)
   if criterion is None and fmc is not None:
     criterion = gbcFMC(fmc, verbose=verbose)
+  if criterion is None and variational is not None:
+    criterion = gbcVariational(variational)
   crit = criterionOf(angle, threshold, criterion)
   # a criterion that absorbs the small regions itself takes minPixel instead of the first cull
   if crit.handlesMinPixel and minPixel > 1:
