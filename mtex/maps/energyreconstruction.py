@@ -29,7 +29,8 @@ from .reconstruction import parentGrainReconstructor
 
 _MODEL = ("retained", "freeZone", "cap", "twinCap", "boundaryCost", "parentSize", "twinBoundaryCost", "traceTolerance",
           "lamellaVote", "lamellaMove")
-_PIXEL = ("pixelSupport", "pixelRounds", "pixelMisfit", "pixelRadius", "pixelStencil", "pixelTrace", "pixelIsland")
+_PIXEL = ("pixelSupport", "pixelRounds", "pixelMisfit", "pixelRadius", "pixelStencil", "pixelTrace", "pixelBetween",
+          "pixelIsland")
 
 
 # the position of the reference nearest every orientation q of the parent group G, (n, 4) against
@@ -81,8 +82,8 @@ def calcParentFromEnergy(job, twin=None, pixel=False, scale=None, verbose=True, 
   With pixel, step 2 is refined pixel by pixel: every pixel of the child grains of a family takes a
   member by minimising the cost of its child on the member, corrected by the misfit of the pixel
   itself, plus pixelSupport where no near child carries the member, and a boundary price by the
-  direction of the boundary to the trace (pixelTrace along it, inside a child grain and between two
-  alike), by expansion moves;
+  direction of the boundary to the trace (pixelTrace along it inside a child grain, pixelBetween
+  between two), by expansion moves;
   twin islands that touch no other family cost pixelIsland lambda s. The pixels of the retained
   parent grains take part at the cost of their grain. calcParentEBSD gives every pixel the parent
   orientation of its member, calcParentGrainsPixel makes parent grains of them.
@@ -114,7 +115,9 @@ def calcParentFromEnergy(job, twin=None, pixel=False, scale=None, verbose=True, 
     lamellaVote - the weight of the lamella vote (1, 0 for none)
     lamellaMove - the moves of whole lamellae at the end of step 2 (True)
     pixelSupport - with pixel, the price per pixel of a member no near child carries (0.5)
-    pixelTrace - with pixel, the price along the trace of a host-twin boundary (1/8)
+    pixelTrace - with pixel, the price along the trace of a host-twin boundary inside a child grain
+        (1/8)
+    pixelBetween - with pixel, the same between two child grains (pixelTrace)
     pixelStencil, pixelRadius, pixelMisfit, pixelRounds, pixelIsland - (3, 2, 1, 2, 2)
   References
     H. Isack, Y. Boykov, Energy-based geometric multi-model fitting, International Journal of

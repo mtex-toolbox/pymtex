@@ -9,8 +9,8 @@
 # pixelRadius, plus pixelSupport where neither its child nor a neighbouring child of the family
 # carries the member; the pixels of a retained parent grain at the cost of their grain. Neighbours
 # are the pixels within pixelStencil steps; a host-twin boundary costs by its direction to the trace
-# through the cut metric of the stencil (Boykov and Kolmogorov 2003), pixelTrace along it, inside a
-# child grain and between two alike. Minimised by expansion moves,
+# through the cut metric of the stencil (Boykov and Kolmogorov 2003), pixelTrace along it inside a
+# child grain, pixelBetween between two. Minimised by expansion moves,
 # one cut per family and member (kernels.expansionMove), twice, the support and the cores of the
 # second round from the members of the first; then every twin island that touches no other family
 # and no retained grain goes to the member most of its neighbours carry where E rises by less than
@@ -67,7 +67,7 @@ def _smoothInChild(D, c, rho):
 
 # the edges of the pixel graph and the prices shared by an edge type, one stencil offset and one
 # ordered pair of children of a family (each child with itself included)
-def _pixelEdges(idg, cp, z, model, S, R, epsT, xDir):
+def _pixelEdges(idg, cp, z, model, S, R, epsT, epsB, xDir):
   ox, oy = np.meshgrid(np.arange(R + 1), np.arange(-R, R + 1))
   ox, oy = ox.ravel(order="F"), oy.ravel(order="F")
   use = ((ox > 0) | (oy > 0)) & (np.gcd(ox, oy) == 1)
@@ -117,9 +117,11 @@ def _pixelEdges(idg, cp, z, model, S, R, epsT, xDir):
     trace = trace - np.arctan2(xDir[1], xDir[0])
   angleId = np.mod(_round(trace / degree), 180).astype(np.int64)
   inclined = np.hypot(v[..., 0], v[..., 1]) >= np.sin(25 * degree)
-  wAn = np.zeros((180, len(offset)))
+  # the weights inside a child and between two children
+  wAn = np.zeros((180, len(offset), 2))
   for t in np.unique(angleId[inclined]):
-    wAn[t] = _cutWeights(offset, t * degree, epsT)
+    wAn[t, :, 0] = _cutWeights(offset, t * degree, epsT)
+    wAn[t, :, 1] = _cutWeights(offset, t * degree, epsB)
   family = z[prices.children[:, 0]]
   nt = len(model.planes)
   prices.hostTwin = np.zeros((nTypes, nt), dtype=np.float32)
@@ -127,7 +129,7 @@ def _pixelEdges(idg, cp, z, model, S, R, epsT, xDir):
   for t in range(nt):
     w = wIso[q].copy()
     use = inclined[family, t]
-    w[use] = wAn[angleId[family[use], t], q[use]]
+    w[use] = wAn[angleId[family[use], t], q[use], np.where(inside[use], 0, 1)]
     prices.on[~inside, t] = S.on[b[~inside], t]
     prices.hostTwin[:, t] = w * cal * model.twinCost[1]
   prices.twinTwin = model.twinCost[1] * wIso[q] * cal
@@ -135,7 +137,7 @@ def _pixelEdges(idg, cp, z, model, S, R, epsT, xDir):
 
 
 def minimizePixels(job, model, z, lab, S, k, pixelSupport=0.5, pixelRounds=2, pixelMisfit=1, pixelRadius=2,
-                   pixelStencil=3, pixelTrace=1 / 8, pixelIsland=2):
+                   pixelStencil=3, pixelTrace=1 / 8, pixelBetween=None, pixelIsland=2):
   """the member of every pixel of job.ebsdPrior (from 0, the host; -1 off the grains of the
   families) from the regions z and the members lab of the child grains, the state S of the second
   pass of minimizeTwins and the scale k, and info: the grid (c, the node of every pixel plus one,
@@ -182,7 +184,8 @@ def minimizePixels(job, model, z, lab, S, k, pixelSupport=0.5, pixelRounds=2, pi
     u0[has] += alpha * (model.f2(D[P[has]], k, cp[has]) - model.f2(S.D2[cp[has]], k, cp[has]))
 
   # the edges of the pixel graph, by family
-  ei, ej, edgeType, prices = _pixelEdges(idg, cp, z, model, S, pixelStencil, pixelTrace, arrayDirections(eg)[1])
+  epsB = pixelTrace if pixelBetween is None else pixelBetween
+  ei, ej, edgeType, prices = _pixelEdges(idg, cp, z, model, S, pixelStencil, pixelTrace, epsB, arrayDirections(eg)[1])
   o = np.argsort(rp[ei], kind="stable")
   re, ei, ej, edgeType = rp[ei][o], ei[o], ej[o], edgeType[o]
   i2, j2 = model.pairs[S.e, 0], model.pairs[S.e, 1]
