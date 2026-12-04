@@ -293,6 +293,27 @@ def test_flip_twiceIsTheIdentity():
 
 
 # ordering an ordered boundary changes nothing
+# pairs of a block map in either order, two of the three at many triple points, so that chains
+# of the selection pass from one pair to another
+@pytest.mark.parametrize("seed", range(4))
+def test_selectByGrainId_ofPairsPutsTheSidesInTheirOrder(seed):
+  e = boundaryMap(SQ4, 4, 5)
+  gB = boundaryOf(e)[0]
+  rng = np.random.default_rng(seed)
+  pairs = np.unique(np.sort(gB.grainId[np.all(gB.grainId > 0, axis=1)], axis=1), axis=0)
+  pairs = pairs[rng.random(len(pairs)) < 0.7]
+  pairs = np.where(rng.random(len(pairs))[:, None] < 0.5, pairs, pairs[:, ::-1])
+  sub, pairId, ind = gB.selectByGrainId(pairs)
+  P = gB.plane.to2d(e.pos.data)
+  cid = sub.chainId
+  same = cid[1:] == cid[:-1]
+  v1 = sub.V[sub.F[:, 0]]
+  assert np.array_equal(sub.grainId, pairs[pairId])
+  assert np.array_equal(np.sort(sub.F, axis=1), np.sort(gB.F[ind], axis=1))
+  assert np.all(sub.F[1:, 0][same] == sub.F[:-1, 1][same])
+  assert np.all(_cross2(sub.V[sub.F[:, 1]] - v1, P[sub.ebsdId[:, 0]] - v1) > 0)
+
+
 def test_orderWalk_ofAnOrderedBoundaryChangesNothing():
   gB = blockBoundary()
   o = orderWalk(gB)

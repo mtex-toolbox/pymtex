@@ -424,18 +424,45 @@ class grainBoundary:
   def selectByGrainId(self, ids):
     """the segments with a grain of the list on either side, walked again: a junction of the
     whole boundary may have lost its third segment, so the chains of the subset are longer;
-    for pairs of ids the segments between the two of a pair, with the row of its pair
+    for pairs of ids the segments between the two of a pair, their sides in the order of the
+    pair, with the row of its pair and the segment of gB each is
 
-      gBSub = gB.selectByGrainId([1, 2, 3])         # the boundaries of these grains
-      gBSub, pairId = gB.selectByGrainId(pairs)      # pairs (n, 2): gBSub.grainId is pairs[pairId] up to the order"""
+      gBSub = gB.selectByGrainId([1, 2, 3])            # the boundaries of these grains
+      gBSub, pairId, ind = gB.selectByGrainId(pairs)    # pairs (n, 2): gBSub.grainId is pairs[pairId]
+
+    The grain of the first side lies to the left of a segment, so where a chain of the subset
+    passes from one pair to another through a junction that lost its third segment and the
+    pairs put its sides the other way round, the chain is cut there. A pair listed twice is the
+    first of its rows.
+
+    Input
+      gB  - grainBoundary
+      ids - grain ids, or pairs of them as the rows of an (n, 2) array
+    Output
+      gBSub  - grainBoundary, walked again
+      pairId - the row of ids of every segment of gBSub
+      ind    - the segments of gB in gBSub, gBSub = gB[ind] up to the sides
+    See also
+      grain2d.selectByGrainId, grainBoundary.flip"""
     ids = np.asarray(ids)
-    if ids.ndim == 2 and ids.shape[1] == 2:
-      M = int(max(ids.max(initial=0), self.grainId.max(initial=0))) + 1
-      pk = _pairKey(ids, M)
-      order = np.argsort(pk)
-      gB = orderWalk(self[np.isin(_pairKey(self.grainId, M), pk)])
-      return gB, order[np.searchsorted(pk[order], _pairKey(gB.grainId, M))]
-    return orderWalk(self[np.isin(self.grainId[:, 0], ids) | np.isin(self.grainId[:, 1], ids)])
+    if not (ids.ndim == 2 and ids.shape[1] == 2):
+      return orderWalk(self[np.isin(self.grainId[:, 0], ids) | np.isin(self.grainId[:, 1], ids)])
+    M = int(max(ids.max(initial=0), self.grainId.max(initial=0))) + 1
+    pk = _pairKey(ids, M)
+    order = np.argsort(pk, kind="stable")
+    ind = np.flatnonzero(np.isin(_pairKey(self.grainId, M), pk))
+    gB, p = _walked(self[ind])
+    ind = ind[p]
+    pairId = order[np.searchsorted(pk[order], _pairKey(gB.grainId, M))]
+    # every run of a chain whose segments have the second grain of their pair first, turned round
+    want = (gB.grainId[:, 0] != ids[pairId, 0]) & (ids[pairId, 0] != ids[pairId, 1])
+    if want.any():
+      cid = gB.chainId
+      run = np.concatenate([[0], np.cumsum((cid[1:] != cid[:-1]) | (want[1:] != want[:-1]))])
+      flip = want[_runStarts(run)]
+      p = _reversedOrder(run, flip)[0]
+      gB, ind, pairId = reverseChains(gB, run, flip), ind[p], pairId[p]
+    return gB, pairId, ind
 
   # a segment turned round: its two sides swap and the misorientation inverts
   def _flipSegments(self, sel):
@@ -1066,9 +1093,14 @@ def orderWalk(gB):
   grainId[:, 0] lies to its left: the boundary already holds that invariant on every
   segment, so a segment the walk enters from its head is turned round on both sides, and a
   chain is turned by the majority"""
+  return _walked(gB)[0]
+
+
+# orderWalk and the permutation it applied, gB.orderWalk() = gB[p] up to the sides turned
+def _walked(gB):
   perm, entry = chainOrder(gB.F, len(gB.V))
   if len(perm) == 0:
-    return gB
+    return gB, np.arange(len(gB))
   head = entry[perm] == 1
   F = np.where(head[:, None], gB.F[perm], gB.F[perm][:, ::-1])
   out = gB._with(F=F, grainId=gB.grainId[perm], ebsdId=gB.ebsdId[perm], phaseId=gB.phaseId[perm], misrotation=gB.misrotation.data[perm],
@@ -1079,8 +1111,8 @@ def orderWalk(gB):
   total = np.bincount(cid)
   flip = 2 * kept < total
   if not flip.any():
-    return out
-  return reverseChains(out, cid, flip)
+    return out, perm
+  return reverseChains(out, cid, flip), perm[_reversedOrder(cid, flip)[0]]
 
 
 def reverseChains(gB, cid, flip):
