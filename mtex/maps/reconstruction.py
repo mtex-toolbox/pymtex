@@ -342,6 +342,7 @@ class parentGrainReconstructor:
     self.mergeId = grains.id.astype(np.int64).copy()
     self.votes = None
     self.graph = None
+    self._clearFamilies()
     self._p2c = None
     self._variantMap = None
     # the most frequent indexed phase is the child, the rarest the parent
@@ -352,6 +353,15 @@ class parentGrainReconstructor:
     self._csParent = ebsd.CSList[int(idx[np.argmin(counts)])] if len(idx) > 1 else None
     if p2c is not None:
       self.p2c = p2c
+
+  # the families of calcParentFromEnergy: the family of every grain (familyId, from 1, 0 none), the
+  # host of every family, the scale and the twin they were computed with, and the model behind them
+  def _clearFamilies(self):
+    self.familyId = None
+    self.familyHost = None
+    self.familyScale = None
+    self.familyTwin = None
+    self.familyModel = None
 
   # ------------------------------------------------------------------ the relationship and the phases
 
@@ -1019,25 +1029,52 @@ class parentGrainReconstructor:
     self.votes = None
     self.graph = None
 
-  def mergeSimilar(self, threshold=5 * degree):
+  def mergeSimilar(self, threshold=None):
     """neighbouring grains of similar orientation merged; MATLAB's
     parentGrainReconstructor.mergeSimilar
 
-      job.mergeSimilar()                         # within 5 degree
+      job.mergeSimilar()                         # within 5 degree, or the domains of the families
       job.mergeSimilar(threshold=7.5*degree)     # within 7.5 degree
 
-    Neighbouring grains of one phase whose mean orientations are within the threshold become
-    one; job.grains and job.mergeId follow the merge, and job.grains.clusterSize counts the
-    prior grains in each.
+    After calcParentFromEnergy neighbouring grains are similar when they belong to one family and
+    to one member of its host, job.familyId and job.grains.twinId, and they merge into the host and
+    twin domains, each the pixel weighted mean of its grains. Otherwise, or with a threshold, they
+    are similar when their misorientation is below the threshold, 5 degree by default. job.grains
+    and job.mergeId follow the merge, job.grains.clusterSize counts the prior grains in each, and a
+    merged grain takes familyId and twinId from its constituent of most pixels.
 
     Input
       job - parentGrainReconstructor
     Keywords
       threshold - the misorientation angle up to which grains are merged
     See also
-      parentGrainReconstructor.mergeInclusions, grain2d.merge"""
-    self._followMerge(self.grains.merge(threshold=threshold))
+      parentGrainReconstructor.mergeInclusions, parentGrainReconstructor.calcParentFromEnergy,
+      grain2d.merge"""
+    prior, family = self.grains, self.familyId
+    if family is not None and threshold is None:
+      # neighbours of one family on one member of its host
+      gB = prior.boundary
+      gid = np.asarray(gB.grainId, dtype=np.int64)
+      at = prior.id2ind(np.maximum(gid, 1))
+      twin = prior.twinId
+      same = (gid > 0).all(axis=1) & (family[at[:, 0]] > 0) & (family[at[:, 0]] == family[at[:, 1]]) & (twin[at[:, 0]] == twin[at[:, 1]])
+      merged = prior.merge(gid[same])
+    else:
+      merged = prior.merge(threshold=5 * degree if threshold is None else threshold)
+    self._followMerge(merged)
+    if family is not None:
+      self._inheritFamilies(prior, prior.numPixel)
     self.grains.clusterSize = np.bincount(self._pos(self.mergeId), minlength=self.grains.size)
+
+  # the family and the twin of every merged grain from the constituent first in the order of the
+  # key, the largest
+  def _inheritFamilies(self, prior, key):
+    at = self.grains.id2ind(prior.parentId)
+    order = np.argsort(-np.asarray(key, dtype=float), kind="stable")
+    _, first = np.unique(at[order], return_index=True)
+    src = order[first]
+    self.familyId = self.familyId[src]
+    self.grains.twinId = prior.twinId[src]
 
   def mergeInclusions(self, maxSize=np.inf):
     """the inclusions merged into the parent grains around them; MATLAB's
@@ -1055,7 +1092,11 @@ class parentGrainReconstructor:
       maxSize - the largest number of pixels of an inclusion that is merged
     See also
       parentGrainReconstructor.mergeSimilar, grain2d.merge"""
-    self._followMerge(self.grains.merge(inclusions=self.isChild | self.isParent, host=self.isParent, maxSize=maxSize))
+    prior = self.grains
+    self._followMerge(prior.merge(inclusions=self.isChild | self.isParent, host=self.isParent, maxSize=maxSize))
+    # both labels from the host merge takes the orientation from
+    if self.familyId is not None:
+      self._inheritFamilies(prior, prior.boundarySize)
 
   def revert(self, ind=None):
     """the reconstruction undone, for all grains or those named; MATLAB's
@@ -1067,7 +1108,7 @@ class parentGrainReconstructor:
 
     The grains named, a mask or positions into job.grains, or grains, are given back the phase
     and the orientation of their prior grains; a grain merged of several comes apart into them,
-    the others stay merged. The votes and the variant graph are dropped.
+    the others stay merged. The votes, the variant graph and the families are dropped.
 
     Input
       job - parentGrainReconstructor
@@ -1077,6 +1118,7 @@ class parentGrainReconstructor:
       MaParentGrainReconstruction"""
     self.votes = None
     self.graph = None
+    self._clearFamilies()
     g = self.grains
     if ind is None:
       do = np.ones(g.size, dtype=bool)
@@ -1133,7 +1175,9 @@ class parentGrainReconstructor:
     Input
       job - parentGrainReconstructor
     Output
-      parentEBSD - EBSD, with parentEBSD.grainId, variantId, packetId and fit
+      parentEBSD - EBSD, with parentEBSD.grainId, variantId, packetId and fit; after
+          calcParentFromEnergy(pixel=True) every pixel takes the parent of its own member and
+          carries familyId and twinId (0 the host, 1-4 its twins, as job.grains.twinId)
     Keywords
       exactOR - enforce the exact orientation relationship pixel by pixel
     See also
@@ -1154,6 +1198,13 @@ class parentGrainReconstructor:
     rot = ebsd.rotations.data.reshape(-1, 4)
     child = rot[now]
     pm = self.grains.meanRotation.data.reshape(-1, 4)[cur[now]]
+    # the parent of the pixel's own member where calcParentFromEnergy(pixel=True) gave one
+    fm = self.familyModel
+    isPixel = fm is not None and hasattr(fm, "pixelParent") and fm.pixelParent.size == self.ebsdPrior.size
+    if isPixel:
+      pp = fm.pixelParent.data.reshape(-1, 4)[now]
+      use = ~np.isnan(pp[:, 0])
+      pm[use] = pp[use]
     if exactOR:
       pm = self._parentOf(child, pm)[0]
     fr = self.grains.frame
@@ -1170,6 +1221,11 @@ class parentGrainReconstructor:
       setattr(ebsd, name, full.reshape(ebsd.shape))
     rot[now] = q
     ph[now] = self.parentPhaseId
+    # the family and the member of every pixel of the pixel step
+    if isPixel:
+      keep = now | (ph == self.parentPhaseId)
+      ebsd.familyId = np.where(keep, fm.pixelFamily, 0).reshape(ebsd.shape)
+      ebsd.twinId = np.where(keep, fm.pixelTwinId, np.nan).reshape(ebsd.shape)
     return ebsd
 
   def calcVariants(self, **options):
@@ -1281,6 +1337,7 @@ class parentGrainReconstructor:
   if TYPE_CHECKING:
     from .variantgraph import (calcGraph, clusterGraph, calcParentFromGraph, mergeByGraph, plotGraph, calcVariantGraph,
                                clusterVariantGraph)
+    from .energyreconstruction import calcParentFromEnergy, calcEnergyReliability, calcParentGrainsPixel
 
 
 __all__ = ["parentGrainReconstructor", "voteTable", "majorityVote"]

@@ -20,6 +20,7 @@ from .traces import calcTraces
 from .intragranular import neighbourBall
 from .reconstruction import parentGrainReconstructor, voteTable, majorityVote
 from .variantgraph import mclComponents
+from .energyreconstruction import *  # noqa: F401,F403
 from .pseudosym import cleanUpPseudoSym
 from .simulate import simulateEBSD
 from .mapimage import mapImage, mapImageList, rescale, imboxfilt, edgeMap
