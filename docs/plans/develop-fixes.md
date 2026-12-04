@@ -191,3 +191,27 @@ numbers. Not fixed; each waits for a decision.
   `grain2d/subsref` returns one output for the brace expansion; a script has to copy `grains.poly`
   into a cell first. Harmless inside `smoothBoundary.m`, a trap for anyone reading its code into a
   script.
+
+## Found by the port of closeInnerBoundary (2026-12-05), open
+
+- `closeInnerBoundary` (develop 72c9e7fdb, c9164385d) decides its ties by MATLAB's numbering of the
+  faces, the vertices and the pixels, and by the last bits of its floating point sums, so no port can
+  reproduce it and a reordered map gives other grains. On `ebsd(1:120,1:160)` of martensite (3 degrees,
+  minPixel 2, alpha 12) develop gives 964 grains, the port 962. Four
+  rules make it independent of both, and with them in MATLAB the port gives MATLAB's grains pixel for
+  pixel on four crops (martensite, EMSphinx [40 30 80 60] at 0.4 and 0.8, forsterite) and the full
+  martensite map (15849 grains, the 45888 closed faces identical):
+  - the faces opposite a free face: all the farthest ones, within `1e-9` of the median free face,
+    averaged (`max` took the first in face order; about 2000 ties on the crop, the two halves of a
+    side of a pentagonal cell);
+  - the vertices numbered by position, `sortrows(round(V / median(len(inGrain)) * 1e6))`, before
+    `deg`, so that paths of equal cost (two ways around a pixel) are decided by geometry;
+  - the excess on a grid of 2^-14 and the relative length, the edge and end directions on one of
+    2^-20, `floor(x*2^k + 0.5)/2^k`: the angles of two nearly equal orientations differ by 1e-8 rad
+    between `angle` and any other formula, the vertices of filled cells by 1e-13, and both decided
+    near ties (38 closed faces on the full map);
+  - the join sorted by `round([f -L/median(len(inGrain))]*1e6)`, so that boundaries equal to six digits
+    are a tie decided by the parts' order (a one pixel part of EMSphinx chose between two 0.4 um faces
+    differing in the 15th digit).
+  The parts are numbered by conncomp in MATLAB's storage order, x major on a grid; the port numbers
+  them by position, x first, which is the same order.

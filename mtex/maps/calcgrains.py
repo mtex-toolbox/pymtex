@@ -6,6 +6,7 @@
 #   grains = calcGrains(ebsd, criterion=gbcSoft(10 * degree))
 #   grains = calcGrains(ebsd, fmc=3, minPixel=10, verbose=True)     fast multiscale clustering, gbcFMC
 #   grains = calcGrains(ebsd, alphaCrack=15)                        cracks up to 30 pixels wide bridged
+#   grains = calcGrains(ebsd, angle=1.5 * degree, closeInnerBoundary=True)   subgrains split along open inner boundaries
 #   kinds, parts = classifyNotIndexed(ebsd, alpha=3.1)              the kind of every notIndexed pixel
 #
 # The map is written into: every measurement gets its grain id in ebsd.grainId, and the
@@ -24,6 +25,7 @@ from .boundary import buildBoundary
 from .criteria import DEFAULT_ANGLE, connectivity, gbcAngle, gbcEqual, grainBoundaryCriterion
 from .decomposition import closeKinds, closeLattice, decompose, defaultAlpha, splitPinches
 from .criteria.fmc import gbcFMC
+from .closeinner import closeInnerBoundary as closeInner
 from .grains import grain2d
 from .kernels import absorbNumba, grainKernel
 from .kinds import INDEXED, KINDS, SPECK, VOID, kindCodes
@@ -35,7 +37,7 @@ from .straighten import straightenInFill
 
 def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPixel=1, alpha=None, alphaPore=np.inf, alphaPocket=None,
                alphaCrack=0, kinds=None, delaunay=False, removeQuadruplePoints=True, mcl=None, fmc=None, verbose=False, backend=None,
-               grainId=False, straighten=True):
+               grainId=False, straighten=True, closeInnerBoundary=False):
   """the grains of a map, the pixels joined across every boundary the criterion keeps: a
   misorientation angle below angle (or threshold), or a grainBoundaryCriterion; minPixel
   culls smaller grains, alpha bounds the decomposition (3.1, or 2.2 with delaunay, which fills
@@ -46,7 +48,12 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
   the filled cells straight (False: along the bisectors between the pixels around them);
   removeQuadruplePoints splits every point where four pixels of a square grid meet into two
   triple points, joining the diagonal pair that merges two grains (False keeps them, as does a
-  criterion that clusters the whole map, as fmc); mcl and fmc select Markov clustering and fast
+  criterion that clusters the whole map, as fmc); closeInnerBoundary continues every inner boundary
+  that stops inside a grain along the cell faces to the next boundary, by the path that is short,
+  runs along faces of larger misorientation than those next to them and keeps the direction of the
+  boundary, and separates the parts this cuts apart where the boundary between them is at least the
+  given share inner boundary (True: 0.4), a closing face counting by that excess relative to the
+  threshold, and both have minPixel pixels; mcl and fmc select Markov clustering and fast
   multiscale clustering, grainId=True joins the pixels of one grain id stored with the map,
   ebsd.prop['grainId']. The map keeps the grain ids"""
   if isinstance(angle, grainBoundaryCriterion):
@@ -63,9 +70,10 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
     criterion = gbcFMC(fmc, verbose=verbose)
   crit = criterionOf(angle, threshold, criterion)
   # a criterion that absorbs the small regions itself takes minPixel instead of the cull
+  cullAt = minPixel
   if crit.handlesMinPixel:
     crit = crit.setMinPixel(minPixel) if minPixel > 1 else crit
-    minPixel = 1
+    cullAt = 1
   releaseAbsorbed(ebsd)
   decomposed = partial(decompose, ebsd, alpha, backend=backend, alphaPore=alphaPore, alphaPocket=alphaPocket, alphaCrack=alphaCrack,
                        kinds=kinds, criterion=crit, delaunay=delaunay)
@@ -73,14 +81,17 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
   # the cull changes the map the closing runs on, so it is a pass over the whole reconstruction;
   # the first sizes the grains before the pinches are split, as MATLAB's minPixelMask, and the
   # decomposition repeats until no grain re-fragments below minPixel
-  if minPixel > 1 and markUndersized(ebsd, segment(c, ebsd, crit, backend, mcl), minPixel):
+  if cullAt > 1 and markUndersized(ebsd, segment(c, ebsd, crit, backend, mcl), cullAt):
     c = decomposed()
   while True:
     c = splitPinches(c)
     seg = segment(c, ebsd, crit, backend, mcl)
-    if minPixel <= 1 or not markUndersized(ebsd, seg, minPixel):
+    if cullAt <= 1 or not markUndersized(ebsd, seg, cullAt):
       break
     c = decomposed()
+  # the inner boundaries that stop inside a grain closed, once, on the grains the cull left
+  if closeInnerBoundary is not False and closeInnerBoundary is not None:
+    seg = closeInner(c, seg, ebsd, 0.4 if closeInnerBoundary is True else float(closeInnerBoundary), minPixel, backend)
   if straighten:
     c, seg = straightenInFill(c, seg)
   # the diagonal ambiguity is decided on the map the grains are built from, so the split

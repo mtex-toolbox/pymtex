@@ -28,7 +28,7 @@ from .grain3d import grain3d
 
 def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPixel=1, alpha=None, alphaPore=np.inf, alphaPocket=None,
                alphaCrack=0, kinds=None, delaunay=False, removeQuadruplePoints=True, mcl=None, fmc=None, verbose=False, backend=None,
-               grainId=False, straighten=True):
+               grainId=False, straighten=True, closeInnerBoundary=False):
   """the grains of a map, the pixels joined across every boundary the criterion keeps; MATLAB's
   grain reconstruction from 2d and 3d EBSD data
 
@@ -40,6 +40,7 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
     grains = calcGrains(ebsd, criterion=gbcSoft(10*degree, 2*degree), mcl=(1.4, 4))  # a soft threshold and Markov clustering
     grains = calcGrains(ebsd, fmc=1.5, minPixel=10)            # fast multiscale clustering
     grains = calcGrains(ebsd, grainId=True)                    # the grains stored with the map
+    grains = calcGrains(ebsd, angle=1.5*degree, closeInnerBoundary=True)  # subgrains split along open inner boundaries
 
   Two neighbouring pixels belong to one grain when the misorientation between them stays
   below the threshold angle, and a grain is a connected set of such pixels. The angle takes
@@ -107,6 +108,13 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
         default the preference 'kernels' (map of the plane)
     grainId - join the pixels of one grain id stored with the map, ebsd.prop['grainId'] or
         the voxels' ebsd.grainId, instead of a criterion on the orientations
+    closeInnerBoundary - continue every inner boundary that stops inside a grain along the cell
+        faces to the next boundary, by the path that is short, runs along faces of larger
+        misorientation than the faces next to them and keeps the direction of the boundary. The
+        value is the least share of the boundary between the two grains this separates (True:
+        0.4), where an inner boundary counts in full and a closing face by its excess
+        misorientation relative to the threshold; below it, or where a part has fewer than
+        minPixel pixels, they stay one grain (map of the plane)
 
   Example
   Reconstruct grains in the small Forsterite sample and overlay their boundaries on an
@@ -143,10 +151,11 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
     angle, grainId = DEFAULT_ANGLE, True
   if not isinstance(ebsd, EBSD3):
     return _calcGrains2d(ebsd, angle, threshold, criterion, minPixel, alpha, alphaPore, alphaPocket, alphaCrack, kinds, delaunay,
-                         removeQuadruplePoints, mcl, fmc, verbose, backend, grainId, straighten)
+                         removeQuadruplePoints, mcl, fmc, verbose, backend, grainId, straighten, closeInnerBoundary)
   planar = {"alpha": alpha is not None, "alphaPore": alphaPore != np.inf, "alphaPocket": alphaPocket is not None, "alphaCrack": alphaCrack != 0,
             "kinds": kinds is not None, "delaunay": delaunay, "straighten": straighten is not True, "removeQuadruplePoints": removeQuadruplePoints is not True,
-            "mcl": mcl is not None, "fmc": fmc is not None, "verbose": verbose, "backend": backend is not None}
+            "mcl": mcl is not None, "fmc": fmc is not None, "verbose": verbose, "backend": backend is not None,
+            "closeInnerBoundary": closeInnerBoundary is not False and closeInnerBoundary is not None}
   if any(planar.values()):
     raise TypeError(f"calcGrains of a map of volumes takes no {', '.join(k for k, v in planar.items() if v)}")
   return _calcGrains3d(ebsd, angle, threshold, criterion, minPixel, grainId)
