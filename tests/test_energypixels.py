@@ -27,3 +27,18 @@ def test_expansionMove_compiledEqualsPythonLoop():
   a = expansionMove(2, fam, L, unary, u, rp, re, ei, ej, edgeType, W, code, Ecur, backend="numba")
   b = expansionMove(2, fam, L, unary, u, rp, re, ei, ej, edgeType, W, code, Ecur, backend="numpy")
   assert all(np.array_equal(x, y) for x, y in zip(a, b)) and a[1].any()
+
+
+def test_lattice_reproducesThePositionsOfAHexagonalGrid():
+  from mtex import mtexdata
+  from mtex.maps.energypixels import _lattice
+  from mtex.maps.gridify import arrayDirections, gridify
+  e = mtexdata("ferrite", verbose=False)
+  eg = gridify(e, "columnMajor")
+  li, lj, b2, B = _lattice(e, eg)
+  d1, d2 = arrayDirections(eg)
+  pos = np.asarray(eg.pos.data, float).reshape(eg.shape + (3,))
+  xy = np.stack([pos @ d2, pos @ d1], axis=-1).reshape(-1, 2)
+  # the positions less the lattice vectors are one point, the origin, to the precision of the file
+  rest = xy - (np.stack([li, lj], axis=-1) @ B).reshape(-1, 2) * float(e.dPos)
+  assert b2[1] < 1 and np.ptp(rest, axis=0).max() < 1e-3 * float(e.dPos)

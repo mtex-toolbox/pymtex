@@ -102,7 +102,7 @@ def calcParentFromEnergy(job, twin=None, pixel=False, scale=None, verbose=True, 
         1, 0 none), pixelParent, pixelTwinId and pixelFamily of every pixel of job.ebsdPrior
   Keywords
     twin - orientation, the twin as a misorientation of the parent, none by default
-    pixel - refine step 2 pixel by pixel; needs a twin and a square grid
+    pixel - refine step 2 pixel by pixel; needs a twin and a square or hexagonal grid
     scale - fix the scale k instead of measuring it
     verbose - report the scale of every pass
     retained - whether the parent grains of the map take part (True)
@@ -132,8 +132,8 @@ def calcParentFromEnergy(job, twin=None, pixel=False, scale=None, verbose=True, 
   unknown = set(options) - set(_MODEL) - set(_PIXEL)
   if unknown:
     raise TypeError(f"calcParentFromEnergy got unknown keywords {sorted(unknown)}")
-  if pixel and (twin is None or len(np.asarray(job.ebsdPrior.unitCell.data).reshape(-1, 3)) != 4):
-    raise ValueError("the pixel reconstruction needs a twin and a square EBSD grid")
+  if pixel and (twin is None or len(np.asarray(job.ebsdPrior.unitCell.data).reshape(-1, 3)) not in (4, 6)):
+    raise ValueError("the pixel reconstruction needs a twin and a square or hexagonal EBSD grid")
   model = energyModel(job, twin=twin, **{k: v for k, v in options.items() if k in _MODEL})
   start = np.arange(model.n)
 
