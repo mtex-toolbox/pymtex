@@ -16,7 +16,8 @@
 # and no retained grain goes to the member most of its neighbours carry where E rises by less than
 # pixelIsland lambda s. The grid is that of gridify(ebsd, 'columnMajor'), its pixels numbered column
 # by column as MATLAB's find numbers them; on a hexagonal grid the stencil, the smoothing and the
-# islands run on the lattice coordinates of the pixels, the second axis turned by 60 degree.
+# islands run on the array of the axial coordinates of hex2cube, the stencil the primitive offsets
+# within pixelStencil (4 there) hexagonal steps.
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -31,34 +32,34 @@ from .kernels import expansionMove
 
 
 # the edge weights of the stencil E whose cut prices a boundary of tangent angle phi to t at
-# sqrt(epsT^2 cos^2 + sin^2) per unit length: sum_e w_e |nu.e| / A = target, A the area of a cell,
-# by non-negative least squares on the relative error over 720 directions
-def _cutWeights(E, t, epsT, A=1):
+# sqrt(epsT^2 cos^2 + sin^2) per unit length, a cell of unit area: sum_e w_e |nu.e| = target, by
+# non-negative least squares on the relative error over 720 directions; a cell of area A takes A w
+def _cutWeights(E, t, epsT):
   from scipy.optimize import nnls
   phi = np.arange(720) / 720 * np.pi
   nu = np.c_[-np.sin(phi), np.cos(phi)]
   target = np.sqrt((epsT * np.cos(phi - t)) ** 2 + np.sin(phi - t) ** 2)
-  return nnls(np.abs(nu @ E.T) / A / target[:, None], np.ones(720))[0]
+  return nnls(np.abs(nu @ E.T) / target[:, None], np.ones(720))[0]
 
 
-# the lattice coordinates (i, j) of every cell of the grid eg, pos = i a1 + j a2 with a1 the step along
-# the second index and a2 that step turned by 90 degree on a square grid, 60 on a hexagonal one; the
-# basis b2 of a2 in units of the step, and B, the rows a1 and a2 as vectors of the plane in the unit
-# of the lengths of the model, dPos (the step of a square grid)
-def _lattice(ebsd, eg):
-  from .gridify import arrayDirections
-  ny, nx = eg.shape
-  if len(np.asarray(ebsd.unitCell.data).reshape(-1, 3)) != 6:
-    j, i = np.meshgrid(np.arange(ny), np.arange(nx), indexing="ij")
-    return i, j, (0.0, 1.0), np.eye(2)
-  d1, d2 = arrayDirections(eg)
-  pos = np.asarray(eg.pos.data, dtype=float).reshape(ny, nx, 3)
-  step = np.linalg.norm(pos[0, 1] - pos[0, 0]) if nx > 1 else np.linalg.norm(pos[1, 0] - pos[0, 0])
-  rel = pos - pos[0, 0]
-  b2 = (0.5, np.sqrt(3) / 2)
-  j = _round(rel @ d1 / (step * b2[1])).astype(np.int64)
-  i = _round((rel @ d2 - j * step * b2[0]) / step).astype(np.int64)
-  return i - i.min(), j - j.min(), b2, np.array([[1.0, 0.0], b2]) * step / float(ebsd.dPos)
+# the lattice coordinates (lx, lz) of every cell of the grid eg, in its flat order: column and row on
+# a square grid, the axial coordinates of hex2cube on a hexagonal one, counted from 0; the basis B,
+# the rows the steps of lx and lz in units of dPos turned so that the first lies along x, rounded to
+# 1e-9, and t0, the angle of the first step
+def _latticeGrid(ebsd, eg):
+  from .hexgrid import hex2cube
+  r, c = np.unravel_index(np.arange(eg.size), eg.shape)
+  if len(np.asarray(ebsd.unitCell.data).reshape(-1, 3)) == 6:
+    lx, _, lz = hex2cube(eg, r, c)
+    lx, lz = _round(lx).astype(np.int64), _round(lz).astype(np.int64)
+  else:
+    lx, lz = c, r
+  xy = np.asarray(eg.pos.data, dtype=float).reshape(-1, 3)[:, :2]
+  X = np.linalg.lstsq(np.c_[lx, lz, np.ones(len(lx))], xy, rcond=None)[0]
+  B = _round(X[:2] / float(eg.dPos) * 1e9) / 1e9
+  t0 = np.arctan2(B[0, 1], B[0, 0])
+  B = _round(B @ np.array([[np.cos(t0), -np.sin(t0)], [np.sin(t0), np.cos(t0)]]) * 1e9) / 1e9
+  return lx - lx.min(), lz - lz.min(), B, t0
 
 
 # MATLAB's round, halves away from zero
@@ -66,15 +67,16 @@ def _round(x):
   return np.sign(x) * np.floor(np.abs(x) + 0.5)
 
 
-# the mean of D (sy, sx, nm) over the pixels of the same child c within the radius rho that carry a
-# value, on the lattice of the basis (1, 0), b2 in units of the neighbour distance
-def _smoothInChild(D, c, rho, b2):
+# the mean of D (sy, sx, nm) over the pixels of the same child c within rho nearest neighbour steps
+# that carry a value, on the lattice of the basis B
+def _smoothInChild(D, c, rho, B):
   sy, sx, nm = D.shape
   acc = np.zeros(D.shape)
   cnt = np.zeros((sy, sx))
-  for dy in range(-rho - 1, rho + 2):
-    for dx in range(-2 * rho - 1, 2 * rho + 2):
-      if (dx + dy * b2[0]) ** 2 + (dy * b2[1]) ** 2 > rho * rho:
+  G = B @ B.T / np.sum(B[0] ** 2)
+  for dy in range(-2 * rho, 2 * rho + 1):
+    for dx in range(-2 * rho, 2 * rho + 1):
+      if np.array([dx, dy]) @ G @ np.array([dx, dy]) > rho * rho + 1e-6:
         continue
       ys = slice(max(0, -dy), min(sy, sy - dy))
       xs = slice(max(0, -dx), min(sx, sx - dx))
@@ -89,14 +91,16 @@ def _smoothInChild(D, c, rho, b2):
 
 # the edges of the pixel graph and the prices shared by an edge type, one stencil offset and one
 # ordered pair of children of a family (each child with itself included)
-def _pixelEdges(idg, cp, z, model, S, R, epsT, epsB, xDir, B):
+def _pixelEdges(idg, cp, z, model, S, R, epsT, epsB, B, t0):
+  # the primitive offsets within R lattice steps, the hexagonal distance on a hexagonal lattice
   ox, oy = np.meshgrid(np.arange(R + 1), np.arange(-R, R + 1))
   ox, oy = ox.ravel(order="F"), oy.ravel(order="F")
-  use = ((ox > 0) | (oy > 0)) & (np.gcd(ox, oy) == 1)
+  use = ((ox > 0) | (oy > 0)) & (np.gcd(ox, oy) == 1) & (np.abs(ox + np.sign(B[1, 0]) * oy) <= R)
   offset = np.c_[ox[use], oy[use]]
-  # the edges as vectors of the plane and the area of a cell, in the unit of the lengths
-  E, A = offset @ B, abs(B[0, 0] * B[1, 1] - B[0, 1] * B[1, 0])
-  wIso = _cutWeights(E, 0, 1, A)
+  # the edges as vectors of the plane, the area of a cell, the steps to the nearest neighbours
+  E, A = offset @ B, abs(np.linalg.det(B))
+  steps = offset[np.abs(np.linalg.norm(E, axis=1) - np.linalg.norm(B[0])) < 1e-6]
+  wIso = A * _cutWeights(E, 0, 1)
 
   n = len(z)
   pairs = model.pairs[S.e]
@@ -136,16 +140,14 @@ def _pixelEdges(idg, cp, z, model, S, R, epsT, epsB, xDir, B):
 
   # the trace discounts apply within children and on the measured boundaries between children alike
   v = qrot(S.H[:, None, :], model.planes[None, :, :])
-  trace = np.mod(np.arctan2(v[..., 0], -v[..., 1]), np.pi)
-  if nx > 1:
-    trace = trace - np.arctan2(xDir[1], xDir[0])
+  trace = np.mod(np.arctan2(v[..., 0], -v[..., 1]), np.pi) - t0
   angleId = np.mod(_round(trace / degree), 180).astype(np.int64)
   inclined = np.hypot(v[..., 0], v[..., 1]) >= np.sin(25 * degree)
   # the weights inside a child and between two children
   wAn = np.zeros((180, len(offset), 2))
   for t in np.unique(angleId[inclined]):
-    wAn[t, :, 0] = _cutWeights(E, t * degree, epsT, A)
-    wAn[t, :, 1] = _cutWeights(E, t * degree, epsB, A)
+    wAn[t, :, 0] = A * _cutWeights(E, t * degree, epsT)
+    wAn[t, :, 1] = A * _cutWeights(E, t * degree, epsB)
   family = z[prices.children[:, 0]]
   nt = len(model.planes)
   prices.hostTwin = np.zeros((nTypes, nt), dtype=np.float32)
@@ -157,11 +159,11 @@ def _pixelEdges(idg, cp, z, model, S, R, epsT, epsB, xDir, B):
     prices.on[~inside, t] = S.on[b[~inside], t]
     prices.hostTwin[:, t] = w * cal * model.twinCost[1]
   prices.twinTwin = model.twinCost[1] * wIso[q] * cal
-  return ei, ej, edgeType, prices
+  return ei, ej, edgeType, prices, steps
 
 
 def minimizePixels(job, model, z, lab, S, k, pixelSupport=0.5, pixelRounds=2, pixelMisfit=1, pixelRadius=2,
-                   pixelStencil=3, pixelTrace=1 / 8, pixelBetween=None, pixelIsland=2):
+                   pixelStencil=None, pixelTrace=1 / 8, pixelBetween=None, pixelIsland=2):
   """the member of every pixel of job.ebsdPrior (from 0, the host; -1 off the grains of the
   families) from the regions z and the members lab of the child grains, the state S of the second
   pass of minimizeTwins and the scale k, and info: the grid (c, the node of every pixel plus one,
@@ -169,51 +171,56 @@ def minimizePixels(job, model, z, lab, S, k, pixelSupport=0.5, pixelRounds=2, pi
   none), per round the families whose move was kept (moves) and the cuts (cuts); for checks the
   pixels of the grid in the nodes (P), their unary (u0) and per family the unary and boundary
   energy of the members of the children (Eu0, Eb0)"""
-  from .gridify import arrayDirections, gridify
+  from .gridify import gridify
   soft, rho, alpha = pixelSupport, pixelRadius, pixelMisfit
   n, nm, a = len(z), model.nm, model.a
   gamma = pixelIsland * model.twinCost[1] * np.sqrt(np.median(a[:model.nChild]))
+  hexagonal = len(np.asarray(job.ebsdPrior.unitCell.data).reshape(-1, 3)) == 6
+  pixelStencil = (4 if hexagonal else 3) if pixelStencil is None else pixelStencil
 
-  # the grid: the node of every pixel plus one, 0 none
+  # the grid on the array of its lattice coordinates (rows lz, columns lx; the grid itself on a
+  # square grid), ax the position in that array, column by column, of every cell of the grid; the
+  # node of every pixel plus one, 0 none
   eg, newId = gridify(job.ebsdPrior, "columnMajor", return_index=True)
-  sz = eg.shape
-  gid = np.nan_to_num(np.asarray(eg.grainId, dtype=float).reshape(sz)).astype(np.int64)
-  ph = np.asarray(eg.phaseId).reshape(sz)
+  lx, lz, B, t0 = _latticeGrid(job.ebsdPrior, eg)
+  sz = (lz.max() + 1, lx.max() + 1)
+  ax = lz + sz[0] * lx
+  src = np.zeros(sz[0] * sz[1], dtype=np.int64)
+  src[ax] = np.arange(eg.size)
+  gid = np.zeros(sz[0] * sz[1], dtype=np.int64)
+  gid[ax] = np.nan_to_num(np.asarray(eg.grainId, dtype=float).reshape(-1)).astype(np.int64)
+  ph = np.zeros(sz[0] * sz[1], dtype=np.int64)
+  ph[ax] = np.asarray(eg.phaseId).reshape(-1)
   loc = np.zeros(int(job.grains.id.max()) + 2, dtype=np.int64)
   loc[model.id] = np.arange(1, n + 1)
-  c = np.zeros(sz, dtype=np.int64)
+  cF = np.zeros(sz[0] * sz[1], dtype=np.int64)
   s = (gid > 0) & np.isin(ph, [job.childPhaseId, job.parentPhaseId])
-  c[s] = loc[job.mergeId[job.grainsPrior.id2ind(gid[s])]]
-  cF = c.ravel(order="F")
+  cF[s] = loc[job.mergeId[job.grainsPrior.id2ind(gid[s])]]
+  c = cF.reshape(sz[1], sz[0]).T
   P = np.flatnonzero(cF > 0)
   nP = len(P)
   cp = cF[P] - 1
   rp = z[cp]
-  # the pixels on the box of their lattice coordinates, the grid itself on a square grid
-  li, lj, b2, B = _lattice(job.ebsdPrior, eg)
-  box = (lj.max() + 1, li.max() + 1)
-  py, px = lj.ravel(order="F")[P], li.ravel(order="F")[P]
-  idg = np.full(box, -1, dtype=np.int64)
+  py, px = P % sz[0], P // sz[0]
+  idg = np.full(sz, -1, dtype=np.int64)
   idg[py, px] = np.arange(nP)
-  cb = np.zeros(box, dtype=np.int64)
-  cb[lj, li] = c
   u0 = S.U[cp] / a[cp, None]
 
   # the misfit of every pixel to the members of its family, averaged over its child within rho
-  rot = np.asarray(eg.rotations.data, dtype=float).reshape(sz + (4,)).transpose(1, 0, 2).reshape(-1, 4)[P]
+  rot = np.asarray(eg.rotations.data, dtype=float).reshape(-1, 4)[src[P]]
   ok = ~np.isnan(rot[:, 0]) & (cp < model.nChild)
   if alpha > 0 and ok.any():
     r = rp[ok]
     d = _angleTo(qmul(qconj(rot[ok])[:, None, :], S.Q[r]), model.imagesP2C)
-    D = np.full(box + (nm,), np.nan)
+    D = np.full(sz + (nm,), np.nan)
     D[py[ok], px[ok]] = d
-    D = _smoothInChild(D, cb, rho, b2)[py, px]
+    D = _smoothInChild(D, c, rho, B)[py, px]
     has = ~np.isnan(D[:, 0])
     u0[has] += alpha * (model.f2(D[has], k, cp[has]) - model.f2(S.D2[cp[has]], k, cp[has]))
 
   # the edges of the pixel graph, by family
   epsB = pixelTrace if pixelBetween is None else pixelBetween
-  ei, ej, edgeType, prices = _pixelEdges(idg, cp, z, model, S, pixelStencil, pixelTrace, epsB, arrayDirections(eg)[1], B)
+  ei, ej, edgeType, prices, steps = _pixelEdges(idg, cp, z, model, S, pixelStencil, pixelTrace, epsB, B, t0)
   o = np.argsort(rp[ei], kind="stable")
   re, ei, ej, edgeType = rp[ei][o], ei[o], ej[o], edgeType[o]
   i2, j2 = model.pairs[S.e, 0], model.pairs[S.e, 1]
@@ -293,20 +300,19 @@ def minimizePixels(job, model, z, lab, S, k, pixelSupport=0.5, pixelRounds=2, pi
     W = corePrices(maj)
     boundary = _acc(re, price(L[ei], L[ej], edgeType), nR)
 
-  # twin islands: pixels on one twin connected through their nearest neighbours (4 on a square
-  # grid, 6 on a hexagonal one), touching no other family and no retained grain on that twin
+  # twin islands: pixels on one twin connected through the steps to their nearest neighbours (4 on a
+  # square grid, 6 on a hexagonal one), touching no other family and no retained grain on that twin
   out = cp >= model.nChild
   I, J = [], []
-  near = ((0, 1), (0, -1), (1, 0), (-1, 0)) + (((1, -1), (-1, 1)) if b2[1] < 1 else ())
-  for dy, dx in near:
+  for dx, dy in np.r_[steps, -steps]:
     y, x = py + dy, px + dx
-    v = np.flatnonzero((y >= 0) & (y < box[0]) & (x >= 0) & (x < box[1]))
+    v = np.flatnonzero((y >= 0) & (y < sz[0]) & (x >= 0) & (x < sz[1]))
     q = idg[y[v], x[v]]
     h = (q >= 0) & (L[v] > 0)
     h[h] = (L[v[h]] == L[q[h]]) & (rp[v[h]] == rp[q[h]])
     I.append(v[h])
     J.append(q[h])
-    nb = cb[y[v], x[v]]
+    nb = c[y[v], x[v]]
     h = nb > 0
     out[v[h]] |= z[nb[h] - 1] != rp[v[h]]
   cc = _components(nP, np.concatenate(I), np.concatenate(J)) + 1
@@ -336,10 +342,9 @@ def minimizePixels(job, model, z, lab, S, k, pixelSupport=0.5, pixelRounds=2, pi
 
   pmGrid = np.full(sz[0] * sz[1], -1, dtype=np.int64)
   pmGrid[P] = L
-  pmGrid = pmGrid.reshape(sz[1], sz[0]).T
-  info.c, info.member, info.np, info.edges = c, pmGrid, nP, len(ei)
-  info.child = c.ravel()[newId] - 1
-  return pmGrid.ravel()[newId], info
+  info.c, info.member, info.np, info.edges = c, pmGrid.reshape(sz[1], sz[0]).T, nP, len(ei)
+  info.child = cF[ax[newId]] - 1
+  return pmGrid[ax[newId]], info
 
 
 __all__ = []

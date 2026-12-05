@@ -119,7 +119,8 @@ def calcParentFromEnergy(job, twin=None, pixel=False, scale=None, verbose=True, 
     pixelTrace - with pixel, the price along the trace of a host-twin boundary inside a child grain
         (1/8)
     pixelBetween - with pixel, the same between two child grains (pixelTrace)
-    pixelStencil, pixelRadius, pixelMisfit, pixelRounds, pixelIsland - (3, 2, 1, 2, 2)
+    pixelStencil - with pixel, the reach of the stencil in lattice steps (3, 4 on a hexagonal grid)
+    pixelRadius, pixelMisfit, pixelRounds, pixelIsland - (2, 1, 2, 2)
   References
     H. Isack, Y. Boykov, Energy-based geometric multi-model fitting, International Journal of
         Computer Vision 97 (2012) 123-147
