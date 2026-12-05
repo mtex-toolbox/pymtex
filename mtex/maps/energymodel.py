@@ -284,7 +284,7 @@ class energyModel:
     """the scale k: the area weighted median misfit, over 1.6 degree, of the children of the parents
     holding three packets or more, each with a tenth of the area; three variants where the
     relationship has no packets, a {111} plane of a cubic parent on a {110} plane of a cubic child;
-    retained parent grains do not count"""
+    retained parent grains do not count, and a median beyond the cap measures nothing"""
     nC = self.nChild
     z, a = z[:nC], self.a[:nC]
     D = self.misfit(np.arange(nC), H[z])
@@ -305,9 +305,9 @@ class energyModel:
     well = (np.sum(W >= 0.1 * W.sum(axis=1, keepdims=True), axis=1) >= 3)[parent]
     o = np.argsort(d[well], kind="stable")
     d, cs = d[well][o], np.cumsum(a[well][o])
-    if len(cs) == 0:
-      return np.nan
-    return d[np.argmax(cs >= cs[-1] / 2)] / (1.6 * degree)
+    # a median beyond the cap, of children that fit no member, measures nothing
+    k = d[np.argmax(cs >= cs[-1] / 2)] / (1.6 * degree) if len(cs) else np.nan
+    return np.nan if k > self.cap / (1.6 * degree) else k
 
   def refit(self, i, g, Q, k):
     """the hosts Q of the groups g of the children i refitted, and their fidelity: a host is the area

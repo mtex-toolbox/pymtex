@@ -64,7 +64,8 @@ def calcParentFromEnergy(job, twin=None, pixel=False, scale=None, verbose=True, 
 
   The boundary cost lambda is 8, or 0.11 D / h from the mean equivalent circle diameter D of the
   parent grains with their twins, h^2 the area of a pixel. The scale k is the area weighted median
-  misfit, over 1.6 degree, of the child grains of the parents holding three packets or more; it is
+  misfit, over 1.6 degree, of the child grains of the parents holding three packets or more, none
+  where that median lies beyond the cap; it is
   measured at the minimum and the energy minimised again, from the hosts of the first pass, until
   it moves by less than 0.03, at most four times, within the bounds the passes set.
 
