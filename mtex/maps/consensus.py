@@ -56,16 +56,17 @@ def _turned(q, s, p):
   return r * np.sign(np.sum(r * p, axis=1))[:, None]
 
 
-# the largest |<A_u T_m, B_v s>| over the symmetries s, (nr, nT, nv, nv), T[0] the identity; the
-# compiled loop of kernels.py, NaN where a candidate is
+# the largest |<A_u T_m, B_v s>| over the symmetries s, (nr, nT, nv, nv), T[0] the identity, and the
+# first s that gives it; the compiled loop of kernels.py, NaN where a candidate is
 def _agreements(A, B, G, T):
-  X = agreementNumba(A, B, G, T)
-  if X is not None:
-    return X
+  out = agreementNumba(A, B, G, T)
+  if out is not None:
+    return out
   nr, nv, ns = A.shape[0], A.shape[1], len(G)
   Bt = qmul(B[:, :, None, :], G[None, None, :, :]).reshape(nr, nv * ns, 4).transpose(0, 2, 1)
   with np.errstate(invalid="ignore"):
-    return np.stack([np.abs(qmul(A, t) @ Bt).reshape(nr, nv, nv, ns).max(axis=3) for t in T], axis=1)
+    Y = np.stack([np.abs(qmul(A, t) @ Bt).reshape(nr, nv, nv, ns) for t in T], axis=1)
+  return Y.max(axis=4), np.nan_to_num(Y, nan=0).argmax(axis=4)
 
 
 def agreementMatrix(Q, pairs, length, direction, G, sigma, T=np.zeros((0, 4)), twinWeight=0.25,
@@ -80,15 +81,18 @@ def agreementMatrix(Q, pairs, length, direction, G, sigma, T=np.zeros((0, 4)), t
   I, J, K = [], [], []
   for b in range(0, len(pairs), block):
     r = np.arange(b, min(b + block, len(pairs)))
-    A1 = Q[pairs[r, 0]]
-    X = _agreements(A1, Q[pairs[r, 1]], G, TT)
+    A1, B1 = Q[pairs[r, 0]], Q[pairs[r, 1]]
+    X, SX = _agreements(A1, B1, G, TT)
     for m in range(len(TT)):
       with np.errstate(invalid="ignore"):
         e, u, v = np.nonzero(X[:, m] > cut)
       factor = 1.0
       if m > 0:
-        # a candidate and the twin of another, on the trace of the twin plane
-        nrm = qrot(A1[e, u], ax[m - 1])
+        # a candidate and the twin of another, on the trace of the twin plane, its normal the mean of
+        # what the two candidates give
+        n1 = qrot(A1[e, u], ax[m - 1])
+        n2 = qrot(qmul(B1[e, v], G[SX[e, m, u, v]]), ax[m - 1])
+        nrm = (n1 + np.sign(np.sum(n1 * n2, axis=1))[:, None] * n2) / 2
         tr = np.arctan2(nrm[:, 0], -nrm[:, 1])
         on = (np.abs(np.mod(tr - direction[r[e]] + np.pi / 2, np.pi) - np.pi / 2) <= traceTolerance) & \
           (np.hypot(nrm[:, 0], nrm[:, 1]) >= np.sin(25 * degree))
