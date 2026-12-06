@@ -1,0 +1,65 @@
+# parent orientations by consensus on a crop of mtexdata martensite, against MATLAB's
+# calcParentFromConsensus on the same crop (develop with feature/parentConsensus 3e1f2bb7a)
+import numpy as np
+import pytest
+
+from mtex import CSL, calcGrains, degree, mtexdata, orientation, parentGrainReconstructor, setMTEXpref, getMTEXpref
+from mtex.geometry.kernels import bestDot, qconj, qmul
+
+_CROP = {}
+
+
+# the job of the crop, 120 x 160 pixels and 932 grains, Kurdjumov-Sachs as the relationship
+def cropJob():
+  if not _CROP:
+    e = mtexdata("martensite", verbose=False)[:120, :160]
+    _CROP["map"] = e, calcGrains(e, angle=2 * degree, minPixel=2, alpha=12, straighten=False)
+  e, g = _CROP["map"]
+  job = parentGrainReconstructor(e, g)
+  job.p2c = orientation.KurdjumovSachs(job.csParent, job.csChild)
+  return job
+
+
+@pytest.fixture(scope="module")
+def fieldJob():
+  job = cropJob()
+  job.calcParentFromConsensus()
+  return job
+
+
+def test_calcParentFromConsensus_agreementAsMATLAB(fieldJob):
+  assert np.nansum(fieldJob.grains.prop["agreement"]) == pytest.approx(386.7505301967, abs=1e-8)
+
+
+def test_calcParentFromConsensus_parentGrainsAsMATLAB(fieldJob):
+  pE = fieldJob.calcParentEBSD()
+  assert calcGrains(pE[fieldJob.csParent.mineral], angle=5 * degree).size == 38
+
+
+def test_calcParentFromConsensus_variantIsACandidateOfTheChild():
+  job = cropJob()
+  child = job.grains.meanRotation.data.reshape(-1, 4)[job.isChild].copy()
+  isC = job.isChild.copy()
+  job.calcParentFromConsensus(variant=True)
+  cand = qmul(child[:, None, :], job._PV()[None])
+  p = job.grains.meanRotation.data.reshape(-1, 4)[isC & job.isParent]
+  G = job.csParent.sym.properGroup().rotations().data.reshape(-1, 4)
+  best = bestDot(qmul(qconj(cand[job.isParent[isC]]), p[:, None, :]), G)[0].max(axis=1)
+  assert np.all(best > 1 - 1e-12)
+
+
+def test_agreementMatrix_compiledAsNumPy():
+  from mtex.maps.consensus import _agreements
+  rng = np.random.default_rng(1)
+  q = rng.normal(size=(2, 30, 24, 4))
+  q /= np.linalg.norm(q, axis=-1, keepdims=True)
+  job = cropJob()
+  G = job.csParent.sym.properGroup().rotations().data.reshape(-1, 4)
+  T = np.r_[[[1.0, 0, 0, 0]], CSL(3, job.csParent).data.reshape(-1, 4)]
+  compiled = _agreements(q[0], q[1], G, T)
+  old = getMTEXpref("kernels", "numba")
+  setMTEXpref("kernels", "numpy")
+  try:
+    assert np.allclose(compiled, _agreements(q[0], q[1], G, T), atol=1e-12)
+  finally:
+    setMTEXpref("kernels", old)

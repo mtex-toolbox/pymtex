@@ -1056,6 +1056,71 @@ class parentGrainReconstructor:
     self._setGrains(idx, q, self.parentPhaseId)
     val[idx] = np.nan
 
+  def calcParentFromConsensus(self, twin=None, tolerance=5 * degree, retained=True, variant=False, chain=1, depth=2,
+                              twinWeight=0.25, traceTolerance=20 * degree, minAgreement=0, fieldRounds=10, fieldSelf=0.1):
+    """parent orientations by the agreement of neighbouring child grains; MATLAB's
+    calcParentFromConsensus
+
+      job.calcParentFromConsensus()                            # the parent field
+      job.calcParentFromConsensus(twin=CSL(3, job.csParent))   # annealing twins of austenite
+      job.calcParentFromConsensus(variant=True)                # every child grain to one of its own variants
+
+    Every child grain takes one of its variants of the relationship as parent orientation P_i,
+    such that E = sum_ij l_ij (1 - exp(-w(P_i, P_j)^2 / sigma^2)) is small, the sum over the
+    neighbouring grains i, j, l_ij the length of their common boundary and w the misorientation
+    angle of their parent orientations. Below sigma a boundary costs by the square of the angle,
+    far above it by its length: the parent orientation may turn slowly within a parent grain and
+    jump at a parent grain boundary. Retained parent grains take part with their own orientation
+    as the only candidate.
+
+    E is minimised by mean field annealing over the candidates: the weight q_i(u) of candidate u
+    of grain i becomes proportional to exp(beta s_i(u)), beta rising from 1/2 to 64, with the
+    support s = A (q + c A (q + ...)) along chains of agreeing candidates over depth further
+    grains, A q the share of the boundary of a grain that agrees with a candidate. With a twin, a
+    boundary between a parent orientation and its twin agrees by twinWeight where it runs along
+    the trace of the twin plane inclined by 25 degree or more to the section.
+
+    Every child grain is transformed to the parent field at its place, the mean of the parent
+    orientations around it along the agreeing boundaries, u_i the normalised sum of
+    fieldSelf L_i P_i and l_ij exp(-w(P_i, P_j)^2 / sigma^2) u_j over its neighbours, iterated
+    fieldRounds times; with variant=True to P_i itself, as by calcParentFromVote. A child grain
+    at or below minAgreement stays a child grain. job.grains.prop['agreement'] holds the share
+    of the boundary of every grain that agrees with its parent orientation, NaN for the others.
+
+    Input
+      job - parentGrainReconstructor
+    Keywords
+      twin - the twin as a misorientation of the parent (default none)
+      tolerance - sigma (default 5 degree)
+      retained - whether the parent grains of the map take part (default True)
+      variant - the child grains take their variant P_i in place of the parent field
+      chain, depth - the weight and length of the chains of support (default 1, 2)
+      twinWeight, traceTolerance - (default 1/4, 20 degree)
+      minAgreement - (default 0)
+      fieldRounds, fieldSelf - (default 10, 0.1)
+    See also
+      parentGrainReconstructor.calcParentFromVote, parentGrainReconstructor.calcParentFromGraph"""
+    from .consensus import consensus, consensusPairs, twinConjugates
+    g = self.grains
+    isC = np.flatnonzero(self.isChild)
+    isR = np.flatnonzero(self.isParent & bool(retained))
+    nodes = np.r_[isC, isR]
+    rot = g.meanRotation.data.reshape(-1, 4)
+    PV = self._PV()
+    Q = np.full((len(nodes), len(PV), 4), np.nan)
+    Q[:len(isC)] = qmul(rot[isC][:, None, :], PV[None, :, :])
+    Q[len(isC):, 0] = rot[isR]
+    pairs, length, direction = consensusPairs(g, g.id[nodes].astype(np.int64))
+    G = self.csParent.sym.properGroup().rotations().data.reshape(-1, 4)
+    T = twinConjugates(twin.data, G) if twin is not None else np.zeros((0, 4))
+    p, agreement, _ = consensus(Q, len(isC), pairs, length, direction, G, tolerance, T, chain, depth, variant,
+                                fieldRounds, fieldSelf, twinWeight=twinWeight, traceTolerance=traceTolerance)
+    ok = agreement[:len(isC)] > minAgreement
+    self._setGrains(isC[ok], p[:len(isC)][ok], self.parentPhaseId)
+    a = np.full(self.grains.size, np.nan)
+    a[nodes] = agreement
+    self.grains.prop["agreement"] = a
+
   # ------------------------------------------------------------------ merging and reverting
 
   # the prior grains follow the grains they went into

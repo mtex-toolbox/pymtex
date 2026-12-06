@@ -2182,4 +2182,49 @@ def gridKernel(name, backend=None):
   return _compiledLoop(_GRID_LOOPS[name], backend=backend)
 
 
+
+# the largest |<A_u T_m, B_v s>| over the symmetries s of every pair r, candidate u of its first,
+# v of its second grain and twin m (T[0] the identity), X (nr, nT, nv, nv); 0 where a candidate
+# is NaN (the NumPy form in consensus.py gives NaN, which no threshold keeps either)
+def _agreementLoop(A, B, G, T, X):
+  nr, nv, ns, nT = A.shape[0], A.shape[1], G.shape[0], T.shape[0]
+  for r in prange(nr):
+    Bs = np.empty((nv, ns, 4))
+    for v in range(nv):
+      b0, b1, b2, b3 = B[r, v, 0], B[r, v, 1], B[r, v, 2], B[r, v, 3]
+      for s in range(ns):
+        g0, g1, g2, g3 = G[s, 0], G[s, 1], G[s, 2], G[s, 3]
+        Bs[v, s, 0] = b0 * g0 - b1 * g1 - b2 * g2 - b3 * g3
+        Bs[v, s, 1] = b0 * g1 + b1 * g0 + b2 * g3 - b3 * g2
+        Bs[v, s, 2] = b0 * g2 - b1 * g3 + b2 * g0 + b3 * g1
+        Bs[v, s, 3] = b0 * g3 + b1 * g2 - b2 * g1 + b3 * g0
+    for m in range(nT):
+      t0, t1, t2, t3 = T[m, 0], T[m, 1], T[m, 2], T[m, 3]
+      for u in range(nv):
+        p0, p1, p2, p3 = A[r, u, 0], A[r, u, 1], A[r, u, 2], A[r, u, 3]
+        a0 = p0 * t0 - p1 * t1 - p2 * t2 - p3 * t3
+        a1 = p0 * t1 + p1 * t0 + p2 * t3 - p3 * t2
+        a2 = p0 * t2 - p1 * t3 + p2 * t0 + p3 * t1
+        a3 = p0 * t3 + p1 * t2 - p2 * t1 + p3 * t0
+        for v in range(nv):
+          best = 0.0
+          for s in range(ns):
+            d = abs(a0 * Bs[v, s, 0] + a1 * Bs[v, s, 1] + a2 * Bs[v, s, 2] + a3 * Bs[v, s, 3])
+            if d > best:
+              best = d
+          X[r, m, u, v] = best
+
+
+def agreementNumba(A, B, G, T, backend=None):
+  """the largest |<A_u T_m, B_v s>| over the symmetries s for every pair of the rows of A and B,
+  (nr, nT, nv, nv); None where the compiled loops do not run"""
+  loop = _compiledLoop(_agreementLoop, parallel=True, backend=backend)
+  if loop is None:
+    return None
+  f = lambda a: np.ascontiguousarray(a, dtype=np.float64)
+  X = np.empty((A.shape[0], T.shape[0], A.shape[1], A.shape[1]))
+  loop(f(A), f(B), f(G), f(T), X)
+  return X
+
+
 __all__ = []
