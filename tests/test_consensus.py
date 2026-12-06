@@ -36,6 +36,26 @@ def test_calcParentFromConsensus_parentGrainsAsMATLAB(fieldJob):
   assert calcGrains(pE[fieldJob.csParent.mineral], angle=5 * degree).size == 38
 
 
+# the parent orientation of every grain id with the twin, the grains in the order given
+def _twinParents(order=None):
+  job = cropJob()
+  if order is not None:
+    job = parentGrainReconstructor(job.ebsdPrior, job.grainsPrior[order(job.grainsPrior.size)], job.p2c)
+  job.calcParentFromConsensus(twin=CSL(3, job.csParent))
+  return job, dict(zip(job.grains.id, job.grains.meanRotation.data.reshape(-1, 4)))
+
+
+def test_calcParentFromConsensus_twinAgreementAsMATLAB():
+  job, _ = _twinParents()
+  assert np.nansum(job.grains.prop["agreement"]) == pytest.approx(385.7595799502, abs=1e-8)
+
+
+def test_calcParentFromConsensus_twinIndependentOfGrainOrder():
+  _, a = _twinParents()
+  _, b = _twinParents(lambda n: np.arange(n)[::-1])
+  assert all(abs(a[i] @ b[i]) > 1 - 1e-12 for i in a)
+
+
 def test_calcParentFromConsensus_variantIsACandidateOfTheChild():
   job = cropJob()
   child = job.grains.meanRotation.data.reshape(-1, 4)[job.isChild].copy()
@@ -60,6 +80,6 @@ def test_agreementMatrix_compiledAsNumPy():
   old = getMTEXpref("kernels", "numba")
   setMTEXpref("kernels", "numpy")
   try:
-    assert np.allclose(compiled, _agreements(q[0], q[1], G, T), atol=1e-12)
+    assert np.allclose(compiled[0], _agreements(q[0], q[1], G, T)[0], atol=1e-12)
   finally:
     setMTEXpref("kernels", old)

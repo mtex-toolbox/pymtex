@@ -2184,9 +2184,10 @@ def gridKernel(name, backend=None):
 
 
 # the largest |<A_u T_m, B_v s>| over the symmetries s of every pair r, candidate u of its first,
-# v of its second grain and twin m (T[0] the identity), X (nr, nT, nv, nv); 0 where a candidate
-# is NaN (the NumPy form in consensus.py gives NaN, which no threshold keeps either)
-def _agreementLoop(A, B, G, T, X):
+# v of its second grain and twin m (T[0] the identity), X (nr, nT, nv, nv), and the first s that
+# gives it, SX; 0 where a candidate is NaN (the NumPy form in consensus.py gives NaN, which no
+# threshold keeps either)
+def _agreementLoop(A, B, G, T, X, SX):
   nr, nv, ns, nT = A.shape[0], A.shape[1], G.shape[0], T.shape[0]
   for r in prange(nr):
     Bs = np.empty((nv, ns, 4))
@@ -2208,23 +2209,27 @@ def _agreementLoop(A, B, G, T, X):
         a3 = p0 * t3 + p1 * t2 - p2 * t1 + p3 * t0
         for v in range(nv):
           best = 0.0
+          at = 0
           for s in range(ns):
             d = abs(a0 * Bs[v, s, 0] + a1 * Bs[v, s, 1] + a2 * Bs[v, s, 2] + a3 * Bs[v, s, 3])
             if d > best:
               best = d
+              at = s
           X[r, m, u, v] = best
+          SX[r, m, u, v] = at
 
 
 def agreementNumba(A, B, G, T, backend=None):
   """the largest |<A_u T_m, B_v s>| over the symmetries s for every pair of the rows of A and B,
-  (nr, nT, nv, nv); None where the compiled loops do not run"""
+  (nr, nT, nv, nv), and the s that gives it; None where the compiled loops do not run"""
   loop = _compiledLoop(_agreementLoop, parallel=True, backend=backend)
   if loop is None:
     return None
   f = lambda a: np.ascontiguousarray(a, dtype=np.float64)
   X = np.empty((A.shape[0], T.shape[0], A.shape[1], A.shape[1]))
-  loop(f(A), f(B), f(G), f(T), X)
-  return X
+  SX = np.empty(X.shape, dtype=np.int64)
+  loop(f(A), f(B), f(G), f(T), X, SX)
+  return X, SX
 
 
 __all__ = []
