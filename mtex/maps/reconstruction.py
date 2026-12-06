@@ -1067,7 +1067,8 @@ class parentGrainReconstructor:
     val[idx] = np.nan
 
   def calcParentFromConsensus(self, twin=None, tolerance=5 * degree, retained=True, variant=False, chain=1, depth=2,
-                              twinWeight=0.25, traceTolerance=20 * degree, minAgreement=0, fieldRounds=10, fieldSelf=0.1):
+                              twinWeight=0.25, traceTolerance=20 * degree, minAgreement=0, fieldRounds=10, fieldSelf=0.1,
+                              pixel=False, scale=1, **pixelOptions):
     """parent orientations by the agreement of neighbouring child grains; MATLAB's
     calcParentFromConsensus
 
@@ -1097,6 +1098,14 @@ class parentGrainReconstructor:
     at or below minAgreement stays a child grain. job.grains.prop['agreement'] holds the share
     of the boundary of every grain that agrees with its parent orientation, NaN for the others.
 
+    With pixel=True and a twin, a prototype, the choice between a parent orientation and its twins
+    is refined pixel by pixel, as by calcParentFromEnergy(pixel=True): the grains whose parent
+    orientations agree or are twins of one host form a region, from its largest grain outwards
+    every grain takes its member, the host or one of its twins, and its own host; every pixel then
+    takes a member of the host of its grain at the misfit of the pixel to that member, which costs
+    nothing up to 2 degree times scale. calcParentEBSD gives every pixel the host of its grain
+    turned to the pixel's member; job.grains stay as they are.
+
     Input
       job - parentGrainReconstructor
     Keywords
@@ -1108,9 +1117,15 @@ class parentGrainReconstructor:
       twinWeight, traceTolerance - (default 1/4, 20 degree)
       minAgreement - (default 0)
       fieldRounds, fieldSelf - (default 10, 0.1)
+      pixel - host or twin refined at pixel level (needs a twin and a map on a square or hexagonal grid)
+      scale - with pixel, the scale k of the misfit (default 1)
+      pixelOptions - with pixel, the options of the energy model and the pixel step of
+          calcParentFromEnergy (twinBoundaryCost, pixelSupport, pixelTrace, ...)
     See also
-      parentGrainReconstructor.calcParentFromVote, parentGrainReconstructor.calcParentFromGraph"""
+      parentGrainReconstructor.calcParentFromVote, parentGrainReconstructor.calcParentFromEnergy"""
     from .consensus import consensus, consensusPairs, twinConjugates
+    if pixelOptions and not pixel:
+      raise TypeError(f"the options {sorted(pixelOptions)} need pixel=True")
     g = self.grains
     isC = np.flatnonzero(self.isChild)
     isR = np.flatnonzero(self.isParent & bool(retained))
@@ -1125,6 +1140,11 @@ class parentGrainReconstructor:
     T = twinConjugates(twin.data, G) if twin is not None else np.zeros((0, 4))
     p, agreement, _ = consensus(Q, len(isC), pairs, length, direction, G, tolerance, T, chain, depth, variant,
                                 fieldRounds, fieldSelf, twinWeight=twinWeight, traceTolerance=traceTolerance)
+    if pixel:
+      if twin is None:
+        raise ValueError("the pixel step needs a twin")
+      from .consensuspixels import consensusPixels
+      self.familyModel = consensusPixels(self, p, pairs, length, G, tolerance, twin, retained, scale, **pixelOptions)
     ok = agreement[:len(isC)] > minAgreement
     self._setGrains(isC[ok], p[:len(isC)][ok], self.parentPhaseId)
     a = np.full(self.grains.size, np.nan)

@@ -178,6 +178,8 @@ def calcParentFromEnergy(job, twin=None, pixel=False, scale=None, verbose=True, 
   ori = members[z, member]
 
   if pixel:
+    # the members and the hosts by child
+    S2 = SimpleNamespace(**{**vars(S2), "Q": S2.Q[z], "H": S2.H[z]})
     pm, info = minimizePixels(job, model, z, member, S2, k[-1], **{k: v for k, v in options.items() if k in _PIXEL})
     use = pm >= 0
     family = np.zeros(len(pm), dtype=np.int64)

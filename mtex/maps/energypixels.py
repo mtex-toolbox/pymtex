@@ -148,14 +148,14 @@ def _pixelEdges(idg, cp, z, model, S, R, epsT, epsB, B, t0):
   for t in np.unique(angleId[inclined]):
     wAn[t, :, 0] = A * _cutWeights(E, t * degree, epsT)
     wAn[t, :, 1] = A * _cutWeights(E, t * degree, epsB)
-  family = z[prices.children[:, 0]]
+  host = prices.children[:, 0]
   nt = len(model.planes)
   prices.hostTwin = np.zeros((nTypes, nt), dtype=np.float32)
   prices.on = np.zeros((nTypes, nt), dtype=bool)
   for t in range(nt):
     w = wIso[q].copy()
-    use = inclined[family, t]
-    w[use] = wAn[angleId[family[use], t], q[use], np.where(inside[use], 0, 1)]
+    use = inclined[host, t]
+    w[use] = wAn[angleId[host[use], t], q[use], np.where(inside[use], 0, 1)]
     prices.on[~inside, t] = S.on[b[~inside], t]
     prices.hostTwin[:, t] = w * cal * model.twinCost[1]
   prices.twinTwin = model.twinCost[1] * wIso[q] * cal
@@ -166,7 +166,7 @@ def minimizePixels(job, model, z, lab, S, k, pixelSupport=0.5, pixelRounds=2, pi
                    pixelStencil=None, pixelTrace=1 / 8, pixelBetween=None, pixelIsland=2):
   """the member of every pixel of job.ebsdPrior (from 0, the host; -1 off the grains of the
   families) from the regions z and the members lab of the child grains, the state S of the second
-  pass of minimizeTwins and the scale k, and info: the grid (c, the node of every pixel plus one,
+  pass of minimizeTwins with the members Q and the hosts H by child, and the scale k, and info: the grid (c, the node of every pixel plus one,
   0 none), the pixel members on it (member), the node of every pixel of job.ebsdPrior (child, -1
   none), per round the families whose move was kept (moves) and the cuts (cuts); for checks the
   pixels of the grid in the nodes (P), their unary (u0) and per family the unary and boundary
@@ -210,7 +210,7 @@ def minimizePixels(job, model, z, lab, S, k, pixelSupport=0.5, pixelRounds=2, pi
   rot = np.asarray(eg.rotations.data, dtype=float).reshape(-1, 4)[src[P]]
   ok = ~np.isnan(rot[:, 0]) & (cp < model.nChild)
   if alpha > 0 and ok.any():
-    r = rp[ok]
+    r = cp[ok]
     d = _angleTo(qmul(qconj(rot[ok])[:, None, :], S.Q[r]), model.imagesP2C)
     D = np.full(sz + (nm,), np.nan)
     D[py[ok], px[ok]] = d
