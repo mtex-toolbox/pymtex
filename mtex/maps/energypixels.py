@@ -10,7 +10,8 @@
 # carries the member; the pixels of a retained parent grain at the cost of their grain. Neighbours
 # are the pixels within pixelStencil steps; a host-twin boundary costs by its direction to the trace
 # through the cut metric of the stencil (Boykov and Kolmogorov 2003), pixelTrace along it inside a
-# child grain, pixelBetween between two. Minimised by expansion moves,
+# child grain, pixelBetween between two, less by the share pixelCore off the trace of the boundary of
+# two children next to a core of the twin. Minimised by expansion moves,
 # one cut per family and member (kernels.expansionMove), twice, the support and the cores of the
 # second round from the members of the first; then every twin island that touches no other family
 # and no retained grain goes to the member most of its neighbours carry where E rises by less than
@@ -163,7 +164,7 @@ def _pixelEdges(idg, cp, z, model, S, R, epsT, epsB, B, t0):
 
 
 def minimizePixels(job, model, z, lab, S, k, pixelSupport=0.5, pixelRounds=2, pixelMisfit=1, pixelRadius=2,
-                   pixelStencil=None, pixelTrace=1 / 8, pixelBetween=None, pixelIsland=2):
+                   pixelStencil=None, pixelTrace=1 / 8, pixelBetween=None, pixelIsland=2, pixelCore=0.5):
   """the member of every pixel of job.ebsdPrior (from 0, the host; -1 off the grains of the
   families) from the regions z and the members lab of the child grains, the state S of the second
   pass of minimizeTwins with the members Q and the hosts H by child, and the scale k, and info: the grid (c, the node of every pixel plus one,
@@ -232,7 +233,7 @@ def minimizePixels(job, model, z, lab, S, k, pixelSupport=0.5, pixelRounds=2, pi
   def corePrices(members):
     # the price of every edge type, the columns of code: none, host to twin, twin to host, twin to twin
     ring = twinCoreNeighbours(members, i2, j2, nm)
-    half = lambda side: np.float32(1) - np.float32(0.5) * (~prices.on & ring[prices.children[:, side]])
+    half = lambda side: np.float32(1) - np.float32(pixelCore) * (~prices.on & ring[prices.children[:, side]])
     left = (prices.hostTwin * half(0)).astype(float)
     right = (prices.hostTwin * half(1)).astype(float)
     return np.c_[np.zeros(len(prices.twinTwin)), right, left, prices.twinTwin]

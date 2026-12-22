@@ -1103,8 +1103,13 @@ class parentGrainReconstructor:
     orientations agree or are twins of one host form a region, from its largest grain outwards
     every grain takes its member, the host or one of its twins, and its own host; every pixel then
     takes a member of the host of its grain at the misfit of the pixel to that member, which costs
-    nothing up to 2 degree times scale. calcParentEBSD gives every pixel the host of its grain
-    turned to the pixel's member; job.grains stay as they are.
+    nothing up to 2 degree times scale. A boundary between host and twin is cheap along the trace of
+    the twin plane; between two grains of a region whose hosts differ by more than the tolerance it
+    costs nothing, they are of two parents. With shortest=True the misfit only decides which members
+    a pixel may take, those within the tolerance of its child grain that the grain or a neighbour in
+    its region carries, and among them the step minimises the length of the twin boundaries, cheap
+    along the trace. calcParentEBSD gives every pixel the host of its grain turned to the pixel's
+    member; job.grains stay as they are.
 
     Input
       job - parentGrainReconstructor
@@ -1119,6 +1124,8 @@ class parentGrainReconstructor:
       fieldRounds, fieldSelf - (default 10, 0.1)
       pixel - host or twin refined at pixel level (needs a twin and a map on a square or hexagonal grid)
       scale - with pixel, the scale k of the misfit (default 1)
+      shortest - with pixel, the shortest twin boundaries in place of the misfit; scale,
+          twinBoundaryCost, pixelSupport, pixelRadius, pixelMisfit and pixelRounds have no effect
       pixelOptions - with pixel, the options of the energy model and the pixel step of
           calcParentFromEnergy (twinBoundaryCost, pixelSupport, pixelTrace, ...)
     See also

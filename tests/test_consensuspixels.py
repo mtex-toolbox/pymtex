@@ -6,14 +6,23 @@ from mtex import CSL, calcGrains, degree, mtexdata, orientation, parentGrainReco
 from mtex.geometry.kernels import bestDot, qconj, qmul
 
 
-@pytest.fixture(scope="module")
-def pixelJob():
+def _job(**options):
   e = mtexdata("martensite", verbose=False)[:120, :160]
   g = calcGrains(e, angle=2 * degree, minPixel=2, alpha=12, straighten=False)
   job = parentGrainReconstructor(e, g)
   job.p2c = orientation.KurdjumovSachs(job.csParent, job.csChild)
-  job.calcParentFromConsensus(twin=CSL(3, job.csParent), pixel=True)
+  job.calcParentFromConsensus(twin=CSL(3, job.csParent), pixel=True, **options)
   return job
+
+
+@pytest.fixture(scope="module")
+def pixelJob():
+  return _job()
+
+
+@pytest.fixture(scope="module")
+def shortestJob():
+  return _job(shortest=True)
 
 
 def _G(job):
@@ -44,6 +53,26 @@ def test_calcParentFromConsensus_pixelOnTheMemberOfItsGrainTakesTheGrainParent(p
   parent = pixelJob.grains.meanRotation.data.reshape(-1, 4)[node]
   pixel = fm.pixelParent.data.reshape(-1, 4)[same]
   assert np.all(bestDot(qmul(qconj(parent), pixel), _G(pixelJob))[0] > 1 - 1e-9)
+
+
+# the pixels without a member, on the host and on every twin, by MATLAB feature/parentConsensus 71548328f
+@pytest.mark.parametrize("name, count", [("pixelJob", [4386, 14126, 428, 0, 88, 172]),
+                                         ("shortestJob", [4386, 13990, 560, 0, 89, 175])])
+def test_calcParentFromConsensus_pixelMembersAreMATLABs(name, count, request):
+  assert np.bincount(request.getfixturevalue(name).familyModel.pixelMember, minlength=6).tolist() == count
+
+
+def test_calcParentFromConsensus_shortestTakesAMemberOfTheGrainOrANeighbourWithinTheTolerance(shortestJob):
+  fm = shortestJob.familyModel
+  use = np.flatnonzero(fm.pixelMember > 0)
+  child, taken = fm.pixelInfo.child[use], fm.pixelMember[use] - 1
+  other = taken != fm.member[child]
+  pairs = np.r_[fm.model.pairs, fm.model.pairs[:, ::-1]]
+  carried = set(zip(pairs[:, 0], fm.z[pairs[:, 1]], fm.member[pairs[:, 1]]))
+  assert other.any() and all((c, fm.z[c], m) in carried for c, m in zip(child[other], taken[other]))
+  parent = fm.pixelParent.data.reshape(-1, 1, 4)[use]
+  misfit = np.concatenate([fm.model.dist([c], p)[0] for c, p in zip(child[other], parent[other])])
+  assert misfit.max() < 5 * degree
 
 
 def test_calcParentFromConsensus_pixelNeedsATwin():
