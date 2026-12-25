@@ -228,7 +228,7 @@ def absorbInteriorPixels(c, ebsd, grainId, boundary, nudge=0.95, backend=None):
   A pixel at 0 whose unit cell, pulled towards its centre by nudge, no boundary segment meets
   takes the grain of a neighbour, sharing an edge or a corner, whose centre no segment separates
   from its own, and passes it on the same way; zero stays for a pixel a boundary runs through.
-  Every segment is tested only against the pixels of the lattice cells it passes, so nothing is
+  Every segment is tested only against the pixels of the lattice cells around it, so nothing is
   searched. MATLAB's absorbInteriorPixels."""
   out = grainId.copy()
   l = ebsd.lattice
@@ -247,32 +247,37 @@ def absorbInteriorPixels(c, ebsd, grainId, boundary, nudge=0.95, backend=None):
   d = np.linalg.norm(o @ l.A.T, axis=1)
   o = o[np.argsort(d, kind="stable")][np.sort(d) < 1.5 * l.dxy][1:]
   off = o[:, 0] * sz[1] + o[:, 1]
-  # the segments, the cells they may meet found by the ideal lattice, their boxes widened by how far the
-  # cell reaches past 1/2, the nudged cell about a centre with its outward edge normals and offsets
+  # the segments in raster coordinates counted from a pixel beside each, as the map may be distorted (from
+  # the origin where neither side has one), their boxes widened by how far the cell reaches, the nudged
+  # cell about a centre with its outward edge normals and offsets
   V, F = np.asarray(boundary.V, dtype=float)[:, :2], np.asarray(boundary.F)
   a, b = np.ascontiguousarray(V[F[:, 0]]), np.ascontiguousarray(V[F[:, 1]])
-  Ainv = np.ascontiguousarray(np.linalg.inv(l.A), dtype=float)
-  origin = np.asarray(l.origin, dtype=float)
+  ids, e = np.asarray(ebsd.id).reshape(-1), np.asarray(boundary.ebsdId).max(axis=1)
+  ind = np.zeros(ids.max() + 1, dtype=np.int64)
+  ind[ids] = np.arange(len(ids))
+  k = np.where(e >= 0, ind[e], len(ids))
+  q, qij = np.vstack([xy, np.asarray(l.origin, dtype=float)])[k], np.vstack([ij, [1, 1]])[k]
+  Ainv = np.linalg.inv(l.A).astype(float)
+  u1, u2 = (a - q) @ Ainv.T + qij, (b - q) @ Ainv.T + qij
   corners = np.asarray(c.unitCell2d(), dtype=float)[:, :2]
-  mg = np.abs(corners @ Ainv.T).max(axis=0) - 0.5 + 1e-6
+  mg = np.abs(corners @ Ainv.T).max(axis=0)
   uc = nudge * corners
   e = np.roll(uc, -1, axis=0) - uc
   nrm = np.column_stack([e[:, 1], -e[:, 0]]) * np.sign(np.sum(e[:, 0] * np.roll(e[:, 1], -1) - e[:, 1] * np.roll(e[:, 0], -1)))
   h = np.sum(nrm * uc, axis=1)
   # the compiled loops, or their NumPy form below as fallback and oracle
-  if not absorbNumba(z, slot, P, off, xy, uc, nrm, h, a, b, origin, Ainv, mg, sz, out, backend):
-    _absorbPython(z, slot, P, off, xy, uc, nrm, h, a, b, origin, Ainv, mg, sz, out)
+  if not absorbNumba(z, slot, P, off, xy, uc, nrm, h, a, b, u1, u2, mg, sz, out, backend):
+    _absorbPython(z, slot, P, off, xy, uc, nrm, h, a, b, u1, u2, mg, sz, out)
   return out
 
 
-def _absorbPython(z, slot, P, off, xy, uc, nrm, h, a, b, origin, Ainv, mg, sz, out):
+def _absorbPython(z, slot, P, off, xy, uc, nrm, h, a, b, u1, u2, mg, sz, out):
   # the neighbours of the pixels at 0, -1 for an empty slot, and the cells of interest
   nb = P[slot[z][:, None] + off]
   isI = np.zeros(len(P), dtype=bool)
   isI[slot[z]] = True
   isI[slot[nb[nb >= 0]]] = True
   # the segments of every cell of interest, as the cells' starts into the sorted list
-  u1, u2 = (a - origin) @ Ainv.T + 1, (b - origin) @ Ainv.T + 1
   lo = np.maximum(np.floor(np.minimum(u1, u2) - mg + 0.5), 0).astype(np.int64)
   hi = np.minimum(np.floor(np.maximum(u1, u2) + mg + 0.5), sz - 1).astype(np.int64)
   w = hi[:, 0] - lo[:, 0] + 1

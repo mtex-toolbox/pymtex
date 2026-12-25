@@ -383,3 +383,39 @@ def test_each_kind_closes_with_its_own_circumradius_bound():
   from test_kinds import kindsMap
   e = kindsMap()[0]
   assert [len(calcGrains(e.copy(), threshold=5 * degree, delaunay=True, **kw)) for kw in ({}, dict(alphaPore=0), dict(alphaCrack=np.inf))] == [21, 22, 17]
+
+
+# the map with x stretched by s across y, or y across x
+def stretched(e, s, along):
+  P = np.asarray(e.pos.data, float).reshape(-1, 3).copy()
+  a, b = (0, 1) if along == "x" else (1, 0)
+  P[:, a] = P[:, a].min() + (P[:, a] - P[:, a].min()) * (1 + s * (P[:, b] - P[:, b].min()) / np.ptp(P[:, b]))
+  return EBSD(P, e.rotations.reshape(-1), np.asarray(e.phaseId).reshape(-1), e.CSList)
+
+
+@pytest.mark.skipif(not os.path.isdir(os.path.join(LOCAL, "EBSD")), reason="the MTEX data folder is not here")
+def test_a_stretched_map_gives_every_pixel_its_grain():
+  # MATLAB develop 3f9ba53b2: the cells a segment meets are counted from a pixel beside it
+  from mtex import mtexdata
+  e = stretched(mtexdata("titanium", root=LOCAL, download=False), 0, "x")
+  calcGrains(e, angle=10 * degree)
+  for along in "xy":
+    t = stretched(e, 0.05, along)
+    calcGrains(t, angle=10 * degree)
+    assert np.array_equal(t.grainId, e.grainId)
+
+
+def test_a_stretched_hex_map_keeps_its_grains():
+  # MATLAB's checkDistortedHex: the distortion adds up to several cells across the map
+  g = calcGrains(stretched(hexBlockGrid(15, 4, rotation.byAxisAngle(zvector, np.arange(1, 17) * 7 * degree)), 0.05, "x"), angle=5 * degree)
+  assert len(g) == 16 and np.all(g.numPixel == 225)
+
+
+def test_the_cells_around_the_holes_of_a_stretched_map_close():
+  # MATLAB's checkDistortedHoles: 30 percent notIndexed pixels stretched by half a percent, checked by calcGrains
+  n = 48
+  r, c = np.meshgrid(np.arange(n), np.arange(n), indexing="ij")
+  ph = (np.random.default_rng(10).random(n * n) >= 0.3).astype(np.int8)
+  e = EBSD(np.stack([c.reshape(-1), r.reshape(-1), np.zeros(n * n)], axis=-1).astype(float), rotation.byAxisAngle(zvector, np.zeros(n * n)), ph,
+           phaseList(CS1))
+  assert len(calcGrains(stretched(e, 0.005, "x"), angle=5 * degree)) == 1
