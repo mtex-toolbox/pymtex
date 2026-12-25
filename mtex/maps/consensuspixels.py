@@ -1,6 +1,5 @@
-# the pixel step of calcParentFromConsensus(pixel=True), a prototype (MATLAB feature/parentConsensus
-# 71548328f): host or twin refined pixel by pixel on the parent field, through the energy model and
-# the pixel step of calcParentFromEnergy
+# the pixel step of calcParentFromConsensus(pixel=True): host or twin refined pixel by pixel on the
+# parent field, through the energy model and the pixel step of calcParentFromEnergy
 #
 # The grains whose parent orientations agree or are twins of one host form a region; a walk from its
 # largest grain gives every grain its member, the host or one of its twins, and its own host, its
@@ -23,8 +22,8 @@ from .consensus import _aligned
 from .energymodel import energyModel
 from .energypixels import minimizePixels
 
-_MODEL = ("freeZone", "cap", "twinCap", "boundaryCost", "parentSize", "twinBoundaryCost", "traceTolerance", "lamellaVote",
-          "lamellaMove")
+_MODEL = ("freeZone", "cap", "twinCap", "boundaryCost", "twinBoundaryCost", "traceTolerance", "lamellaVote", "lamellaMove",
+          "memberMeans", "twinRate", "twinCore")
 _PIXEL = ("pixelSupport", "pixelRounds", "pixelMisfit", "pixelRadius", "pixelStencil", "pixelTrace", "pixelBetween",
           "pixelIsland", "pixelCore")
 
@@ -116,7 +115,7 @@ def consensusPixels(job, p, pairs, length, G, sigma, twin, retained=True, scale=
     near = np.zeros_like(own)
     np.logical_or.at(near, pairs[e], own[pairs[e, ::-1]])
     S.U = 1e3 * model.a[:, None] * ~(own | near & (D2 < sigma) & model.isC(np.arange(n))[:, None])
-    options |= dict(pixelMisfit=0, pixelSupport=0, pixelRounds=1, pixelIsland=0, pixelCore=0)
+    options |= dict(pixelMisfit=0, pixelSupport=0, pixelRounds=1, pixelIsland=np.finfo(float).eps)
   pm, info = minimizePixels(job, model, z, member, S, scale, **{k: v for k, v in options.items() if k in _PIXEL})
   use = pm >= 0
   parent = np.full((len(pm), 4), np.nan)

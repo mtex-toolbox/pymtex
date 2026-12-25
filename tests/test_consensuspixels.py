@@ -55,9 +55,9 @@ def test_calcParentFromConsensus_pixelOnTheMemberOfItsGrainTakesTheGrainParent(p
   assert np.all(bestDot(qmul(qconj(parent), pixel), _G(pixelJob))[0] > 1 - 1e-9)
 
 
-# the pixels without a member, on the host and on every twin, by MATLAB feature/parentConsensus 71548328f
-@pytest.mark.parametrize("name, count", [("pixelJob", [4386, 14126, 428, 0, 88, 172]),
-                                         ("shortestJob", [4386, 13990, 560, 0, 89, 175])])
+# the pixels without a member, on the host and on every twin, by MATLAB feature/reducedEnergy
+@pytest.mark.parametrize("name, count", [("pixelJob", [4386, 13504, 1181, 43, 0, 86]),
+                                         ("shortestJob", [4386, 13492, 1193, 43, 0, 86])])
 def test_calcParentFromConsensus_pixelMembersAreMATLABs(name, count, request):
   assert np.bincount(request.getfixturevalue(name).familyModel.pixelMember, minlength=6).tolist() == count
 

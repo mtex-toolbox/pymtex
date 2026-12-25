@@ -80,9 +80,9 @@ class energyModel:
   the length and direction of their common boundary, the members of a host and the energies
   E1 and E2 with their pieces; internal to the reconstruction, MATLAB's private energyModel"""
 
-  def __init__(self, job, twin=None, retained=True, freeZone=2 * degree, cap=7 * degree, twinCap=5 * degree,
-               boundaryCost=None, parentSize=None, twinBoundaryCost=None, traceTolerance=20 * degree, lamellaVote=1,
-               lamellaMove=True):
+  def __init__(self, job, twin=None, retained=True, freeZone=2 * degree, cap=7 * degree, twinCap=None,
+               boundaryCost=8, twinBoundaryCost=None, traceTolerance=20 * degree, lamellaVote=0, lamellaMove=False,
+               memberMeans=False, twinRate=0, twinCore=0):
     g = job.grains
     isChild = job.isChild
     isRet = job.isParent & bool(retained)
@@ -104,16 +104,14 @@ class energyModel:
     p = job.p2c.data.reshape(1, 4)
     self.imagesP2C = qmul(qmul(self.Gc[:, None, :], p[None]), self.G[None, :, :]).reshape(-1, 4)
 
-    self.freeZone, self.cap, self.twinCap = freeZone, cap, twinCap
-    # lambda from the mean parent diameter, h the side of a square of one pixel's area
-    uc = np.asarray(job.ebsdPrior.unitCell.data, dtype=float).reshape(-1, 3)[:, :2]
-    h = np.sqrt(abs(np.sum(uc[:, 0] * np.roll(uc[:, 1], -1) - uc[:, 1] * np.roll(uc[:, 0], -1))) / 2)
-    D = 8 * h / 0.11 if parentSize is None else parentSize
-    self.lam = 0.11 * D / h if boundaryCost is None else boundaryCost
+    self.freeZone, self.cap = freeZone, cap
+    self.twinCap = cap if twinCap is None else twinCap
+    self.lam = boundaryCost
     self.twinCost = np.asarray(self.lam * np.array([1 / 32, 1]) if twinBoundaryCost is None else twinBoundaryCost, dtype=float)
     self.traceTol = traceTolerance
-    self.vote = lamellaVote
-    self.lamellaMove = lamellaMove
+    # additions to E2, off by default
+    self.vote, self.lamellaMove = lamellaVote, lamellaMove
+    self.memberMeans, self.twinRate, self.twinCore = memberMeans, twinRate, twinCore
 
     # common boundary of neighbouring nodes
     gB = g.boundary
@@ -147,19 +145,6 @@ class energyModel:
     ax = T[:, 1:] * np.where(T[:, :1] < 0, -1.0, 1.0)
     self.planes = ax / np.linalg.norm(ax, axis=1, keepdims=True) if len(T) else np.zeros((0, 3))
 
-    # a boundary between a child and a retained grain counts up to five times, as the child fits the
-    # retained grain under the OR, falling linearly to once at the cap
-    e = np.flatnonzero((self.pairs[:, 0] < self.nChild) & (self.pairs[:, 1] >= self.nChild))
-    dR = np.full(len(self.oriParent), np.inf)
-    if len(e):
-      d = self.misfit(self.pairs[e, 0], self.oriParent[self.pairs[e, 1] - self.nChild]).min(axis=1)
-      self.len[e] = self.len[e] * (1 + 4 * np.maximum(0, 1 - d / self.cap))
-      np.minimum.at(dR, self.pairs[e, 1] - self.nChild, d)
-    # a retained grain without a retained neighbour that no neighbouring child fits within twinCap is
-    # misindexed and pays no misfit
-    dR[self.pairs[self.pairs[:, 0] >= self.nChild].reshape(-1) - self.nChild] = 0
-    self.w = np.concatenate([np.ones(self.nChild, dtype=bool), dR < self.twinCap])
-
   # ------------------------------------------------------------------ the misfit and its cost
 
   @property
@@ -175,13 +160,13 @@ class energyModel:
 
   def _f(self, d, k, cap, i):
     """the cost of the misfits d (rows of the nodes i) at the scale k, capped at cap for a child; a
-    retained parent grain pays without free zone and cap, one no neighbour fits pays none"""
+    retained parent grain pays without free zone and cap"""
     i = np.asarray(i).reshape(-1)
     c = self.isC(i)
     sh = (-1,) + (1,) * (np.ndim(d) - 1)
     x = np.maximum(d - (self.freeZone * k * c).reshape(sh), 0) / (SIGMA * k)
     x = np.where(c.reshape(sh), np.minimum(x ** 2, ((cap - self.freeZone) / SIGMA) ** 2), x ** 2)
-    return self.w[i].reshape(sh) * x
+    return x
 
   def f(self, d, k, i):
     """the cost of the misfit in E1"""
@@ -256,8 +241,8 @@ class energyModel:
   def price(self, e, on, mi, mj, near=None):
     """boundary cost of the pairs e on the members mi, mj: host and twin t along the trace of plane t
     at the lower twinBoundaryCost, any other pair of different members at the higher, off the trace
-    halved where near says the twin side lies near a core of twin t (near[:, t, 0] of the second
-    child, [:, t, 1] of the first)"""
+    times 1 - twinCore where near says the twin side lies near a core of twin t (near[:, t, 0] of
+    the second child, [:, t, 1] of the first)"""
     mi, mj = np.asarray(mi), np.asarray(mj)
     t = np.maximum(mi, mj) - 1
     ht = np.flatnonzero((np.minimum(mi, mj) == 0) & (t >= 0))
@@ -266,7 +251,7 @@ class energyModel:
     c[ht] = np.where(onx, self.twinCost[0], self.twinCost[1])
     if near is not None:
       h = ~onx & near[ht, t[ht], (mi[ht] > 0).astype(int)]
-      c[ht[h]] = c[ht[h]] / 2
+      c[ht[h]] = c[ht[h]] * (1 - self.twinCore)
     return self.len[e] * c * (mi != mj)
 
   def onTrace(self, e, H):
@@ -284,12 +269,14 @@ class energyModel:
     """the scale k: the area weighted median misfit, over 1.6 degree, of the children of the parents
     holding three packets or more, each with a tenth of the area; three variants where the
     relationship has no packets, a {111} plane of a cubic parent on a {110} plane of a cubic child;
-    retained parent grains do not count, and a median beyond the cap measures nothing"""
+    retained parent grains do not count, and a median beyond the cap or over fewer than five such
+    parents measures nothing"""
     nC = self.nChild
     z, a = z[:nC], self.a[:nC]
     D = self.misfit(np.arange(nC), H[z])
-    m = np.argmin(D, axis=1)
-    d = D[np.arange(nC), m]
+    d = D.min(axis=1)
+    # a child on a variant that host and twin share fits both: the first member within rounding
+    m = np.argmax(D <= (d + 1e-9 * (d + 1))[:, None], axis=1)
     par = orientation._fromRotation(qmul(H[z], self.members[m]), (self.csParent, self.frame))
     chi = orientation._fromRotation(self.ori, (self.csChild, self.frame))
     if self.csParent.lattice == latticeType.cubic and self.csChild.lattice == latticeType.cubic:
@@ -302,7 +289,8 @@ class energyModel:
     g = g.astype(np.int64) - 1
     W = np.zeros((parent.max(initial=-1) + 1, g.max(initial=-1) + 1))
     np.add.at(W, (parent, g), a)
-    well = (np.sum(W >= 0.1 * W.sum(axis=1, keepdims=True), axis=1) >= 3)[parent]
+    well = np.sum(W >= 0.1 * W.sum(axis=1, keepdims=True), axis=1) >= 3
+    well = well[parent] & (np.count_nonzero(well) >= 5)
     o = np.argsort(d[well], kind="stable")
     d, cs = d[well][o], np.cumsum(a[well][o])
     # a median beyond the cap, of children that fit no member, measures nothing
@@ -423,7 +411,7 @@ class energyModel:
     """per child the margins of the two steps and the possible-twin flag: the rise of E1 when it alone
     moves to its best neighbouring region (move) and the lowest when two regions it borders join,
     per length (boundary); the rise of E2 when its domain takes its best other member (domain);
-    and whether it is a possible twin (possibleTwin); both E1 margins with the cap of E2"""
+    and whether it is a possible twin (possibleTwin); both E1 margins with a cap at 5 degree"""
     m2 = _withCap(self)
     n, a, P = len(z), m2.a, m2.pairs
     w = m2.lam * m2.len
@@ -498,10 +486,10 @@ class energyModel:
       possibleTwin |= pf & (rc >= 0.4) & (rc < 1)
     return dict(move=move, boundary=boundary, domain=domain, possibleTwin=possibleTwin)
 
-# the model with the cap of E2 in E1 as well, which the reliability is calibrated with
+# the model with a cap at 5 degree in E1, which the reliability is calibrated with
 def _withCap(model):
   m2 = copy.copy(model)
-  m2.cap = model.twinCap
+  m2.cap = 5 * degree
   return m2
 
 

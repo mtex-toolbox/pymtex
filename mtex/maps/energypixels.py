@@ -11,11 +11,11 @@
 # are the pixels within pixelStencil steps; a host-twin boundary costs by its direction to the trace
 # through the cut metric of the stencil (Boykov and Kolmogorov 2003), pixelTrace along it inside a
 # child grain, pixelBetween between two, less by the share pixelCore off the trace of the boundary of
-# two children next to a core of the twin. Minimised by expansion moves,
+# two children next to a core of the twin (0 by default). Minimised by expansion moves,
 # one cut per family and member (kernels.expansionMove), twice, the support and the cores of the
-# second round from the members of the first; then every twin island that touches no other family
-# and no retained grain goes to the member most of its neighbours carry where E rises by less than
-# pixelIsland lambda s. The grid is that of gridify(ebsd, 'columnMajor'), its pixels numbered column
+# second round from the members of the first; then, with pixelIsland > 0, every twin island that
+# touches no other family and no retained grain goes to the member most of its neighbours carry
+# where E rises by less than pixelIsland lambda s. The grid is that of gridify(ebsd, 'columnMajor'), its pixels numbered column
 # by column as MATLAB's find numbers them; on a hexagonal grid the stencil, the smoothing and the
 # islands run on the array of the axial coordinates of hex2cube, the stencil the primitive offsets
 # within pixelStencil (4 there) hexagonal steps.
@@ -164,7 +164,7 @@ def _pixelEdges(idg, cp, z, model, S, R, epsT, epsB, B, t0):
 
 
 def minimizePixels(job, model, z, lab, S, k, pixelSupport=0.5, pixelRounds=2, pixelMisfit=1, pixelRadius=2,
-                   pixelStencil=None, pixelTrace=1 / 8, pixelBetween=None, pixelIsland=2, pixelCore=0.5):
+                   pixelStencil=None, pixelTrace=1 / 8, pixelBetween=None, pixelIsland=0, pixelCore=0):
   """the member of every pixel of job.ebsdPrior (from 0, the host; -1 off the grains of the
   families) from the regions z and the members lab of the child grains, the state S of the second
   pass of minimizeTwins with the members Q and the hosts H by child, and the scale k, and info: the grid (c, the node of every pixel plus one,
@@ -301,45 +301,46 @@ def minimizePixels(job, model, z, lab, S, k, pixelSupport=0.5, pixelRounds=2, pi
     W = corePrices(maj)
     boundary = _acc(re, price(L[ei], L[ej], edgeType), nR)
 
-  # twin islands: pixels on one twin connected through the steps to their nearest neighbours (4 on a
-  # square grid, 6 on a hexagonal one), touching no other family and no retained grain on that twin
-  out = cp >= model.nChild
-  I, J = [], []
-  for dx, dy in np.r_[steps, -steps]:
-    y, x = py + dy, px + dx
-    v = np.flatnonzero((y >= 0) & (y < sz[0]) & (x >= 0) & (x < sz[1]))
-    q = idg[y[v], x[v]]
-    h = (q >= 0) & (L[v] > 0)
-    h[h] = (L[v[h]] == L[q[h]]) & (rp[v[h]] == rp[q[h]])
-    I.append(v[h])
-    J.append(q[h])
-    nb = c[y[v], x[v]]
-    h = nb > 0
-    out[v[h]] |= z[nb[h] - 1] != rp[v[h]]
-  cc = _components(nP, np.concatenate(I), np.concatenate(J)) + 1
-  cc[L == 0] = 0
-  first = np.r_[0, np.cumsum(np.bincount(cc))]
-  anchored = (_acc(cc, out.astype(float), len(first) - 1) > 0) | (np.diff(first) == 0)
-  o = np.argsort(np.r_[ei, ej], kind="stable")
-  eid = np.r_[np.arange(len(ei)), np.arange(len(ei))][o]
-  ptr = np.r_[0, np.cumsum(np.bincount(np.r_[ei, ej], minlength=nP))]
-  o = np.argsort(cc, kind="stable")
-  inS = np.zeros(nP, dtype=bool)
-  for kk in np.flatnonzero(~anchored[1:]) + 1:
-    Sk = o[first[kk]:first[kk + 1]]
-    inS[Sk] = True
-    cnt = ptr[Sk + 1] - ptr[Sk]
-    e = np.unique(eid[np.repeat(ptr[Sk], cnt) + np.arange(cnt.sum()) - np.repeat(np.r_[0, np.cumsum(cnt)[:-1]], cnt)])
-    ia, ib = inS[ei[e]], inS[ej[e]]
-    m0 = int(np.argmax(np.bincount(np.r_[L[np.r_[ej[e[ia & ~ib]], ei[e[ib & ~ia]]]], 0], minlength=nm)))
-    li, lj = L[ei[e]].copy(), L[ej[e]].copy()
-    li[ia] = m0
-    lj[ib] = m0
-    dE = (np.sum(u[Sk, m0] - u[Sk, L[Sk]])
-          + np.sum(price(li, lj, edgeType[e]) - price(L[ei[e]], L[ej[e]], edgeType[e])))
-    if dE < gamma:
-      L[Sk] = m0
-    inS[Sk] = False
+  if gamma > 0:
+    # twin islands: pixels on one twin connected through the steps to their nearest neighbours (4 on a
+    # square grid, 6 on a hexagonal one), touching no other family and no retained grain on that twin
+    out = cp >= model.nChild
+    I, J = [], []
+    for dx, dy in np.r_[steps, -steps]:
+      y, x = py + dy, px + dx
+      v = np.flatnonzero((y >= 0) & (y < sz[0]) & (x >= 0) & (x < sz[1]))
+      q = idg[y[v], x[v]]
+      h = (q >= 0) & (L[v] > 0)
+      h[h] = (L[v[h]] == L[q[h]]) & (rp[v[h]] == rp[q[h]])
+      I.append(v[h])
+      J.append(q[h])
+      nb = c[y[v], x[v]]
+      h = nb > 0
+      out[v[h]] |= z[nb[h] - 1] != rp[v[h]]
+    cc = _components(nP, np.concatenate(I), np.concatenate(J)) + 1
+    cc[L == 0] = 0
+    first = np.r_[0, np.cumsum(np.bincount(cc))]
+    anchored = (_acc(cc, out.astype(float), len(first) - 1) > 0) | (np.diff(first) == 0)
+    o = np.argsort(np.r_[ei, ej], kind="stable")
+    eid = np.r_[np.arange(len(ei)), np.arange(len(ei))][o]
+    ptr = np.r_[0, np.cumsum(np.bincount(np.r_[ei, ej], minlength=nP))]
+    o = np.argsort(cc, kind="stable")
+    inS = np.zeros(nP, dtype=bool)
+    for kk in np.flatnonzero(~anchored[1:]) + 1:
+      Sk = o[first[kk]:first[kk + 1]]
+      inS[Sk] = True
+      cnt = ptr[Sk + 1] - ptr[Sk]
+      e = np.unique(eid[np.repeat(ptr[Sk], cnt) + np.arange(cnt.sum()) - np.repeat(np.r_[0, np.cumsum(cnt)[:-1]], cnt)])
+      ia, ib = inS[ei[e]], inS[ej[e]]
+      m0 = int(np.argmax(np.bincount(np.r_[L[np.r_[ej[e[ia & ~ib]], ei[e[ib & ~ia]]]], 0], minlength=nm)))
+      li, lj = L[ei[e]].copy(), L[ej[e]].copy()
+      li[ia] = m0
+      lj[ib] = m0
+      dE = (np.sum(u[Sk, m0] - u[Sk, L[Sk]])
+            + np.sum(price(li, lj, edgeType[e]) - price(L[ei[e]], L[ej[e]], edgeType[e])))
+      if dE < gamma:
+        L[Sk] = m0
+      inS[Sk] = False
 
   pmGrid = np.full(sz[0] * sz[1], -1, dtype=np.int64)
   pmGrid[P] = L

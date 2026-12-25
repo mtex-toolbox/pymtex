@@ -1,5 +1,5 @@
 # parent orientations by consensus on a crop of mtexdata martensite, against MATLAB's
-# calcParentFromConsensus on the same crop (develop with feature/parentConsensus 3e1f2bb7a)
+# calcParentFromConsensus on the same crop (feature/reducedEnergy)
 import numpy as np
 import pytest
 
@@ -28,12 +28,12 @@ def fieldJob():
 
 
 def test_calcParentFromConsensus_agreementAsMATLAB(fieldJob):
-  assert np.nansum(fieldJob.grains.prop["agreement"]) == pytest.approx(386.7505301967, abs=1e-8)
+  assert np.nansum(fieldJob.grains.prop["agreement"]) == pytest.approx(378.8190315199, abs=1e-8)
 
 
 def test_calcParentFromConsensus_parentGrainsAsMATLAB(fieldJob):
   pE = fieldJob.calcParentEBSD()
-  assert calcGrains(pE[fieldJob.csParent.mineral], angle=5 * degree).size == 38
+  assert calcGrains(pE[fieldJob.csParent.mineral], angle=5 * degree).size == 47
 
 
 # the parent orientation of every grain id with the twin, the grains in the order given
@@ -47,7 +47,7 @@ def _twinParents(order=None):
 
 def test_calcParentFromConsensus_twinAgreementAsMATLAB():
   job, _ = _twinParents()
-  assert np.nansum(job.grains.prop["agreement"]) == pytest.approx(385.7595799502, abs=1e-8)
+  assert np.nansum(job.grains.prop["agreement"]) == pytest.approx(377.4295571010, abs=1e-8)
 
 
 def test_calcParentFromConsensus_twinIndependentOfGrainOrder():

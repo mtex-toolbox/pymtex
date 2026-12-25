@@ -22,7 +22,7 @@ def cropJob():
 @pytest.fixture(scope="module")
 def pixelJob():
   job = cropJob()
-  job.calcParentFromEnergy(twin=CSL(3, job.csParent), scale=0.7, pixel=True, verbose=False)
+  job.calcParentFromEnergy(twin=CSL(3, job.csParent), region=True, scale=0.7, verbose=False)
   return job
 
 
