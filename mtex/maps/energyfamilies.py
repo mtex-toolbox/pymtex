@@ -157,12 +157,15 @@ class _Families:
 
   def proposals(self):
     """a greedy cover of the children by area; the hosts of the next 64 children are proposed at once
-    and flooded one after another, a child only when no flood before has reached it within the cap, so
-    that every region is flooded once; a host within the free zone of an earlier one is another seed of
-    that proposal, flooded only to the neighbours of its seed"""
+    and flooded one after another, a child only when no flood before has reached it within the cap; a
+    child reached within the cap but not within the free zone proposes its host without a flood when
+    the host lies more than twice the cap from the one that reached it, so that a region is flooded
+    once and a child of another parent still proposes; a host within the free zone of an earlier one
+    is another seed of that proposal, flooded only to the neighbours of its seed"""
     n, a, one = self.n, self.a, np.zeros(1, dtype=np.int64)
     order = np.argsort(-a, kind="stable")
     done = np.zeros(n, dtype=bool)
+    by = np.full(n, -1)
     seed, sp, Hp = [], [], np.zeros((0, 4))
     while not done.all():
       rest = np.flatnonzero(~done[order])
@@ -174,9 +177,10 @@ class _Families:
       h = self.refit(s, g, cq[self.bestHosts(s, g, np.repeat(np.arange(nb), self.nx), cq)])[0]
       nw = ~(_oriAngle(self.model, h[:, None], Hp[None]) < self.free).any(axis=1)
       for t in range(nb):
-        if done[b[t]]:
+        if done[b[t]] or by[b[t]] >= 0 and _oriAngle(self.model, h[t], Hp[by[b[t]]]) < 2 * self.cap:
+          done[b[t]] = True
           continue
-        if nw[t]:
+        if nw[t] and by[b[t]] < 0:
           S, _, dS = self.flood(b[t:t + 1], one, h[t:t + 1])
           if (x := dS < self.cap).sum() > 1:
             h[t] = self.refit(S[x], np.zeros(x.sum(), dtype=np.int64), h[t:t + 1])[0][0]
@@ -184,12 +188,14 @@ class _Families:
         else:
           S = s[g == t]
           dS = self.bestFit(S, np.zeros(len(S), dtype=np.int64), self.K(h[t:t + 1]))
-        done[S[dS < self.cap]] = True
-        done[b[t]] = True
         j = np.flatnonzero(_oriAngle(self.model, h[t], Hp) < self.free)[:1]
         if not len(j):
           Hp = np.r_[Hp, h[t:t + 1]]
           j = [len(Hp) - 1]
+        r = S[dS < self.cap]
+        by[r[by[r] < 0]] = j[0]
+        done[S[dS <= self.free]] = True
+        done[b[t]] = True
         seed.append(b[t])
         sp.append(j[0])
     return np.array(seed, dtype=np.int64), np.array(sp, dtype=np.int64), Hp
