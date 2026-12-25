@@ -1312,28 +1312,24 @@ def _absorbSetupLoop(z, slot, P, off, nb, isI):
         isI[slot[q]] = True
 
 
-# the index box of the segment a-b on the raster: its ends in the coordinates of the ideal lattice,
-# shifted by one for the margin, the box widened by mg and rounded half up, within the raster
-def _absorbBox(ax, ay, bx, by, ox, oy, Ainv, mg, ni, nj):
-  u1 = (ax - ox) * Ainv[0, 0] + (ay - oy) * Ainv[0, 1] + 1
-  v1 = (ax - ox) * Ainv[1, 0] + (ay - oy) * Ainv[1, 1] + 1
-  u2 = (bx - ox) * Ainv[0, 0] + (by - oy) * Ainv[0, 1] + 1
-  v2 = (bx - ox) * Ainv[1, 0] + (by - oy) * Ainv[1, 1] + 1
-  i0 = max(int(np.floor(min(u1, u2) - mg[0] + 0.5)), 0)
-  j0 = max(int(np.floor(min(v1, v2) - mg[1] + 0.5)), 0)
-  i1 = min(int(np.floor(max(u1, u2) + mg[0] + 0.5)), ni - 1)
-  j1 = min(int(np.floor(max(v1, v2) + mg[1] + 0.5)), nj - 1)
+# the index box on the raster of a segment with the ends u1 and u2 in raster coordinates, widened by mg
+# and rounded half up, within the raster
+def _absorbBox(u1, u2, mg, ni, nj):
+  i0 = max(int(np.floor(min(u1[0], u2[0]) - mg[0] + 0.5)), 0)
+  j0 = max(int(np.floor(min(u1[1], u2[1]) - mg[1] + 0.5)), 0)
+  i1 = min(int(np.floor(max(u1[0], u2[0]) + mg[0] + 0.5)), ni - 1)
+  j1 = min(int(np.floor(max(u1[1], u2[1]) + mg[1] + 0.5)), nj - 1)
   return i0, j0, i1, j1
 
 
-# the boundary segments a-b listed by the lattice cells they may meet: every segment into the cells of
+# the boundary segments u1-u2 listed by the lattice cells they may meet: every segment into the cells of
 # its index box that isI marks, the cells' starts into items and items, the segments of a cell in
 # increasing order
-def _absorbListLoop(a, b, ox, oy, Ainv, mg, ni, nj, isI, first):
+def _absorbListLoop(u1, u2, mg, ni, nj, isI, first):
   items = np.empty(0, np.int64)
   for p in range(2):
-    for m in range(a.shape[0]):
-      i0, j0, i1, j1 = _absorbBox(a[m, 0], a[m, 1], b[m, 0], b[m, 1], ox, oy, Ainv, mg, ni, nj)
+    for m in range(u1.shape[0]):
+      i0, j0, i1, j1 = _absorbBox(u1[m], u2[m], mg, ni, nj)
       for i in range(i0, i1 + 1):
         for j in range(j0, j1 + 1):
           c = i * nj + j
@@ -1443,7 +1439,7 @@ def _absorbLinkLoop(z, slot, nb, xy, a, b, first, items, crossed, out):
       break
 
 
-def absorbNumba(z, slot, P, off, xy, uc, nrm, h, a, b, origin, Ainv, mg, sz, out, backend=None):
+def absorbNumba(z, slot, P, off, xy, uc, nrm, h, a, b, u1, u2, mg, sz, out, backend=None):
   """the absorption of the pixels z written into out through the compiled loops: the neighbours and
   the cells of interest, the segment lists of the lattice cells, the crossed pixels, the grains passed
   along the links; False without numba"""
@@ -1454,7 +1450,7 @@ def absorbNumba(z, slot, P, off, xy, uc, nrm, h, a, b, origin, Ainv, mg, sz, out
   isI = np.zeros(P.shape[0], np.bool_)
   _COMPILED["_absorbSetupLoop"](z, slot, P, off, nb, isI)
   first = np.zeros(P.shape[0] + 1, np.int64)
-  items = _COMPILED["_absorbListLoop"](a, b, origin[0], origin[1], Ainv, mg, int(sz[0]), int(sz[1]), isI, first)
+  items = _COMPILED["_absorbListLoop"](u1, u2, mg, int(sz[0]), int(sz[1]), isI, first)
   crossed = np.zeros(z.shape[0], np.bool_)
   loops[0](z, slot, xy, uc, nrm, h, a, b, first, items, crossed)
   loops[1](z, slot, nb, xy, a, b, first, items, crossed, out)
