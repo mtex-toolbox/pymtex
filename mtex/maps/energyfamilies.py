@@ -19,7 +19,7 @@ import numpy as np
 
 from ..geometry.kernels import bestDot, qconj, qmul
 from .energymodel import _acc, _components
-from .kernels import minCut
+from .kernels import floodColours, minCut
 
 
 # the angle between parent orientations p and q, broadcast, up to the symmetry of the parent
@@ -281,21 +281,17 @@ class _Families:
     Kp = self.K(Hp)
     S, p = key % n, key // n
     dS = self.bestFit(S, p, Kp)
-    front = np.flatnonzero(dS < self.cap)
     Ss, ps, ds = [S], [p], [dS]
-    total = len(S)
-    while len(front):
-      Sf, pf = np.concatenate(Ss)[front], np.concatenate(ps)[front]
-      new = np.unique(self.nbr[self.ranges(Sf)] + n * np.repeat(pf, self.ptr[Sf + 1] - self.ptr[Sf]))
-      new = new[~seen[new]]
+    # the children of the last ring within the cap spread to their neighbours not yet seen
+    while (f := dS < self.cap).any():
+      new = self.nbr[self.ranges(S[f])] + n * np.repeat(p[f], self.ptr[S[f] + 1] - self.ptr[S[f]])
+      new = np.unique(new[~seen[new]])
       seen[new] = True
-      Sn, pn = new % n, new // n
-      dn = self.bestFit(Sn, pn, Kp)
-      front = total + np.flatnonzero(dn < self.cap)
-      total += len(Sn)
-      Ss.append(Sn)
-      ps.append(pn)
-      ds.append(dn)
+      S, p = new % n, new // n
+      dS = self.bestFit(S, p, Kp)
+      Ss.append(S)
+      ps.append(p)
+      ds.append(dS)
     return np.concatenate(Ss), np.concatenate(ps), np.concatenate(ds)
 
   def expand(self, Hp, S, p, dS):
@@ -307,22 +303,7 @@ class _Families:
     o = np.argsort(p, kind="stable")
     p, S, dS = p[o], S[o], dS[o]
     bnd = np.r_[0, np.cumsum(np.bincount(p, minlength=nP))]
-    big = np.argsort(-np.diff(bnd), kind="stable")
-    col = np.zeros(nP, dtype=np.int64)
-    claim = np.zeros((n, 1), dtype=bool)
-    nc = 0
-    for q in big:
-      Sq = S[bnd[q]:bnd[q + 1]]
-      free = np.flatnonzero(~claim[Sq, :nc].any(axis=0))
-      if len(free):
-        c = free[0]
-      else:
-        c = nc
-        nc += 1
-      if c >= claim.shape[1]:
-        claim = np.c_[claim, np.zeros((n, claim.shape[1] + 1), dtype=bool)]
-      col[q] = c
-      claim[np.r_[Sq, self.nbr[self.ranges(Sq)]], c] = True
+    col = floodColours(S, bnd, np.argsort(-np.diff(bnd), kind="stable"), self.nbr, self.ptr, n)
 
     # the floods of one colour after another, pl their proposals numbered within the colour
     R = len(self.Q)

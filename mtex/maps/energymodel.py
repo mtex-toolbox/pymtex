@@ -20,7 +20,7 @@ from ..geometry.orientation import orientation
 from ..geometry.parent2child import calcVariantId
 from ..geometry.standardorientations import mtexEnumeration
 from ..geometry.units import degree
-from .kernels import fitNumba
+from .kernels import fitNumba, largest, largestDot
 
 SIGMA = 2 * degree
 
@@ -203,12 +203,10 @@ class energyModel:
     above the smallest; padded to one number c for all members, (len(H), nm, c, 4)"""
     M = self.memberOf(H)
     d = np.abs(M @ qconj(self.G).T)
-    order = np.argsort(-d, axis=2, kind="stable")
-    d = np.take_along_axis(d, order, axis=2)
-    limit = np.arccos(np.minimum(d[:, :, 0], 1)) + cap + 5e-10
+    limit = np.arccos(np.minimum(np.fmax.reduce(d, axis=2), 1)) + cap + 5e-10
     near = (d >= np.cos(limit)[:, :, None]) | (limit >= np.pi / 2)[:, :, None]
     c = max(1, int(near.sum(axis=2).max(initial=1)))
-    return qmul(M[:, :, None, :], self.G[order[:, :, :c]])
+    return qmul(M[:, :, None, :], self.G[largest(d, c)])
 
   def fit(self, i, K, g=None, nearest=False):
     """the misfit of the children i to the members of the hosts of the copies K, exact below the
@@ -321,9 +319,7 @@ class energyModel:
       m = np.argmin(D[r], axis=1)
       d = D[r, m]
       x = K[gr, m]
-      X = np.abs(np.einsum("rvq,rcq->rvc", self.candFR[ir], x)).reshape(len(ir), -1)
-      j = np.argmax(X, axis=1)
-      jv, jc = np.divmod(j, x.shape[1])
+      jv, jc = np.divmod(largestDot(self.candFR, ir, x), x.shape[1])
       x = x[np.arange(len(ir)), jc]
       y = self.candFR[ir, jv]
       Qg = Qa[gr]
