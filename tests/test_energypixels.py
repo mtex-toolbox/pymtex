@@ -1,7 +1,7 @@
 # the pixel step of calcParentFromEnergy: the compiled expansion move against the same loop in Python
 import numpy as np
 
-from mtex.maps.kernels import expansionMove
+from mtex.maps.kernels import expansionMove, familyOrder
 
 
 def test_expansionMove_compiledEqualsPythonLoop():
@@ -24,8 +24,9 @@ def test_expansionMove_compiledEqualsPythonLoop():
   unary = u[np.arange(nP), L]
   Ecur = np.bincount(rp, unary, nR) + np.bincount(re, W[edgeType, code[L[ei], L[ej]]], nR)
   fam = np.array([True, True, False, True])
-  a = expansionMove(2, fam, L, unary, u, rp, re, ei, ej, edgeType, W, code, Ecur, backend="numba")
-  b = expansionMove(2, fam, L, unary, u, rp, re, ei, ej, edgeType, W, code, Ecur, backend="numpy")
+  families = familyOrder(rp, re, nR)
+  a = expansionMove(2, fam, L, unary, u, families, ei, ej, edgeType, W, code, Ecur, backend="numba")
+  b = expansionMove(2, fam, L, unary, u, families, ei, ej, edgeType, W, code, Ecur, backend="numpy")
   assert all(np.array_equal(x, y) for x, y in zip(a, b)) and a[1].any()
 
 

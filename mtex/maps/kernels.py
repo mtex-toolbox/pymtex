@@ -2214,6 +2214,35 @@ def _fitAllLoop(candFR, rows, K, out):
         out[r, m, h] = bm
 
 
+# the first c of every row of d in a stable sort by -d into order: the largest first, of equal ones
+# the first, NaN after all others
+def _largestLoop(d, c, order):
+  for r in range(d.shape[0]):
+    taken = np.zeros(d.shape[1], np.bool_)
+    for k in range(c):
+      best = -1
+      for s in range(d.shape[1]):
+        if not taken[s] and d[r, s] == d[r, s] and (best < 0 or d[r, s] > d[r, best]):
+          best = s
+      if best < 0:
+        best = 0
+        while taken[best]:
+          best += 1
+      taken[best] = True
+      order[r, k] = best
+
+
+def largest(d, c, backend=None):
+  """the indices of the c largest entries along the last axis of d, the first c of
+  np.argsort(-d, kind="stable")"""
+  loop = _compiledLoop(_largestLoop, backend=backend)
+  if loop is None:
+    return np.argsort(-d, axis=-1, kind="stable")[..., :c]
+  order = np.empty((int(np.prod(d.shape[:-1])), c), dtype=np.int64)
+  loop(np.ascontiguousarray(d, dtype=np.float64).reshape(-1, d.shape[-1]), c, order)
+  return order.reshape(d.shape[:-1] + (c,))
+
+
 def fitNumba(candFR, rows, K, hosts=None, nearest=False, backend=None):
   """the largest |dot| of the candidates of the children rows with the copies K of the members of
   their hosts, (rows, members) or (rows, 1) with nearest, or of every host without hosts,
@@ -2233,6 +2262,87 @@ def fitNumba(candFR, rows, K, hosts=None, nearest=False, backend=None):
   out = np.empty((len(rows), 1 if nearest else K.shape[1]))
   pick(_fitLoop)(candFR, rows, K, np.ascontiguousarray(hosts, dtype=np.int64), bool(nearest), out)
   return out
+
+
+# per row r the position j in (v, c) of the largest |candFR[rows[r], v] . x[r, c]| with the products
+# summed (p0 + p2) + (p1 + p3), the first of equal ones, the first NaN where there is one
+def _voteLoop(candFR, rows, x, out):
+  nc = x.shape[1]
+  for r in prange(rows.shape[0]):
+    i = rows[r]
+    best, at = -1.0, 0
+    for k in range(candFR.shape[1] * nc):
+      v, c = k // nc, k % nc
+      d = abs((candFR[i, v, 0] * x[r, c, 0] + candFR[i, v, 2] * x[r, c, 2])
+              + (candFR[i, v, 1] * x[r, c, 1] + candFR[i, v, 3] * x[r, c, 3]))
+      if d != d:
+        at = k
+        break
+      if d > best:
+        best, at = d, k
+    out[r] = at
+
+
+_EINSUM_ORDER = {}
+
+
+# whether np.einsum sums the products of 4-vectors as (p0 + p2) + (p1 + p3) for pages nv x c
+def _einsumOrder(nv, c):
+  if (nv, c) not in _EINSUM_ORDER:
+    rng = np.random.default_rng(nv + 1000 * c)
+    A, B = rng.standard_normal((64, nv, 1, 4)), rng.standard_normal((64, 1, c, 4))
+    P = A * B
+    _EINSUM_ORDER[nv, c] = np.array_equal(np.einsum("rvq,rcq->rvc", A[:, :, 0], B[:, 0]),
+                                          (P[..., 0] + P[..., 2]) + (P[..., 1] + P[..., 3]))
+  return _EINSUM_ORDER[nv, c]
+
+
+def largestDot(candFR, rows, x, backend=None):
+  """the position of the largest entry of every row of
+  np.abs(np.einsum("rvq,rcq->rvc", candFR[rows], x)).reshape(len(rows), -1), as np.argmax"""
+  if not _useNumba(backend) or not _einsumOrder(candFR.shape[1], x.shape[1]):
+    return np.argmax(np.abs(np.einsum("rvq,rcq->rvc", candFR[rows], x)).reshape(len(rows), -1), axis=1)
+  out = np.empty(len(rows), dtype=np.int64)
+  loop = _compiledLoop(_voteLoop, parallel=True, backend=backend)
+  (loop if len(rows) * candFR.shape[1] * x.shape[1] > 2e5 else loop.single)(
+    np.ascontiguousarray(candFR, dtype=np.float64), np.ascontiguousarray(rows, dtype=np.int64),
+    np.ascontiguousarray(x, dtype=np.float64), out)
+  return out
+
+
+# the greedy colouring of the floods q in the order big, flood q the children S[bnd[q]:bnd[q + 1]]: the
+# first colour none of them has claimed; a flood claims its children and their neighbours
+def _floodColourLoop(S, bnd, big, nbr, ptr, n, col):
+  claim = np.zeros((n, 1), np.bool_)
+  used = np.zeros(1, np.bool_)
+  nc = 0
+  for q in big:
+    used[:] = False
+    for k in range(bnd[q], bnd[q + 1]):
+      for c in range(nc):
+        used[c] |= claim[S[k], c]
+    c = 0
+    while c < nc and used[c]:
+      c += 1
+    nc = max(nc, c + 1)
+    if c >= claim.shape[1]:
+      grown = np.zeros((n, 2 * claim.shape[1]), np.bool_)
+      grown[:, :claim.shape[1]] = claim
+      claim, used = grown, np.zeros(2 * claim.shape[1], np.bool_)
+    col[q] = c
+    for k in range(bnd[q], bnd[q + 1]):
+      claim[S[k], c] = True
+      for t in range(ptr[S[k]], ptr[S[k] + 1]):
+        claim[nbr[t], c] = True
+
+
+def floodColours(S, bnd, big, nbr, ptr, n, backend=None):
+  """the colour of every flood such that floods of one colour neither overlap nor touch, greedily in
+  the order big; compiled where numba runs, the same loop in Python otherwise"""
+  col = np.zeros(len(bnd) - 1, dtype=np.int64)
+  loop = _compiledLoop(_floodColourLoop, backend=backend) or _floodColourLoop
+  loop(*(np.ascontiguousarray(v, dtype=np.int64) for v in (S, bnd, big, nbr, ptr)), int(n), col)
+  return col
 
 
 # ------------------------------------------------------------------ the minimum cut
@@ -2518,18 +2628,22 @@ def _expansionMoveLoop(al, fam, L, unary, u, pixPtr, pix, ePtr, ei, ej, et, W, c
           moved[pix[p0 + k]] = True
 
 
-def expansionMove(al, fam, L, unary, u, rp, re, ei, ej, edgeType, W, code, Ecur, backend=None):
-  """one expansion move of the pixel step to the member al (zero based) on the families fam: the
-  pixels that take al, the families whose energy falls and the energy of every family after the
-  move, 0 outside fam; rp the family of every pixel, re that of every edge, nondecreasing, the
-  price of an edge W[edgeType, code[li, lj]]"""
-  nR = len(fam)
-  rp = np.asarray(rp, dtype=np.int64)
-  pix = np.argsort(rp, kind="stable").astype(np.int32)
+def familyOrder(rp, re, nR):
+  """the grouping of the pixel step that expansionMove takes, the same for every move: where the
+  pixels and edges of each family start and the pixels by family, from the family rp of every pixel
+  and re of every edge, nondecreasing"""
   pixPtr = np.concatenate([[0], np.cumsum(np.bincount(rp, minlength=nR))]).astype(np.int64)
   ePtr = np.concatenate([[0], np.cumsum(np.bincount(re, minlength=nR))]).astype(np.int64)
+  return pixPtr, np.argsort(rp, kind="stable").astype(np.int32), ePtr
+
+
+def expansionMove(al, fam, L, unary, u, families, ei, ej, edgeType, W, code, Ecur, backend=None):
+  """one expansion move of the pixel step to the member al (zero based) on the families fam: the
+  pixels that take al, the families whose energy falls and the energy of every family after the
+  move, 0 outside fam; families from familyOrder, the price of an edge W[edgeType, code[li, lj]]"""
+  nR = len(fam)
   args = (np.int64(al), np.ascontiguousarray(fam, dtype=np.bool_), np.ascontiguousarray(L, dtype=np.int64),
-          np.ascontiguousarray(unary, dtype=np.float64), np.ascontiguousarray(u, dtype=np.float64), pixPtr, pix, ePtr,
+          np.ascontiguousarray(unary, dtype=np.float64), np.ascontiguousarray(u, dtype=np.float64), *families,
           np.ascontiguousarray(ei, dtype=np.int32), np.ascontiguousarray(ej, dtype=np.int32),
           np.ascontiguousarray(edgeType, dtype=np.int64), np.ascontiguousarray(W, dtype=np.float64),
           np.ascontiguousarray(code, dtype=np.int64), np.ascontiguousarray(Ecur, dtype=np.float64))

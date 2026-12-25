@@ -29,7 +29,7 @@ from ..geometry.kernels import qconj, qmul, qrot
 from ..geometry.units import degree
 from .energymodel import _acc, _angleTo, _components
 from .energytwins import twinCoreNeighbours
-from .kernels import expansionMove
+from .kernels import expansionMove, familyOrder
 
 
 # the edge weights of the stencil E whose cut prices a boundary of tangent angle phi to t at
@@ -223,7 +223,7 @@ def minimizePixels(job, model, z, lab, S, k, pixelSupport=0.5, pixelRounds=2, pi
   epsB = pixelTrace if pixelBetween is None else pixelBetween
   ei, ej, edgeType, prices, steps = _pixelEdges(idg, cp, z, model, S, pixelStencil, pixelTrace, epsB, B, t0)
   o = np.argsort(rp[ei], kind="stable")
-  re, ei, ej, edgeType = rp[ei][o], ei[o], ej[o], edgeType[o]
+  re, ei, ej, edgeType = rp[ei][o], ei[o].astype(np.int32), ej[o].astype(np.int32), edgeType[o]
   i2, j2 = model.pairs[S.e, 0], model.pairs[S.e, 1]
   nt = nm - 1
   code = (2 * nt + 1) * (1 - np.eye(nm, dtype=np.int64))
@@ -244,6 +244,7 @@ def minimizePixels(job, model, z, lab, S, k, pixelSupport=0.5, pixelRounds=2, pi
   W = corePrices(lab)
   L = lab[cp].copy()
   nR = z.max() + 1
+  families = familyOrder(rp, re, nR)
   info = SimpleNamespace(u0=u0, P=P)
   info.Eb0 = _acc(re, price(L[ei], L[ej], edgeType), nR)
   info.Eu0 = _acc(rp, u0[np.arange(nP), L], nR)
@@ -275,7 +276,7 @@ def minimizePixels(job, model, z, lab, S, k, pixelSupport=0.5, pixelRounds=2, pi
           fam &= _acc(rp, np.minimum(unary, u[:, al]), nR) < Ecur - 1e-9
         if not fam.any():
           continue
-        mv, better, Enew = expansionMove(al, fam, L, unary, u, rp, re, ei, ej, edgeType, W, code, Ecur)
+        mv, better, Enew = expansionMove(al, fam, L, unary, u, families, ei, ej, edgeType, W, code, Ecur)
         info.cuts[rd] += 1
         info.nodes += int(np.count_nonzero(fam[rp]))
         if better.any():
