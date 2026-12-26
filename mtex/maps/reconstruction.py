@@ -1422,12 +1422,22 @@ class parentGrainReconstructor:
       exactOR - enforce the exact orientation relationship pixel by pixel
     See also
       parentGrainReconstructor.calcVariants, MaParentGrainReconstruction"""
+    from .calcgrains import absorbInteriorPixels
     ebsd = self.ebsdPrior.copy()
     gid = np.asarray(ebsd.grainId).reshape(-1).copy()
     ph = ebsd.phaseId.reshape(-1)
     pp = _at(self.grainsPrior._positions(), gid)
     inside = (gid > 0) & (pp >= 0)
     gid[inside] = self.mergeId[pp[inside]]
+    # the pixels on the boundaries a merge removed take the grain around them
+    isMerged = self.numChildren > 1
+    if isMerged.any():
+      new = np.where(inside | (gid != 0), 0, absorbInteriorPixels(ebsd, gid, self.grains.boundary))
+      new[new > 0] *= isMerged[self._pos(new[new > 0])]
+      gid = gid + new
+      ph[new > 0] = self.childPhaseId
+      ebsd.rotations.data.reshape(-1, 4)[new > 0] = np.nan
+      inside |= new > 0
     ebsd.grainId = gid.reshape(ebsd.shape)
     cur = np.full(gid.shape, -1, dtype=np.int64)
     cur[inside] = self._pos(gid[inside])
