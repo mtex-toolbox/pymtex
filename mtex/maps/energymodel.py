@@ -314,18 +314,8 @@ class energyModel:
         break
       loc[act] = np.arange(len(act))
       r = np.flatnonzero(loc[g] >= 0)
-      ir, gr, Qa = i[r], loc[g[r]], Q[act]
-      # the candidate nearest a copy x of a member votes for cand inv(x) host
-      m = np.argmin(D[r], axis=1)
-      d = D[r, m]
-      x = K[gr, m]
-      jv, jc = np.divmod(largestDot(self.candFR, ir, x), x.shape[1])
-      x = x[np.arange(len(ir)), jc]
-      y = self.candFR[ir, jv]
-      Qg = Qa[gr]
-      vote = qmul(qmul(y, qconj(x)), Qg)
-      wv = a[ir] * (d < cap) * np.sign(np.sum(vote * Qg, axis=1))
-      S = np.stack([_acc(gr, wv * vote[:, q], len(act)) for q in range(4)], axis=1)
+      ir, gr = i[r], loc[g[r]]
+      S, wv = self._votes(ir, gr, Q[act], K, D[r], cap)
       with np.errstate(invalid="ignore", divide="ignore"):
         Q2 = S / np.linalg.norm(S, axis=1, keepdims=True)
       K = self.copies(Q2, cap)
@@ -338,6 +328,26 @@ class energyModel:
       loc[act] = -1
       act, K = act[on], K[on]
     return Q, F
+
+  def voteOnce(self, i, g, Q, k):
+    """the hosts Q of the groups g moved by one vote of their children i, the first step of refit
+    without its check that the fidelity falls"""
+    Q = np.array(Q, dtype=float).reshape(-1, 4)
+    K = self.copies(Q, self.cap * k)
+    S, _ = self._votes(i, g, Q, K, self.fit(i, K, g), self.cap * k)
+    n = np.linalg.norm(S, axis=1, keepdims=True)
+    return np.where(n > 0, S / np.where(n > 0, n, 1), Q)
+
+  def _votes(self, i, g, Q, K, D, cap):
+    """the area weighted sum of the votes of the children i for the hosts Q of their groups g, from the
+    copies K of the hosts and the misfits D, and the weight of every vote: the candidate nearest a copy
+    x of a member votes for cand inv(x) host, within the cap"""
+    r, m = np.arange(len(i)), np.argmin(D, axis=1)
+    x = K[g, m]
+    jv, jc = np.divmod(largestDot(self.candFR, i, x), x.shape[1])
+    vote = qmul(qmul(self.candFR[i, jv], qconj(x[r, jc])), Q[g])
+    wv = self.a[i] * (D[r, m] < cap) * np.sign(np.sum(vote * Q[g], axis=1))
+    return np.stack([_acc(g, wv * vote[:, q], len(Q)) for q in range(4)], axis=1), wv
 
   def join(self, z, H, pr, k, better):
     """the fidelity of the union of the regions pr[:, 0] and pr[:, 1] of every pair under the

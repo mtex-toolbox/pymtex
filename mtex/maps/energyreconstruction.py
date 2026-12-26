@@ -252,6 +252,9 @@ def _families(model, scale, verbose):
     z, H, _ = minimizeFamilies(model, k[-1], start, props)
     if verbose:
       print(f" families at the scale {k[-1]:.4g}: {len(H)}")
+  z, H, _ = minimizeFamilies(model, k[-1], z, H=H)
+  if verbose:
+    print(f" families after the rich list: {len(H)}")
   return z, H, k[-1]
 
 
