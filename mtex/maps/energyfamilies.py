@@ -3,6 +3,7 @@
 #
 #   z, Q, props = minimizeFamilies(model, k, start)          the cover computed
 #   z, Q, _ = minimizeFamilies(model, k, start, props)        from the proposals of an earlier pass
+#   z, Q, _ = minimizeFamilies(model, k, z, H=Q)              the rich list from the regions z, hosts Q
 #
 # A greedy cover of the child grains by area proposes the hosts: a child not yet explained proposes
 # the best of its exact hosts on itself and its neighbours, refitted on the children it explains.
@@ -10,7 +11,11 @@
 # within the cap of the host and the ring around them. Then, until E1 stops falling, neighbouring
 # regions with hosts within the free zone are joined, the hosts are proposed again, regions split
 # from their worst child and every host and its twins expanded; floods that neither overlap nor
-# touch share one cut. Children, regions and members count from 0.
+# touch share one cut. The rich list proposes every exact host that fits a neighbour within the free
+# zone, one per half degree, each also moved by one vote of the children its flood reaches within the
+# cap and flooded anew from them, a flood passing 400 children dropped; in its rounds every region
+# takes the best exact host of its children nearest its host. Children, regions and members count
+# from 0.
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -18,8 +23,8 @@ from types import SimpleNamespace
 import numpy as np
 
 from ..geometry.kernels import bestDot, qconj, qmul
-from .energymodel import _acc, _components
-from .kernels import floodColours, minCut
+from .energymodel import _acc, _components, _intoCell
+from .kernels import expandFloods, floodColours
 
 
 # the angle between parent orientations p and q, broadcast, up to the symmetry of the parent
@@ -66,16 +71,36 @@ def _firstPerGroup(cg, F):
   return first[first < len(cg)]
 
 
-def minimizeFamilies(model, k, z, props=None):
+def minimizeFamilies(model, k, z, props=None, H=None):
   """the regions z (one per child, from 0) and hosts Q (quaternions) minimising E1 at the scale k
   from the labels z, and the proposals of the cover (seeds, their proposals and hosts); with the
-  proposals of an earlier pass given, the cover is not computed"""
-  return _Families(model, k, z).run(props)
+  proposals of an earlier pass given, the cover is not computed; with the hosts H of the regions z,
+  the rich list from them"""
+  F = _Families(model, k, z, H)
+  if H is None:
+    return F.run(props)
+  F.richList()
+  return F.z, F.Q, props
+
+
+# the positions of the hosts Q not within tol of an earlier one in the cell of the identity, and the
+# kept position every host goes to
+def _dedupe(model, Q, tol):
+  from scipy.spatial import cKDTree
+  c = _intoCell(Q, model.G)
+  c = c * np.where(c[:, :1] < 0, -1, 1)
+  tree, to = cKDTree(c), np.full(len(c), -1)
+  for i in range(len(c)):
+    if to[i] < 0:
+      b = np.asarray(tree.query_ball_point(c[i], 2 * np.sin(tol / 4)), dtype=np.int64)
+      to[b[to[b] < 0]] = i
+  keep = np.flatnonzero(to == np.arange(len(c)))
+  return keep, np.searchsorted(keep, to)
 
 
 class _Families:
 
-  def __init__(self, model, k, z):
+  def __init__(self, model, k, z, Q=None):
     self.model, self.k = model, k
     n = self.n = model.n
     self.a, P = model.a, model.pairs
@@ -93,7 +118,7 @@ class _Families:
     self.ptr = np.r_[0, np.cumsum(np.bincount(nI, minlength=n))]
     _, first, z = np.unique(z, return_index=True, return_inverse=True)
     self.z = z.reshape(-1).astype(np.int64)
-    self.Q = model.cand[first, 0].copy()
+    self.Q = model.cand[first, 0].copy() if Q is None else np.array(Q, dtype=float).reshape(-1, 4)
     self.seenHosts, self.splitKey, self.splitHost = set(), {}, []
     self.u = self.a * self.f(self.bestFit(np.arange(n), self.z, self.K(self.Q)), np.arange(n))
 
@@ -115,17 +140,87 @@ class _Families:
       props = SimpleNamespace(**dict(zip(("seed", "sp", "host"), self.proposals())))
     self.expandFrom(props.seed, props.sp, props.host)
     self.hosts(0, 0)
-    # rounds of re-proposal, splits and expansions, a move that raises E1 undone
+    self.rounds(lambda: self.hosts(2, 2))
+    return self.z, self.Q, props
+
+  def rounds(self, propose):
+    """rounds of re-proposal, splits and expansions, a move that raises E1 undone"""
     for _ in range(8):
       E0 = self.energy()
       self.phase(self.merges)
-      self.phase(lambda: self.hosts(2, 2))
+      self.phase(propose)
       self.phase(self.splits)
       self.phase(self.expansions)
       self.phase(lambda: self.hosts(0, 0))
       if E0 - self.energy() <= 1e-5 * abs(E0):
         break
-    return self.z, self.Q, props
+
+  def richList(self, L=400, tol=0.5 * np.pi / 180):
+    """the exact hosts that fit a neighbour within the free zone, one per tol, and each of them moved
+    by one vote of the children its flood reaches within the cap and flooded from them, expanded
+    together, a proposal whose flood passes L children dropped; then the rounds with hostNear"""
+    self.phase(lambda: self.hostNear(128))
+    src, X = self.pool()
+    kk = _dedupe(self.model, X, tol)[0]
+    Hk, seeds, sp = X[kk], src[kk], np.arange(len(kk))
+    S, p, dS = self.flood(seeds, sp, Hk, L)
+    c = dS < self.cap
+    Hv = self.model.voteOnce(S[c], p[c], Hk, self.k)
+    kv, to = _dedupe(self.model, Hv, tol)
+    key = np.unique(to[np.r_[sp, p[c]]] * self.n + np.r_[seeds, S[c]])
+    S2, p2, d2 = self.flood(key % self.n, key // self.n, Hv[kv], L)
+    self.expand(np.r_[Hk, Hv[kv]], np.r_[S, S2], np.r_[p, len(Hk) + p2], np.r_[dS, d2])
+    self.compact()
+    self.hosts(0, 0)
+    self.rounds(lambda: self.hostNear(128))
+
+  def pool(self):
+    """the exact hosts that fit a neighbour within the free zone, and their children: the exact host
+    ori_i R_a fits the neighbour j where inv(ori_i) ori_j lies within the free zone of R_a g inv(R_b)
+    for g in the symmetry of the parent, one ball search for every pair of neighbouring children; a
+    retained parent grain and its neighbours with all their exact hosts"""
+    from scipy.spatial import cKDTree
+    m, nx, P = self.model, self.nx, self.P
+    R = qmul(qconj(m.ori[0])[None], self.exact(np.zeros(1, dtype=np.int64)))
+    T = qmul(qmul(R[:, None, None], m.G[None, :, None]), qconj(R)[None, None]).reshape(-1, 4)
+    cc = (P < m.nChild).all(axis=1)
+    i, j = P[cc, 0], P[cc, 1]
+    M = qmul(qconj(m.ori[i]), m.ori[j])
+    hit = cKDTree(np.r_[T, -T]).query_ball_point(M * np.where(M[:, :1] < 0, -1, 1), 2 * np.sin(1.02 * self.free / 4))
+    e = np.repeat(np.arange(len(i)), [len(h) for h in hit])
+    t = np.fromiter((x for h in hit for x in h), dtype=np.int64, count=len(e)) % len(T)
+    ret = np.unique(P[~cc])
+    key = np.unique(np.r_[i[e] * nx + t // (len(m.G) * nx), j[e] * nx + t % nx,
+                          (ret[:, None] * nx + np.arange(nx)).ravel()])
+    src = key // nx
+    u = np.unique(src)
+    X = self.exact(u)[np.searchsorted(u, src) * nx + key % nx]
+    xc = np.repeat(np.arange(len(key)), self.ptr[src + 1] - self.ptr[src])
+    ok = np.bincount(xc, self.bestFit(self.nbr[self.ranges(src)], xc, self.K(X)) < self.free, len(key)) > 0
+    return src[ok], X[ok]
+
+  def hostNear(self, M):
+    """every region takes the best of the exact hosts of its children, of each child the one nearest
+    the host of the region, refitted, where its fidelity falls; in a region of more than M children
+    from every ceil(size/M)-th child only"""
+    z, n, nx, R = self.z, self.n, self.nx, len(self.Q)
+    cnt = np.bincount(z, minlength=R)
+    r = np.flatnonzero((_rankIn(z, np.arange(n)) - 1) % np.ceil(cnt / M).astype(np.int64)[z] == 0)
+    X = self.exact(r)
+    d = _oriAngle(self.model, X, np.repeat(self.Q[z[r]], nx, axis=0)).reshape(len(r), nx)
+    j = np.argmin(d, axis=1)
+    c = np.flatnonzero(d[np.arange(len(r)), j] < self.cap)
+    cq, c = X[c * nx + j[c]], r[c]
+    r = np.arange(n)
+    best = self.bestHosts(r, z, z[c], cq)
+    h = np.flatnonzero(best[:R] >= 0)
+    Qb = self.Q.copy()
+    Qb[h] = cq[best[h]]
+    Qb, Fb = self.refit(r, z, Qb)
+    better = Fb < _acc(z, self.u, R) - 1e-9
+    self.Q[better] = Qb[better]
+    c = np.flatnonzero(better[z])
+    self.u[c] = self.a[c] * self.f(self.bestFit(c, z[c], self.K(self.Q)), c)
 
   def energy(self):
     return np.sum(self.u) + np.sum(self.w[self.z[self.P[:, 0]] != self.z[self.P[:, 1]]])
@@ -260,34 +355,41 @@ class _Families:
     best[cg[o]] = o
     return best
 
-  def flood(self, seeds, sp, Hp):
+  def flood(self, seeds, sp, Hp, L=np.inf):
     """the children reached from the seeds of the proposals sp through children within the cap of
-    their host, and the ring around them; the proposals in chunks of at most 5e7 marks"""
+    their host, and the ring around them, a proposal whose flood passes L children dropped; the
+    proposals in chunks of at most 5e7 marks"""
+    m = max(1, int(5e7 // self.n))
+    out = []
+    for b in range(0, max(len(Hp), 1), m):
+      on = (sp >= b) & (sp < b + m)
+      S, p, dS = self.floodChunk(seeds[on], sp[on] - b, Hp[b:b + m], L)
+      out.append((S, p + b, dS))
+    return tuple(np.concatenate(x) for x in zip(*out))
+
+  def floodChunk(self, seeds, sp, Hp, L):
     n = self.n
-    m = max(1, int(5e7 // n))
-    if len(Hp) > m:
-      inn = sp >= m
-      S, p, dS = self.flood(seeds[~inn], sp[~inn], Hp[:m])
-      S2, p2, d2 = self.flood(seeds[inn], sp[inn] - m, Hp[m:])
-      return np.r_[S, S2], np.r_[p, p2 + m], np.r_[dS, d2]
     key = np.unique(np.asarray(seeds, dtype=np.int64) + n * np.asarray(sp, dtype=np.int64))
     seen = np.zeros(n * len(Hp), dtype=bool)
     seen[key] = True
     Kp = self.K(Hp)
     S, p = key % n, key // n
     dS = self.bestFit(S, p, Kp)
-    Ss, ps, ds = [S], [p], [dS]
+    Ss, ps, ds, cnt = [S], [p], [dS], np.zeros(len(Hp), dtype=np.int64)
     # the children of the last ring within the cap spread to their neighbours not yet seen
     while (f := dS < self.cap).any():
       new = self.nbr[self.ranges(S[f])] + n * np.repeat(p[f], self.ptr[S[f] + 1] - self.ptr[S[f]])
       new = np.unique(new[~seen[new]])
       seen[new] = True
       S, p = new % n, new // n
+      cnt += np.bincount(p, minlength=len(Hp))
+      S, p = S[cnt[p] <= L], p[cnt[p] <= L]
       dS = self.bestFit(S, p, Kp)
       Ss.append(S)
       ps.append(p)
       ds.append(dS)
-    return np.concatenate(Ss), np.concatenate(ps), np.concatenate(ds)
+    S, p, dS = np.concatenate(Ss), np.concatenate(ps), np.concatenate(ds)
+    return S[cnt[p] <= L], p[cnt[p] <= L], dS[cnt[p] <= L]
 
   def expand(self, Hp, S, p, dS):
     """every proposal takes the children of its flood on the sink side of a minimal cut, kept where
@@ -300,42 +402,14 @@ class _Families:
     bnd = np.r_[0, np.cumsum(np.bincount(p, minlength=nP))]
     col = floodColours(S, bnd, np.argsort(-np.diff(bnd), kind="stable"), self.nbr, self.ptr, n)
 
-    # the floods of one colour after another, pl their proposals numbered within the colour
+    # the floods of one colour after another
     R = len(self.Q)
     self.Q = np.r_[self.Q, Hp]
     o = np.argsort(col[p], kind="stable")
-    cp, S, p, dS = col[p][o], S[o], p[o], dS[o]
-    cb = np.r_[0, np.cumsum(np.bincount(cp, minlength=col.max(initial=-1) + 1))]
-    loc = np.full(n, -1)
-    for c in range(col.max(initial=-1) + 1):
-      sl = slice(cb[c], cb[c + 1])
-      Sc, pc = S[sl], p[sl]
-      m = len(Sc)
-      sw0 = a[Sc] * self.f(dS[sl], Sc)
-      _, pl = np.unique(pc, return_inverse=True)
-      pl = pl.reshape(-1)
-      npc = pl.max(initial=-1) + 1
-      E = np.unique(self.eid[self.ranges(Sc)])
-      Pe, we = P[E], w[E]
-      loc[Sc] = np.arange(m)
-      li, lj = loc[Pe[:, 0]], loc[Pe[:, 1]]
-      loc[Sc] = -1
-      A = we * (self.z[Pe[:, 0]] != self.z[Pe[:, 1]])
-      oi, oj, bo = (li >= 0) & (lj < 0), (lj >= 0) & (li < 0), (li >= 0) & (lj >= 0)
-      delta = sw0 - self.u[Sc] + _acc(li[oi], we[oi] - A[oi], m) + _acc(lj[oj], we[oj] - A[oj], m)
-      # the most a proposal can save is its unary gain and the old cuts within its flood
-      gain = _acc(pl, np.maximum(-delta, 0), npc) + _acc(pl[li[bo]], A[bo], npc)
-      if not (gain > 1e-6).any():
-        continue
-      q = delta + _acc(li[bo], we[bo] - A[bo], m) - _acc(lj[bo], we[bo], m)
-      T = minCut(q, li[bo], lj[bo], 2 * we[bo] - A[bo])
-      # an interior edge is cut when exactly one end moves
-      iMoves, jMoves = T[li[bo]], T[lj[bo]]
-      change = we[bo] * (iMoves ^ jMoves) - A[bo] * (iMoves | jMoves)
-      dE = _acc(pl[T], delta[T], npc) + _acc(pl[li[bo]], change, npc)
-      ok = T & (dE[pl] < -1e-6)
-      self.z[Sc[ok]] = R + pc[ok]
-      self.u[Sc[ok]] = sw0[ok]
+    S, p, dS = S[o], p[o], dS[o]
+    cb = np.r_[0, np.cumsum(np.bincount(col[p], minlength=col.max(initial=-1) + 1))]
+    self.z, self.u = expandFloods(cb, S, p, a[S] * self.f(dS, S), self.nbr, self.ptr, self.eid, P, w, self.z, self.u,
+                                  R)
 
   def hosts(self, nTop, nWorst):
     """every host against the exact hosts of the nTop largest and nWorst worst children of its

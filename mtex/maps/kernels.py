@@ -2309,27 +2309,36 @@ def largestDot(candFR, rows, x, backend=None):
 # the greedy colouring of the floods q in the order big, flood q the children S[bnd[q]:bnd[q + 1]]: the
 # first colour none of them has claimed; a flood claims its children and their neighbours
 def _floodColourLoop(S, bnd, big, nbr, ptr, n, col):
-  claim = np.zeros((n, 1), np.bool_)
-  used = np.zeros(1, np.bool_)
-  nc = 0
+  # the colours a child or a neighbour of it claims as bits of 64-bit words, the first free one taken
+  W = 1
+  claim = np.zeros((n, W), np.uint64)
+  used = np.zeros(W, np.uint64)
+  one, full = np.uint64(1), ~np.uint64(0)
   for q in big:
-    used[:] = False
+    used[:] = 0
     for k in range(bnd[q], bnd[q + 1]):
-      for c in range(nc):
-        used[c] |= claim[S[k], c]
+      for w in range(W):
+        used[w] |= claim[S[k], w]
     c = 0
-    while c < nc and used[c]:
-      c += 1
-    nc = max(nc, c + 1)
-    if c >= claim.shape[1]:
-      grown = np.zeros((n, 2 * claim.shape[1]), np.bool_)
-      grown[:, :claim.shape[1]] = claim
-      claim, used = grown, np.zeros(2 * claim.shape[1], np.bool_)
+    while c < 64 * W:
+      w = c >> 6
+      if used[w] == full:
+        c = (w + 1) << 6
+      elif (used[w] >> np.uint64(c & 63)) & one:
+        c += 1
+      else:
+        break
+    if c >= 64 * W:
+      grown = np.zeros((n, 2 * W), np.uint64)
+      grown[:, :W] = claim
+      claim, W = grown, 2 * W
+      used = np.zeros(W, np.uint64)
     col[q] = c
+    w, bit = c >> 6, one << np.uint64(c & 63)
     for k in range(bnd[q], bnd[q + 1]):
-      claim[S[k], c] = True
+      claim[S[k], w] |= bit
       for t in range(ptr[S[k]], ptr[S[k] + 1]):
-        claim[nbr[t], c] = True
+        claim[nbr[t], w] |= bit
 
 
 def floodColours(S, bnd, big, nbr, ptr, n, backend=None):
@@ -2574,6 +2583,99 @@ def minCut(q, i, j, w, backend=None):
   else:
     _minCutLoop(q, i, j, w, move)
   return move
+
+
+# the floods of one colour after another, rows cb[c]:cb[c + 1] of colour c with the child S, the
+# proposal p and the cost sw0 of the child under it: every proposal of the colour takes the children of
+# its flood on the sink side of one cut, kept where E1 falls; z and u change in place. The sums run in
+# the order of the rows and edges, as bincount takes them
+def _expandFloodLoop(cb, S, p, sw0, nbr, ptr, eid, P0, P1, w, z, u, R, loc):
+  for c in range(cb.shape[0] - 1):
+    r0, m = cb[c], cb[c + 1] - cb[c]
+    if m == 0:
+      continue
+    pl = np.empty(m, np.int64)
+    ne = 0
+    for k in range(m):
+      loc[S[r0 + k]] = k
+      pl[k] = 0 if k == 0 else pl[k - 1] + (p[r0 + k] != p[r0 + k - 1])
+      ne += ptr[S[r0 + k] + 1] - ptr[S[r0 + k]]
+    npc = pl[m - 1] + 1
+    # every edge at the floods once: to a child outside, or from the lower end
+    li, lj, we, A = np.empty(ne, np.int64), np.empty(ne, np.int64), np.empty(ne), np.empty(ne)
+    ne = 0
+    for k in range(m):
+      s = S[r0 + k]
+      for t in range(ptr[s], ptr[s + 1]):
+        if loc[nbr[t]] < 0 or s < nbr[t]:
+          e = eid[t]
+          li[ne], lj[ne], we[ne] = loc[P0[e]], loc[P1[e]], w[e]
+          A[ne] = w[e] if z[P0[e]] != z[P1[e]] else 0.0
+          ne += 1
+    for k in range(m):
+      loc[S[r0 + k]] = -1
+    oi, oj = np.zeros(m), np.zeros(m)
+    for e in range(ne):
+      if li[e] >= 0 and lj[e] < 0:
+        oi[li[e]] += we[e] - A[e]
+    for e in range(ne):
+      if lj[e] >= 0 and li[e] < 0:
+        oj[lj[e]] += we[e] - A[e]
+    delta, gu, gb = np.empty(m), np.zeros(npc), np.zeros(npc)
+    for k in range(m):
+      delta[k] = sw0[r0 + k] - u[S[r0 + k]] + oi[k] + oj[k]
+      gu[pl[k]] += max(-delta[k], 0.0)
+    nb = 0
+    for e in range(ne):
+      if li[e] >= 0 and lj[e] >= 0:
+        gb[pl[li[e]]] += A[e]
+        nb += 1
+    # the most a proposal can save is its unary gain and the old cuts within its flood
+    if not (gu + gb > 1e-6).any():
+      continue
+    ii, jj, cap, wb, Ab = np.empty(nb, np.int32), np.empty(nb, np.int32), np.empty(nb), np.empty(nb), np.empty(nb)
+    qi, qj = np.zeros(m), np.zeros(m)
+    nb = 0
+    for e in range(ne):
+      if li[e] >= 0 and lj[e] >= 0:
+        ii[nb], jj[nb], cap[nb], wb[nb], Ab[nb] = li[e], lj[e], 2 * we[e] - A[e], we[e], A[e]
+        qi[li[e]] += we[e] - A[e]
+        qj[lj[e]] += we[e]
+        nb += 1
+    q = delta + qi - qj
+    first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans, st = _cutBuffers(m, nb)
+    move = np.empty(m, np.bool_)
+    _minCut(m, nb, q, ii, jj, cap, first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans,
+            st, move)
+    # an interior edge is cut when exactly one end moves
+    du, db = np.zeros(npc), np.zeros(npc)
+    for k in range(m):
+      if move[k]:
+        du[pl[k]] += delta[k]
+    for e in range(nb):
+      x, y = move[ii[e]], move[jj[e]]
+      db[pl[ii[e]]] += (wb[e] if x != y else 0.0) - (Ab[e] if x or y else 0.0)
+    for k in range(m):
+      if move[k] and du[pl[k]] + db[pl[k]] < -1e-6:
+        z[S[r0 + k]], u[S[r0 + k]] = R + p[r0 + k], sw0[r0 + k]
+
+
+def expandFloods(cb, S, p, sw0, nbr, ptr, eid, P, w, z, u, R, backend=None):
+  """the expansion of floods coloured such that the floods of one colour neither overlap nor touch,
+  colour after colour, rows cb[c]:cb[c + 1] of colour c, sorted by proposal within it: the regions
+  z and costs u after it, the proposal p of a row its region R + p; compiled where numba runs, the
+  same loop in Python otherwise"""
+  i64 = lambda v: np.ascontiguousarray(v, dtype=np.int64)
+  z, u = i64(z).copy(), np.array(u, dtype=np.float64)
+  args = (i64(cb), i64(S), i64(p), np.ascontiguousarray(sw0, dtype=np.float64), i64(nbr), i64(ptr), i64(eid),
+          i64(P[:, 0]), i64(P[:, 1]), np.ascontiguousarray(w, dtype=np.float64), z, u, np.int64(R),
+          np.full(len(z), -1, dtype=np.int64))
+  if _useNumba(backend):
+    _bindHelpers(_CUT_HELPERS)
+    _compiledLoop(_expandFloodLoop, backend=backend)(*args)
+  else:
+    _expandFloodLoop(*args)
+  return z, u
 
 
 # one expansion move to the member al on the families fam of the pixel step, the families in
