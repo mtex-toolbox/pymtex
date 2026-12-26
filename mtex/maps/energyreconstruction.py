@@ -21,10 +21,11 @@ import numpy as np
 from ..geometry.install import install
 from ..geometry.kernels import bestDot, qconj, qmul
 from ..geometry.orientation import orientation
+from ..geometry.standardorientations import mtexEnumeration
 from ..geometry.units import degree
 from .consensus import _aligned
 from .energyfamilies import minimizeFamilies
-from .energymodel import _acc, _angleTo, energyModel
+from .energymodel import _acc, _angleTo, energyModel, twinMembers
 from .energypixels import minimizePixels
 from .energytwins import minimizeTwins
 from .reconstruction import parentGrainReconstructor
@@ -126,16 +127,14 @@ def calcParentFromRegionEnergy(job, twin=None, boundaryCost=8, freeZone=2 * degr
   member, S2 = minimizeTwins(model, z, H, k)
   nC, nm = model.nChild, model.nm
   node = job.grains.id2ind(model.id)
-  fm = SimpleNamespace(model=model, z=z, H=H, member=member, k=k, S2=S2, mergeId=job.mergeId.copy())
+  fm = SimpleNamespace(model=model, z=z, H=H, member=member, k=k, S2=S2)
 
   # the members and their twin ids relative to the member of most area
   members = model.memberOf(H)
   W = np.zeros((len(H), nm))
   np.add.at(W, (z, member), model.a)
   H = members[np.arange(len(H)), np.argmax(W, axis=1)]
-  t = model.members[1:]
-  pairs = qmul(t[:, None, :], t[None, :, :]).transpose(1, 0, 2)[~np.eye(len(t), dtype=bool).T].reshape(-1, 4)
-  refs = qmul(H[:, None, :], np.r_[model.members, pairs][None])
+  refs = qmul(H[:, None, :], twinMembers(twin, model.G)[1][None])
   twinId = np.stack([_nearest(members[:, m], refs, model.G) for m in range(nm)], axis=1)
 
   # the host of every grain, with localHost as the grains of its family around it see it
@@ -201,7 +200,7 @@ def _localHosts(model, z, member, ori, k):
   return M / np.linalg.norm(M, axis=1, keepdims=True)
 
 
-def calcTwinPixels(job, radius=2, penalty=0.5, traceWeight=1 / 8, scale=1):
+def calcTwinPixels(job, radius=2, penalty=0.5, traceWeight=1 / 8, scale=1, **options):
   """host or twin pixel by pixel, after an energy reconstruction with a twin; MATLAB's
   calcTwinPixels
 
@@ -226,23 +225,27 @@ def calcTwinPixels(job, radius=2, penalty=0.5, traceWeight=1 / 8, scale=1):
   parent grains take part at the cost of their grain, which keeps them on its member. Minimised by
   expansion moves, one minimal cut over all families per member.
 
-  job.grains stay as they are. calcParentEBSD gives every pixel the host of its child grain turned
-  to the pixel's own member, calcParentGrainsPixel makes parent grains of them. Run it before the
-  grains are merged.
+  A child grain whose pixels take different members is cut along them, and every piece takes the
+  host of the grain turned to its member as parent orientation. The pieces are the child grains of
+  the job from then on, with new ids, in job.grains, job.grainsPrior and job.ebsdPrior, and
+  job.revert does not join them. Run it before the grains are merged.
 
   Input
     job - parentGrainReconstructor after an energy reconstruction with a twin, on a map on a square
         or hexagonal grid
   Output
-    job.familyModel.pixelMember, pixelParent, pixelTwinId, pixelFamily - the member (1 the host, 0
-        none), the parent orientation, the twinId (0 the host, 1-4 its twins, as job.grains.twinId)
-        and the family of every pixel of job.ebsdPrior
+    job.grains - the parent grains, a cut child grain in pieces, with twinId: 0 the host, 1-4 its
+        twins
+    job.familyId - the family of every grain of job.grains, from 1, 0 for none
+    job.familyHost - orientation, the host of every family
   Keywords
     radius - the pixels over which the misfit of a pixel is averaged (2)
     penalty - the cost per pixel of a member that no near child grain carries (0.5)
     traceWeight - the cost of a host-twin boundary along the trace, relative to lambda (1/8)
     scale - the scale k of the misfit after the neighbour energy (1); after the region energy the
         scale it measured
+    alpha - as in the calcGrains the grains are from, since the outlines of all grains are drawn
+        anew (3.1), as every other option of it
   References
     Y. Boykov, O. Veksler, R. Zabih, Fast approximate energy minimization via graph cuts, IEEE
         Transactions on Pattern Analysis and Machine Intelligence 23 (2001) 1222-1239
@@ -253,7 +256,7 @@ def calcTwinPixels(job, radius=2, penalty=0.5, traceWeight=1 / 8, scale=1):
   fm = job.familyModel
   if fm is None or fm.model.nm < 2:
     raise ValueError("calcTwinPixels needs an energy reconstruction with a twin")
-  if not np.array_equal(job.mergeId, fm.mergeId):
+  if job.grains.size != job.grainsPrior.size:
     raise ValueError("calcTwinPixels has to run before the grains are merged")
   if len(np.asarray(job.ebsdPrior.unitCell.data).reshape(-1, 3)) not in (4, 6):
     raise ValueError("calcTwinPixels needs a map on a square or hexagonal grid")
@@ -271,33 +274,65 @@ def calcTwinPixels(job, radius=2, penalty=0.5, traceWeight=1 / 8, scale=1):
     Q = model.memberOf(host)
     D2 = model.dist(np.arange(n), Q)
     S = SimpleNamespace(H=host, Q=Q, e=e, D2=D2, U=model.a[:, None] * model.f(D2, k, np.arange(n)))
-  pm, info = minimizePixels(job, model, z, fm.member, S, k, radius=radius, penalty=penalty, traceWeight=traceWeight)
+  pm = minimizePixels(job, model, z, fm.member, S, k, radius=radius, penalty=penalty, traceWeight=traceWeight)[0]
 
-  # every pixel the host of its child grain, turned to its own member
-  use = pm >= 0
-  family = np.zeros(len(pm), dtype=np.int64)
-  family[use] = z[info.child[use]] + 1
-  parent = np.full((len(pm), 4), np.nan)
-  parent[use] = qmul(host[info.child[use]], model.members[pm[use]])
-  pixelTwinId = np.full(len(pm), np.nan)
-  e = job.ebsdPrior
-  if hasattr(fm, "S2"):
-    pixelTwinId[use] = fm.twinId[family[use] - 1, pm[use]]
-    # the pixels of the retained parent grains keep their orientation and take the member of their grain
-    gid = np.nan_to_num(np.asarray(e.grainId, dtype=float).reshape(-1)).astype(np.int64)
-    r = np.flatnonzero((e.phaseId.reshape(-1) == job.parentPhaseId) & (gid > 0))
-    loc = np.zeros(int(job.grains.id.max()) + 2, dtype=np.int64)
-    loc[model.id] = np.arange(1, model.n + 1)
-    nr = loc[job.mergeId[job.grainsPrior.id2ind(gid[r])]]
-    r, nr = r[nr > 0], nr[nr > 0] - 1
-    family[r] = z[nr] + 1
-    parent[r] = e.rotations.data.reshape(-1, 4)[r]
-    pixelTwinId[r] = fm.twinId[z[nr], fm.member[nr]]
-  else:
-    pixelTwinId[use] = pm[use]
-  fm.pixelMember = pm + 1
-  fm.pixelParent = orientation._fromRotation(parent, (job.csParent, e.frame))
-  fm.pixelFamily, fm.pixelTwinId, fm.pixelInfo = family, pixelTwinId, info
+  # cut every child grain that became a parent along the members of its pixels
+  from .calcgrains import calcGrains
+  e = job.ebsdPrior.copy()
+  gid = np.nan_to_num(np.asarray(e.grainId, dtype=float).reshape(-1)).astype(np.int64)
+  inside = gid > 0
+  isMeasured = inside & ~np.isnan(e.rotations.data.reshape(-1, 4)[:, 0])
+  old = np.full(len(gid), -1, dtype=np.int64)
+  old[inside] = job.grainsPrior.id2ind(gid[inside])
+  pm = np.where(inside & job.isTransformed[old], pm, -1)
+  label = np.unique(np.stack([old, pm], axis=1), axis=0, return_inverse=True)[1].reshape(-1) + 1
+  e.grainId = np.where(inside, label, 0).reshape(e.shape)
+  pieces = calcGrains(e, grainId=True, **options)
+
+  # the grain and the member every piece is cut from, read at one of its measured pixels, -1 for a
+  # notIndexed pocket the new outlines leave open
+  gid = np.asarray(e.grainId).reshape(-1)
+  px = np.flatnonzero(gid > 0)
+  px = px[np.argsort(~isMeasured[px], kind="stable")]
+  px = px[np.unique(gid[px], return_index=True)[1]]
+  old, pm, has = old[px], pm[px], old[px] >= 0
+
+  # every piece takes the host of its grain, turned to its member, the other grains stay as they are
+  node = np.full(job.grains.size + 1, -1, dtype=np.int64)
+  node[job.grains.id2ind(model.id)] = np.arange(model.n)
+  node, cut = node[old], pm >= 0
+  grains = _inherit(pieces, job.grains, old)
+  grains.phaseId[has] = job.grains.phaseId[old[has]]
+  rot = grains.meanRotation.data.reshape(-1, 4)
+  rot[has] = job.grains.meanRotation.data.reshape(-1, 4)[old[has]]
+  rot[cut] = qmul(host[node[cut]], model.members[pm[cut]])
+
+  # the family and the twin of every parent grain
+  rest = ~cut & (node >= 0)
+  pm[rest] = fm.member[node[rest]]
+  on = (node >= 0) & (grains.phaseId == job.parentPhaseId)
+  familyId, twinId = np.zeros(grains.size, dtype=np.int64), np.full(grains.size, np.nan)
+  familyId[on] = z[node[on]] + 1
+  twinId[on] = fm.twinId[z[node[on]], pm[on]]
+  grains.twinId = twinId
+  job.ebsdPrior, job.grainsPrior, job.grains = e, _inherit(pieces, job.grainsPrior, old), grains.update()
+  job.mergeId, job.familyId = pieces.id.astype(np.int64).copy(), familyId
+
+  # votes, graph and model were of the grains before the cut
+  job.votes = job.graph = job.familyModel = None
+
+
+# a copy of the grains with every property they do not have themselves from the grain they are cut
+# from, at the position ind, -1 for none
+def _inherit(grains, source, ind):
+  out = grains.copy()
+  for name, v in source.prop.items():
+    if name not in out.prop:
+      v = np.asarray(v)[ind]
+      if v.dtype.kind == "f":
+        v[ind < 0] = np.nan
+      out.prop[name] = v
+  return out
 
 
 # step 1, with the scale measured at the minimum and the energy minimised again until it settles,
@@ -370,7 +405,7 @@ def calcEnergyReliability(job):
     parentGrainReconstructor.calcParentFromRegionEnergy"""
   S = getattr(job, "familyModel", None)
   if S is None or not hasattr(S, "k"):
-    raise ValueError("calcEnergyReliability needs the families of calcParentFromRegionEnergy")
+    raise ValueError("calcEnergyReliability has to run after calcParentFromRegionEnergy, before calcTwinPixels")
   mg = S.model.margins(S.z, S.H, S.member, S.k)
   # the margins as sign(x) log(1 + |x|), standardised, in the logistic model
   x = np.stack([mg["move"], mg["boundary"], mg["domain"]], axis=1)
@@ -387,19 +422,18 @@ def calcEnergyReliability(job):
 
 
 def calcParentGrainsPixel(job, maxFit=3.5 * degree, angle=degree, minPixel=10, alpha=12, **options):
-  """parent grains from the pixel members of calcTwinPixels; MATLAB's calcParentGrainsPixel
+  """parent grains from the host and twin domains of the families; MATLAB's calcParentGrainsPixel
 
     grains, ebsd = job.calcParentGrainsPixel()
     grains, ebsd = job.calcParentGrainsPixel(maxFit=3.5*degree, alpha=12)
 
-  calcTwinPixels gives every pixel of the child grains a member of its family, the host or one of
-  its twins. Every reconstructed pixel takes the orientation of its member, and connected pixels
-  within the angle form a parent grain. Pixels whose child orientation fits the relationship worse than
+  After calcTwinPixels every grain of a family is on its host or on one of its twins. Every pixel
+  takes the orientation of that member, and connected pixels within the angle form a parent grain. Pixels whose child orientation fits the relationship worse than
   maxFit (the fit of calcParentEBSD), and parent pixels without orientation, are notIndexed; the
   closing of calcGrains fills them, and straighten draws the boundaries straight through them.
 
   Input
-    job - parentGrainReconstructor after calcTwinPixels
+    job - parentGrainReconstructor with families, after calcTwinPixels or calcParentFromRegionEnergy
   Output
     grains - grain2d, the parent grains, with familyId and twinId (0 the host, 1-4 its twins), the
         orientation of every grain that of its member
@@ -412,22 +446,20 @@ def calcParentGrainsPixel(job, maxFit=3.5 * degree, angle=degree, minPixel=10, a
   See also
     parentGrainReconstructor.calcTwinPixels, parentGrainReconstructor.calcParentEBSD"""
   from .calcgrains import calcGrains
-  fm = getattr(job, "familyModel", None)
-  if fm is None or not hasattr(fm, "pixelTwinId"):
-    raise ValueError("calcParentGrainsPixel needs the pixel members of calcTwinPixels")
+  if job.familyId is None:
+    raise ValueError("calcParentGrainsPixel needs the families of calcTwinPixels or calcParentFromRegionEnergy")
   ebsd = job.calcParentEBSD()
   isParent = ebsd.phaseId.reshape(-1) == ebsd.CSList.phaseId(job.csParent)
   e = ebsd[isParent]
-  parent = fm.pixelParent.data.reshape(-1, 4)[isParent]
+  rot = e.rotations.data.reshape(-1, 4)
   retained = job.ebsdPrior.phaseId.reshape(-1)[isParent] == job.parentPhaseId
   family = e.familyId.reshape(-1)
   with np.errstate(invalid="ignore"):
-    good = (family > 0) & ((e.fit.reshape(-1) <= maxFit) | retained) & ~np.isnan(parent[:, 0])
+    good = (family > 0) & ((e.fit.reshape(-1) <= maxFit) | retained) & ~np.isnan(rot[:, 0])
   # the child pixels segmented by the orientation of their member
-  m = fm.pixelMember[isParent]
-  ch = (m > 0) & ~retained
-  parent[ch] = fm.model.memberOf(fm.H)[family[ch].astype(np.int64) - 1, m[ch] - 1]
-  e.rotations.data.reshape(-1, 4)[good] = parent[good]
+  ch = good & ~retained
+  members = twinMembers(job.familyTwin, mtexEnumeration(job.csParent.sym))[1]
+  rot[ch] = qmul(job.familyHost.data.reshape(-1, 4)[family[ch] - 1], members[e.twinId.reshape(-1)[ch].astype(np.int64)])
   e[~good] = "notIndexed"
   grains = calcGrains(e, angle=angle, minPixel=minPixel, alpha=alpha, **options)
   # the family and the member of every grain: those of most of its pixels

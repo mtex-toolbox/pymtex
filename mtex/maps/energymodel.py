@@ -37,14 +37,21 @@ def _intoCell(q, G):
   return qmul(q, G[k])
 
 
-# the conjugates s t inv(s) of the twins t, distinct up to the symmetry of the host, in the order
-# MTEX enumerates the group
-def _twinMembers(t, G):
+# the misorientations M of a host to itself and its twins, byId with the twins of these twins as well,
+# so that the member with twinId t of a host h is h byId[t]; the twins are the conjugates s t inv(s) of
+# the twin distinct up to the symmetry of the host, in the order MTEX enumerates the group
+def twinMembers(twin, G):
+  I = np.array([[1.0, 0, 0, 0]])
+  if twin is None:
+    return I, I
+  t = twin.data.reshape(-1, 4)
   T = qmul(qmul(G[None, :, :], t[:, None, :]), qconj(G)[None, :, :]).reshape(-1, 4)
   T = T.reshape(len(t), len(G), 4).transpose(1, 0, 2).reshape(-1, 4)
   M = qmul(qconj(T)[:, None, :], T[None, :, :]).reshape(-1, 4)
   same = (np.abs(M @ G.T).max(axis=1) > 1 - 1e-9).reshape(len(T), len(T))
-  return T[np.unique(np.argmax(same, axis=0))]
+  T = T[np.unique(np.argmax(same, axis=0))]
+  pairs = qmul(T[None, :, :], T[:, None, :])[~np.eye(len(T), dtype=bool)]
+  return np.concatenate([I, T]), np.concatenate([I, T, pairs])
 
 
 # the largest |dot| of fit without the compiled loops, in blocks of rows
@@ -135,10 +142,9 @@ class energyModel:
     cen = np.asarray(g.centroid.data, dtype=float).reshape(-1, 3)[:, :2]
     self.cen = np.concatenate([cen[isChild], cen[isRet]]) / dPos
 
-    # the host and the conjugates of the twin distinct up to the symmetry of the host
-    t = np.zeros((0, 4)) if twin is None else twin.data.reshape(-1, 4)
-    T = _twinMembers(t, self.G) if len(t) else np.zeros((0, 4))
-    self.members = np.concatenate([[[1.0, 0, 0, 0]], T])
+    # the host and its twins
+    self.members = twinMembers(twin, self.G)[0]
+    T = self.members[1:]
     ax = T[:, 1:] * np.where(T[:, :1] < 0, -1.0, 1.0)
     self.planes = ax / np.linalg.norm(ax, axis=1, keepdims=True) if len(T) else np.zeros((0, 3))
 

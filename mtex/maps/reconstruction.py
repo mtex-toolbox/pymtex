@@ -1187,7 +1187,7 @@ class parentGrainReconstructor:
       job.grains.prop['agreement'] - the share of the boundary of a grain that agrees with its
           parent orientation, NaN for the other grains
       job.familyTwin - the twin
-      job.familyModel - with a twin, the regions and members calcTwinPixels starts from
+      job.familyHost, job.familyModel - with a twin, the regions and members calcTwinPixels starts from
     Keywords
       twin - the twin as a misorientation of the parent (default none)
       tolerance - sigma (default 5 degree)
@@ -1219,14 +1219,16 @@ class parentGrainReconstructor:
     p, agreement, _ = consensus(Q, len(isC), pairs, length, direction, G, tolerance, T, chain, depth, variant,
                                 fieldRounds, ownWeight, twinWeight=twinWeight, traceTolerance=traceTolerance)
     # the regions of one host and the members of their grains, from which calcTwinPixels starts
-    self.familyTwin, self.familyModel = twin, None
+    self._clearFamilies()
+    self.familyTwin = twin
     if twin is not None:
       model = energyModel(self, twin=twin, retained=retained)
       if not np.array_equal(model.pairs, pairs):
         raise ValueError("the energy model pairs other grains than the neighbour energy")
       z, member, host, H = regionMembers(p, pairs, length, model.a, model.members, G, tolerance)
-      self.familyModel = SimpleNamespace(model=model, z=z, member=member, host=host, H=H, sigma=tolerance,
-                                         mergeId=self.mergeId.copy())
+      self.familyHost = _ori(H, self.csParent, self.grains.frame)
+      self.familyModel = SimpleNamespace(model=model, z=z, member=member, host=host, sigma=tolerance,
+                                         twinId=np.tile(np.arange(model.nm), (len(H), 1)))
     # transform the child grains, a child grain that agrees with no neighbour stays a child grain
     ok = agreement[:len(isC)] > 0
     self._setGrains(isC[ok], p[:len(isC)][ok], self.parentPhaseId)
@@ -1414,9 +1416,8 @@ class parentGrainReconstructor:
     Input
       job - parentGrainReconstructor
     Output
-      parentEBSD - EBSD, with parentEBSD.grainId, variantId, packetId and fit; after
-          calcTwinPixels every pixel takes the parent of its own member and carries familyId and
-          twinId (0 the host, 1-4 its twins, as job.grains.twinId)
+      parentEBSD - EBSD, with parentEBSD.grainId, variantId, packetId and fit, and with the
+          familyId and twinId of its grain if the job has families
     Keywords
       exactOR - enforce the exact orientation relationship pixel by pixel
     See also
@@ -1441,13 +1442,6 @@ class parentGrainReconstructor:
     rot = ebsd.rotations.data.reshape(-1, 4)
     child = rot[now]
     pm = self.grains.meanRotation.data.reshape(-1, 4)[cur[now]]
-    # the parent of the pixel's own member where calcTwinPixels gave one
-    fm = self.familyModel
-    isPixel = fm is not None and hasattr(fm, "pixelParent") and fm.pixelParent.size == self.ebsdPrior.size
-    if isPixel:
-      pp = fm.pixelParent.data.reshape(-1, 4)[now]
-      use = ~np.isnan(pp[:, 0])
-      pm[use] = pp[use]
     if exactOR:
       pm = self._parentOf(child, pm)[0]
     fr = self.grains.frame
@@ -1464,11 +1458,11 @@ class parentGrainReconstructor:
       setattr(ebsd, name, full.reshape(ebsd.shape))
     rot[now] = q
     ph[now] = self.parentPhaseId
-    # the family and the member of every pixel of calcTwinPixels
-    if isPixel:
-      keep = now | (ph == self.parentPhaseId)
-      ebsd.familyId = np.where(keep, fm.pixelFamily, 0).reshape(ebsd.shape)
-      ebsd.twinId = np.where(keep, fm.pixelTwinId, np.nan).reshape(ebsd.shape)
+    # the family and the twin of the grain
+    if self.familyId is not None:
+      keep = inside & (ph == self.parentPhaseId)
+      ebsd.familyId = np.where(keep, self.familyId[cur], 0).reshape(ebsd.shape)
+      ebsd.twinId = np.where(keep, self.grains.twinId[cur], np.nan).reshape(ebsd.shape)
     return ebsd
 
   def calcVariants(self, **options):

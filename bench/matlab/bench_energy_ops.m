@@ -26,17 +26,16 @@ crosscheckRun(out, T, ops, containers.Map(names, repmat({'energy parent reconstr
     else
       job.calcParentFromRegionEnergy('twin', CSL(3, job.csParent), 'silent', opts{k}{:});
     end
-    if pixel(k), job.calcTwinPixels; end
+    if pixel(k), job.calcTwinPixels('alpha', 12); end
   end
 
   function R = rows(name, job)
     k = find(strcmp(names, name));
-    if neighbour(k)
-      fm = job.familyModel; on = fm.pixelMember(:) > 0; e = job.ebsdPrior; c = fm.pixelInfo.child(:);
-      R = [e.pos.x(on) e.pos.y(on) fm.z(c(on)) double(fm.pixelMember(on))];
-    elseif pixel(k)
-      fm = job.familyModel; on = fm.pixelFamily(:) > 0; e = job.ebsdPrior;
-      R = [e.pos.x(on) e.pos.y(on) fm.pixelFamily(on) fm.pixelTwinId(on)];
+    if pixel(k)
+      % the family and the twin of every measured pixel
+      e = job.ebsdPrior; on = find(e.grainId(:) > 0 & ~isnan(e.rotations(:))); g = job.grains.id2ind(e.grainId(on));
+      in = job.familyId(g) > 0; on = on(in); g = g(in); x = e.pos.x; y = e.pos.y;
+      R = [x(on) y(on) job.familyId(g) job.grains.prop.twinId(g)];
     else
       g = job.grains; c = g.centroid; q = g.meanRotation;
       R = [c.x c.y job.familyId g.twinId q.a q.b q.c q.d];
