@@ -1,7 +1,7 @@
-# the child grains, their neighbours and the energies E1 and E2 of calcParentFromEnergy (MATLAB's
-# private energyModel of the parentGrainReconstructor)
+# the child grains, their neighbours and the energies E1 and E2 of calcParentFromRegionEnergy
+# (MATLAB's private energyModel of the parentGrainReconstructor)
 #
-#   model = energyModel(job, freeZone=2*degree, cap=7*degree, boundaryCost=8, twin=CSL(3, job.csParent))
+#   model = energyModel(job, freeZone=2*degree, cap=6.25, boundaryCost=8, twin=CSL(3, job.csParent))
 #
 # The nodes are the child grains of job.grains, then the retained parent grains; orientations are
 # quaternions (n, 4), members and hosts too, numbered from 0 (member 0 the host). Every misfit is
@@ -75,14 +75,13 @@ def _acc(label, x, n):
 
 
 class energyModel:
-  """the energy model of calcParentFromEnergy: the nodes (the child grains, then the retained
+  """the energy model of calcParentFromRegionEnergy: the nodes (the child grains, then the retained
   parent grains), their candidate parent orientations, the pairs of neighbouring nodes with
   the length and direction of their common boundary, the members of a host and the energies
   E1 and E2 with their pieces; internal to the reconstruction, MATLAB's private energyModel"""
 
-  def __init__(self, job, twin=None, retained=True, freeZone=2 * degree, cap=7 * degree, twinCap=None,
-               boundaryCost=8, twinBoundaryCost=None, traceTolerance=20 * degree, lamellaVote=0, lamellaMove=False,
-               memberMeans=False, twinRate=0, twinCore=0):
+  def __init__(self, job, twin=None, retained=True, freeZone=2 * degree, cap=6.25, boundaryCost=8, traceWeight=1 / 32,
+               traceTolerance=20 * degree):
     g = job.grains
     isChild = job.isChild
     isRet = job.isParent & bool(retained)
@@ -104,14 +103,12 @@ class energyModel:
     p = job.p2c.data.reshape(1, 4)
     self.imagesP2C = qmul(qmul(self.Gc[:, None, :], p[None]), self.G[None, :, :]).reshape(-1, 4)
 
-    self.freeZone, self.cap = freeZone, cap
-    self.twinCap = cap if twinCap is None else twinCap
+    self.freeZone = freeZone
+    # the misfit at which the cost reaches the cap, at k = 1
+    self.cap = freeZone + 2 * degree * np.sqrt(cap)
     self.lam = boundaryCost
-    self.twinCost = np.asarray(self.lam * np.array([1 / 32, 1]) if twinBoundaryCost is None else twinBoundaryCost, dtype=float)
+    self.twinCost = self.lam * np.array([traceWeight, 1.0])
     self.traceTol = traceTolerance
-    # additions to E2, off by default
-    self.vote, self.lamellaMove = lamellaVote, lamellaMove
-    self.memberMeans, self.twinRate, self.twinCore = memberMeans, twinRate, twinCore
 
     # common boundary of neighbouring nodes
     gB = g.boundary
@@ -169,12 +166,8 @@ class energyModel:
     return x
 
   def f(self, d, k, i):
-    """the cost of the misfit in E1"""
+    """the cost of the misfit in E1 and E2"""
     return self._f(d, k, self.cap, i)
-
-  def f2(self, d, k, i):
-    """the cost of the misfit in E2, capped at twinCap"""
-    return self._f(d, k, self.twinCap, i)
 
   def dist(self, i, Q):
     """the misfit of the nodes i to the parent orientations Q (len(i), m, 4): for a child the angle
@@ -236,20 +229,14 @@ class energyModel:
     bnd = np.sum(self.price(e, self.onTrace(e, H[z[i]]), m[i], m[j]))
     return fid + bnd, fid, bnd
 
-  def price(self, e, on, mi, mj, near=None):
+  def price(self, e, on, mi, mj):
     """boundary cost of the pairs e on the members mi, mj: host and twin t along the trace of plane t
-    at the lower twinBoundaryCost, any other pair of different members at the higher, off the trace
-    times 1 - twinCore where near says the twin side lies near a core of twin t (near[:, t, 0] of
-    the second child, [:, t, 1] of the first)"""
+    at traceWeight lambda, any other pair of different members at lambda"""
     mi, mj = np.asarray(mi), np.asarray(mj)
     t = np.maximum(mi, mj) - 1
     ht = np.flatnonzero((np.minimum(mi, mj) == 0) & (t >= 0))
     c = np.full(len(e), self.twinCost[1])
-    onx = on[ht, t[ht]]
-    c[ht] = np.where(onx, self.twinCost[0], self.twinCost[1])
-    if near is not None:
-      h = ~onx & near[ht, t[ht], (mi[ht] > 0).astype(int)]
-      c[ht[h]] = c[ht[h]] * (1 - self.twinCore)
+    c[ht] = np.where(on[ht, t[ht]], self.twinCost[0], self.twinCost[1])
     return self.len[e] * c * (mi != mj)
 
   def onTrace(self, e, H):
@@ -375,49 +362,18 @@ class energyModel:
     return A[np.arange(nq), b], Hu
 
   def unary2(self, z, H, k):
-    """the cost a_i f(d) of every child on every member in E2 with the lamella vote, and the misfits:
-    a child within the free zone of the host and beyond the cap of twin m, or the reverse, votes for
-    its member at the children of its region, weighted by a Gaussian of their displacement, 6 s
-    along and 0.8 s across the trace of plane m, s the square root of the median child area; where
-    host and twin m both lie within 3 degree k and the plane is inclined by 25 degree or more to the
-    section, the cost of twin m changes by -vote a_i (N_twin - N_host) / (1 + N_twin + N_host)"""
-    from scipy.spatial import cKDTree
+    """the cost a_i f(d) of every child on every member in E2, and the misfits"""
     n = len(z)
     D = self.misfit(np.arange(n), H[z])
-    U = self.a[:, None] * self.f2(D, k, np.arange(n))
-    if self.vote == 0 or D.shape[1] == 1:
-      return U, D
-    s = np.sqrt(np.median(self.a))
-    c = self.cen
-    free, cap = self.freeZone * k, self.twinCap * k
-    # the neighbours within 15 s, nearest first
-    tree = cKDTree(c)
-    nb = tree.query_ball_point(c, 15 * s)
-    cnt = np.array([len(x) for x in nb])
-    i = np.repeat(np.arange(n), cnt)
-    j = np.concatenate([np.asarray(x, dtype=np.int64) for x in nb]) if n else np.zeros(0, np.int64)
-    dd = np.sum((c[j] - c[i]) ** 2, axis=1)
-    o = np.lexsort((dd, i))
-    i, j = i[o], j[o]
-    inn = (z[i] == z[j]) & (i != j)
-    i, j = i[inn], j[inn]
-    dv = c[j] - c[i]
-    for m in range(1, D.shape[1]):
-      v = qrot(H[z], self.planes[m - 1][None, :])
-      t = np.arctan2(v[:, 0], -v[:, 1])[i]
-      G = np.exp(-(dv[:, 0] * np.cos(t) + dv[:, 1] * np.sin(t)) ** 2 / (2 * (6 * s) ** 2)
-                 - (dv[:, 0] * np.sin(t) - dv[:, 1] * np.cos(t)) ** 2 / (2 * (0.8 * s) ** 2))
-      Nt = _acc(i, G * ((D[j, m] <= free) & (D[j, 0] >= cap)), n)
-      Nh = _acc(i, G * ((D[j, 0] <= free) & (D[j, m] >= cap)), n)
-      on = (D[:, 0] < 3 * degree * k) & (D[:, m] < 3 * degree * k) & (np.hypot(v[:, 0], v[:, 1]) >= np.sin(25 * degree))
-      U[:, m] = U[:, m] - self.vote * self.a * on * (Nt - Nh) / (1 + Nt + Nh)
-    return U, D
+    return self.a[:, None] * self.f(D, k, np.arange(n)), D
 
   def margins(self, z, H, lab, k):
     """per child the margins of the two steps and the possible-twin flag: the rise of E1 when it alone
     moves to its best neighbouring region (move) and the lowest when two regions it borders join,
     per length (boundary); the rise of E2 when its domain takes its best other member (domain);
-    and whether it is a possible twin (possibleTwin); both E1 margins with a cap at 5 degree"""
+    and whether it is a possible twin (possibleTwin); both E1 margins with a cap at 5 degree, the E2
+    margin at the cap of the model"""
+    U = self.unary2(z, H, k)[0]
     m2 = _withCap(self)
     n, a, P = len(z), m2.a, m2.pairs
     w = m2.lam * m2.len
@@ -446,7 +402,6 @@ class energyModel:
       np.minimum.at(boundary, np.concatenate([P[o, 0], P[o, 1]]), np.concatenate([mm[ip], mm[ip]]))
 
     # step 2: domains, connected children of one region on one member, each to its best other member
-    U = m2.unary2(z, H, k)[0]
     nm = U.shape[1]
     e = np.flatnonzero(inn)
     i, j = P[e, 0], P[e, 1]

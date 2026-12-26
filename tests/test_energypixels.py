@@ -1,4 +1,4 @@
-# the pixel step of calcParentFromEnergy: the compiled expansion move against the same loop in Python
+# the pixel step of calcTwinPixels: the compiled expansion move against the same loop in Python
 import numpy as np
 
 from mtex.maps.kernels import expansionMove, familyOrder

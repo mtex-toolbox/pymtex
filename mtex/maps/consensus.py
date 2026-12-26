@@ -1,15 +1,17 @@
 # parent orientations by the agreement of neighbouring child grains, the minimisation behind
-# parentGrainReconstructor.calcParentFromConsensus (MATLAB's calcParentFromConsensus)
+# parentGrainReconstructor.calcParentFromNeighborEnergy (MATLAB's calcParentFromNeighborEnergy)
 #
 #   E = sum_ij l_ij (1 - exp(-w(P_i, P_j)^2 / sigma^2))
 #
 # over the candidates P_i of every grain, by mean field annealing with the support along chains of
-# agreeing candidates, then the parent field. The nodes are the child grains, then the retained
-# parent grains; a candidate is node g, column u, row g * nv + u of the agreement matrix.
+# agreeing candidates, then the parent field, and with a twin the regions of one host with the
+# member of every grain. The nodes are the child grains, then the retained parent grains; a
+# candidate is node g, column u, row g * nv + u of the agreement matrix.
 from __future__ import annotations
 
 import numpy as np
 from scipy import sparse
+from scipy.sparse.csgraph import connected_components
 
 from ..geometry.kernels import bestDot, qconj, qmul, qrot
 from ..geometry.units import degree
@@ -105,7 +107,7 @@ def agreementMatrix(Q, pairs, length, direction, G, sigma, T=np.zeros((0, 4)), t
 
 
 def consensus(Q, nChild, pairs, length, direction, G, sigma=5 * degree, T=np.zeros((0, 4)), chain=1, depth=2,
-              variant=False, fieldRounds=10, fieldSelf=0.1, **twinOptions):
+              variant=False, fieldRounds=10, ownWeight=0.1, **twinOptions):
   """the parent orientation (n, 4) of every node and its agreement: the candidate each child grain
   takes by mean field annealing of the consensus energy, or with variant=False the parent field
   around it; Q (n, nv, 4) the candidates, a retained grain its orientation in column 0"""
@@ -141,9 +143,69 @@ def consensus(Q, nChild, pairs, length, direction, G, sigma=5 * degree, T=np.zer
     k = (length * np.exp(-(2 * np.arccos(np.minimum(w, 1)) / sigma) ** 2))[:, None]
     u = p.copy()
     for _ in range(fieldRounds):
-      m = fieldSelf * L[:, None] * p
+      m = ownWeight * L[:, None] * p
       np.add.at(m, i, k * _turned(u[j], G[sj], p[i]))
       np.add.at(m, j, k * _turned(u[i], G[si], p[j]))
       u[free] = m[free] / np.linalg.norm(m[free], axis=1, keepdims=True)
     p = u
   return p, agreement, x
+
+
+# the components of the graph of n nodes and the edges (i, j), numbered by their first node
+def _components(n, i, j):
+  return connected_components(sparse.coo_matrix((np.ones(len(i)), (i, j)), shape=(n, n)), directed=False)[1]
+
+
+def regionMembers(u, pairs, w, a, M, G, tol):
+  """the regions z of the nodes whose parent orientations u (n, 4) are members M (nm, 4) of one host,
+  the member lab of every node (0 the host), its host h = u inv(M[lab]) and the host H of every
+  region: from the largest node of the largest set of one orientation outwards, a node takes the
+  member of the host of the neighbour it is reached from that lies within tol of its orientation,
+  along the longest boundary w first; a node no member reaches opens a new region with its own
+  orientation as host"""
+  n, nm = len(u), len(M)
+  i, j = pairs[:, 0], pairs[:, 1]
+  c = np.stack([_aligned(qmul(u[i], M[m]), u[j], G)[0] for m in range(nm)])
+  cut = np.cos(tol / 2)
+  rel, same = c.max(axis=0) > cut, c[0] > cut
+  comp = _components(n, i[rel], j[rel])
+  one = _components(n, i[same], j[same])
+  A = np.bincount(one, weights=a)[one]
+  src, dst, wt = np.r_[i[rel], j[rel]], np.r_[j[rel], i[rel]], np.r_[w[rel], w[rel]]
+  live = np.ones(len(src), dtype=bool)
+  z = np.full(n, -1, dtype=np.int64)
+  lab = np.full(n, -1, dtype=np.int64)
+  h = np.full((n, 4), np.nan)
+  H = []
+  while True:
+    f = np.flatnonzero(live & (lab[src] >= 0) & (lab[dst] < 0))
+    if len(f) == 0:
+      # the largest node left of every component opens a region as its host
+      un = np.flatnonzero(lab < 0)
+      if len(un) == 0:
+        break
+      o = np.lexsort((-a[un], -A[un], comp[un]))
+      s = un[o[np.r_[True, np.diff(comp[un[o]]) != 0]]]
+      z[s] = len(H) + np.arange(len(s))
+      lab[s] = 0
+      h[s] = u[s]
+      H.extend(u[s])
+      continue
+    es, ed = src[f], dst[f]
+    best = np.zeros(len(f))
+    bm = np.zeros(len(f), dtype=np.int64)
+    bs = np.zeros(len(f), dtype=np.int64)
+    for m in range(nm):
+      cm, sm = _aligned(qmul(h[es], M[m]), u[ed], G)
+      up = cm > best
+      best[up], bm[up], bs[up] = cm[up], m, sm[up]
+    ok = best > cut
+    live[f[~ok]] = False
+    f, es, ed, bm, bs = f[ok], es[ok], ed[ok], bm[ok], bs[ok]
+    o = np.argsort(-wt[f], kind="stable")
+    d, first = np.unique(ed[o], return_index=True)
+    o = o[first]
+    lab[d] = bm[o]
+    z[d] = z[es[o]]
+    h[d] = qmul(qmul(u[d], G[bs[o]]), qconj(M[bm[o]]))
+  return z, lab, h, np.array(H).reshape(-1, 4)

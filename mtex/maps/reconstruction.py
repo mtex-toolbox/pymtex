@@ -357,7 +357,7 @@ class parentGrainReconstructor:
     if p2c is not None:
       self.p2c = p2c
 
-  # the families of calcParentFromEnergy: the family of every grain (familyId, from 1, 0 none), the
+  # the families of the energies: the family of every grain (familyId, from 1, 0 none), the
   # host of every family, the scale and the twin they were computed with, and the model behind them
   def _clearFamilies(self):
     self.familyId = None
@@ -709,7 +709,7 @@ class parentGrainReconstructor:
     fit no neighbouring parent grain about as well. With fewer than minCertain of them job.p2c stays
     as it is. Repeat the reconstruction with the new relationship after job.revert().
 
-      job.calcParentFromEnergy(twin=CSL(3, job.csParent), noPixel=True); job.calcParent2Child()
+      job.calcParentFromNeighborEnergy(twin=CSL(3, job.csParent)); job.calcParent2Child()
 
     Further keywords go to calcParent2Child of the misorientations: local, maxIteration,
     searchResolution, verbose, ...
@@ -1138,23 +1138,27 @@ class parentGrainReconstructor:
     self._setGrains(idx, q, self.parentPhaseId)
     val[idx] = np.nan
 
-  def calcParentFromConsensus(self, twin=None, tolerance=5 * degree, retained=True, variant=False, chain=1, depth=0,
-                              twinWeight=0.25, traceTolerance=20 * degree, minAgreement=0, fieldRounds=10, fieldSelf=0.1,
-                              pixel=False, scale=1, **pixelOptions):
+  def calcParentFromNeighborEnergy(self, twin=None, tolerance=5 * degree, retained=True, variant=False, chain=1, depth=0,
+                                   twinWeight=0.25, traceTolerance=20 * degree, ownWeight=0.1, fieldRounds=10):
     """parent orientations by the agreement of neighbouring child grains; MATLAB's
-    calcParentFromConsensus
+    calcParentFromNeighborEnergy
 
-      job.calcParentFromConsensus()                            # the parent field
-      job.calcParentFromConsensus(twin=CSL(3, job.csParent))   # annealing twins of austenite
-      job.calcParentFromConsensus(variant=True)                # every child grain to one of its own variants
+      job.calcParentFromNeighborEnergy()                                  # the parent field
+      job.calcParentFromNeighborEnergy(twin=CSL(3, job.csParent))         # annealing twins of austenite
+      job.calcParentFromNeighborEnergy(twin=CSL(3, job.csParent)); job.calcTwinPixels()  # host or twin per pixel
+      job.calcParentFromNeighborEnergy(variant=True)                      # every child grain to one of its own variants
 
     Every child grain takes one of its variants of the relationship as parent orientation P_i,
-    such that E = sum_ij l_ij (1 - exp(-w(P_i, P_j)^2 / sigma^2)) is small, the sum over the
-    neighbouring grains i, j, l_ij the length of their common boundary and w the misorientation
-    angle of their parent orientations. Below sigma a boundary costs by the square of the angle,
-    far above it by its length: the parent orientation may turn slowly within a parent grain and
-    jump at a parent grain boundary. Retained parent grains take part with their own orientation
-    as the only candidate, misindexed ones become notIndexed, see calcParentFromEnergy.
+    such that the neighbour energy E = sum_ij l_ij (1 - exp(-w(P_i, P_j)^2 / sigma^2)) is small,
+    the sum over the neighbouring grains i, j, l_ij the length of their common boundary and w the
+    misorientation angle of their parent orientations. Below sigma a boundary costs by the square
+    of the angle, far above it by its length: the parent orientation may turn slowly within a
+    parent grain and jump at a parent grain boundary.
+
+    A measured parent grain without a neighbouring parent grain that no neighbouring child grain
+    fits within 5 degree under the relationship, directly or as a twin, is taken as misindexed: it
+    becomes notIndexed in job.grains and in the parent map. The other parent grains of the map take
+    part with their own orientation as the only candidate.
 
     E is minimised by mean field annealing over the candidates: the weight q_i(u) of candidate u
     of grain i becomes proportional to exp(beta s_i(u)), beta rising from 1/2 to 64, with the
@@ -1165,46 +1169,40 @@ class parentGrainReconstructor:
 
     Every child grain is transformed to the parent field at its place, the mean of the parent
     orientations around it along the agreeing boundaries, u_i the normalised sum of
-    fieldSelf L_i P_i and l_ij exp(-w(P_i, P_j)^2 / sigma^2) u_j over its neighbours, iterated
+    ownWeight L_i P_i and l_ij exp(-w(P_i, P_j)^2 / sigma^2) u_j over its neighbours, iterated
     fieldRounds times; with variant=True to P_i itself, as by calcParentFromVote. A child grain
-    at or below minAgreement stays a child grain. job.grains.prop['agreement'] holds the share
-    of the boundary of every grain that agrees with its parent orientation, NaN for the others.
+    whose boundary agrees with no neighbour stays a child grain. job.grains.prop['agreement']
+    holds the share of the boundary of every grain that agrees with its parent orientation, NaN
+    for the others.
 
-    With pixel=True and a twin the choice between a parent orientation and its twins is refined
-    pixel by pixel, as by calcParentFromEnergy(region=True): the grains whose parent
-    orientations agree or are twins of one host form a region, from its largest grain outwards
-    every grain takes its member, the host or one of its twins, and its own host; every pixel then
-    takes a member of the host of its grain at the misfit of the pixel to that member, which costs
-    nothing up to 2 degree times scale. A boundary between host and twin is cheap along the trace of
-    the twin plane; between two grains of a region whose hosts differ by more than the tolerance it
-    costs nothing, they are of two parents. With shortest=True the misfit only decides which members
-    a pixel may take, those within the tolerance of its child grain that the grain or a neighbour in
-    its region carries, and among them the step minimises the length of the twin boundaries, cheap
-    along the trace. calcParentEBSD gives every pixel the host of its grain turned to the pixel's
-    member; job.grains stay as they are.
+    With a twin the grains whose parent orientations agree or are twins of one host form a region:
+    from its largest grain outwards every grain takes its member, the host or one of its twins,
+    and its own host, its parent orientation turned back from its member. calcTwinPixels then
+    chooses between host and twin pixel by pixel.
 
     Input
       job - parentGrainReconstructor
+    Output
+      job.grains - the child grains transformed to parent grains
+      job.grains.prop['agreement'] - the share of the boundary of a grain that agrees with its
+          parent orientation, NaN for the other grains
+      job.familyTwin - the twin
+      job.familyModel - with a twin, the regions and members calcTwinPixels starts from
     Keywords
       twin - the twin as a misorientation of the parent (default none)
       tolerance - sigma (default 5 degree)
+      chain, depth - the weight and length of the chains of support (default 1, 0: the neighbours alone)
+      twinWeight - (default 1/4)
+      traceTolerance - the largest angle between a boundary and the trace of the twin plane (default 20 degree)
+      ownWeight - the weight of the grain's own parent orientation in the field (default 1/10)
+      fieldRounds - (default 10)
       retained - whether the parent grains of the map take part (default True)
       variant - the child grains take their variant P_i in place of the parent field
-      chain, depth - the weight and length of the chains of support (default 1, 0: the neighbours alone)
-      twinWeight, traceTolerance - (default 1/4, 20 degree)
-      minAgreement - (default 0)
-      fieldRounds, fieldSelf - (default 10, 0.1)
-      pixel - host or twin refined at pixel level (needs a twin and a map on a square or hexagonal grid)
-      scale - with pixel, the scale k of the misfit (default 1)
-      shortest - with pixel, the shortest twin boundaries in place of the misfit; scale,
-          twinBoundaryCost, pixelSupport, pixelRadius, pixelMisfit and pixelRounds have no effect
-      pixelOptions - with pixel, the options of the energy model and the pixel step of
-          calcParentFromEnergy (twinBoundaryCost, pixelSupport, pixelTrace, ...)
     See also
-      parentGrainReconstructor.calcParentFromVote, parentGrainReconstructor.calcParentFromEnergy"""
-    from .consensus import consensus, consensusPairs, twinConjugates
-    if pixelOptions and not pixel:
-      raise TypeError(f"the options {sorted(pixelOptions)} need pixel=True")
+      parentGrainReconstructor.calcParentFromRegionEnergy, parentGrainReconstructor.calcTwinPixels,
+      parentGrainReconstructor.calcParentFromVote"""
+    from .consensus import consensus, consensusPairs, regionMembers, twinConjugates
+    from .energymodel import energyModel
     self._excludeMisindexed(twin)
     g = self.grains
     isC = np.flatnonzero(self.isChild)
@@ -1219,13 +1217,18 @@ class parentGrainReconstructor:
     G = self.csParent.sym.properGroup().rotations().data.reshape(-1, 4)
     T = twinConjugates(twin.data, G) if twin is not None else np.zeros((0, 4))
     p, agreement, _ = consensus(Q, len(isC), pairs, length, direction, G, tolerance, T, chain, depth, variant,
-                                fieldRounds, fieldSelf, twinWeight=twinWeight, traceTolerance=traceTolerance)
-    if pixel:
-      if twin is None:
-        raise ValueError("the pixel step needs a twin")
-      from .consensuspixels import consensusPixels
-      self.familyModel = consensusPixels(self, p, pairs, length, G, tolerance, twin, retained, scale, **pixelOptions)
-    ok = agreement[:len(isC)] > minAgreement
+                                fieldRounds, ownWeight, twinWeight=twinWeight, traceTolerance=traceTolerance)
+    # the regions of one host and the members of their grains, from which calcTwinPixels starts
+    self.familyTwin, self.familyModel = twin, None
+    if twin is not None:
+      model = energyModel(self, twin=twin, retained=retained)
+      if not np.array_equal(model.pairs, pairs):
+        raise ValueError("the energy model pairs other grains than the neighbour energy")
+      z, member, host, H = regionMembers(p, pairs, length, model.a, model.members, G, tolerance)
+      self.familyModel = SimpleNamespace(model=model, z=z, member=member, host=host, H=H, sigma=tolerance,
+                                         mergeId=self.mergeId.copy())
+    # transform the child grains, a child grain that agrees with no neighbour stays a child grain
+    ok = agreement[:len(isC)] > 0
     self._setGrains(isC[ok], p[:len(isC)][ok], self.parentPhaseId)
     a = np.full(self.grains.size, np.nan)
     a[nodes] = agreement
@@ -1272,9 +1275,9 @@ class parentGrainReconstructor:
       job.mergeSimilar()                         # within 5 degree, or the domains of the families
       job.mergeSimilar(threshold=7.5*degree)     # within 7.5 degree
 
-    After calcParentFromEnergy neighbouring grains are similar when they belong to one family and
-    to one member of its host, job.familyId and job.grains.twinId, and they merge into the host and
-    twin domains, each the pixel weighted mean of its grains. Otherwise, or with a threshold, they
+    After calcParentFromRegionEnergy neighbouring grains are similar when they belong to one family
+    and to one member of its host, job.familyId and job.grains.twinId, and they merge into the host
+    and twin domains, each the pixel weighted mean of its grains. Otherwise, or with a threshold, they
     are similar when their misorientation is below the threshold, 5 degree by default. job.grains
     and job.mergeId follow the merge, job.grains.clusterSize counts the prior grains in each, and a
     merged grain takes familyId and twinId from its constituent of most pixels.
@@ -1284,7 +1287,7 @@ class parentGrainReconstructor:
     Keywords
       threshold - the misorientation angle up to which grains are merged
     See also
-      parentGrainReconstructor.mergeInclusions, parentGrainReconstructor.calcParentFromEnergy,
+      parentGrainReconstructor.mergeInclusions, parentGrainReconstructor.calcParentFromRegionEnergy,
       grain2d.merge"""
     prior, family = self.grains, self.familyId
     if family is not None and threshold is None:
@@ -1412,7 +1415,7 @@ class parentGrainReconstructor:
       job - parentGrainReconstructor
     Output
       parentEBSD - EBSD, with parentEBSD.grainId, variantId, packetId and fit; after
-          a pixel step every pixel takes the parent of its own member and carries familyId and
+          calcTwinPixels every pixel takes the parent of its own member and carries familyId and
           twinId (0 the host, 1-4 its twins, as job.grains.twinId)
     Keywords
       exactOR - enforce the exact orientation relationship pixel by pixel
@@ -1438,7 +1441,7 @@ class parentGrainReconstructor:
     rot = ebsd.rotations.data.reshape(-1, 4)
     child = rot[now]
     pm = self.grains.meanRotation.data.reshape(-1, 4)[cur[now]]
-    # the parent of the pixel's own member where a pixel step gave one
+    # the parent of the pixel's own member where calcTwinPixels gave one
     fm = self.familyModel
     isPixel = fm is not None and hasattr(fm, "pixelParent") and fm.pixelParent.size == self.ebsdPrior.size
     if isPixel:
@@ -1461,7 +1464,7 @@ class parentGrainReconstructor:
       setattr(ebsd, name, full.reshape(ebsd.shape))
     rot[now] = q
     ph[now] = self.parentPhaseId
-    # the family and the member of every pixel of the pixel step
+    # the family and the member of every pixel of calcTwinPixels
     if isPixel:
       keep = now | (ph == self.parentPhaseId)
       ebsd.familyId = np.where(keep, fm.pixelFamily, 0).reshape(ebsd.shape)
@@ -1577,7 +1580,8 @@ class parentGrainReconstructor:
   if TYPE_CHECKING:
     from .variantgraph import (calcGraph, clusterGraph, calcParentFromGraph, mergeByGraph, plotGraph, calcVariantGraph,
                                clusterVariantGraph)
-    from .energyreconstruction import calcParentFromEnergy, calcEnergyReliability, calcParentGrainsPixel
+    from .energyreconstruction import (calcParentFromRegionEnergy, calcTwinPixels, calcEnergyReliability,
+                                       calcParentGrainsPixel)
 
 
 __all__ = ["parentGrainReconstructor", "voteTable", "majorityVote"]

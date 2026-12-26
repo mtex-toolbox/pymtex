@@ -1,4 +1,4 @@
-% the operations of bench/consensus_ops.py in MATLAB, on a branch that has calcParentFromConsensus
+% the operations of bench/consensus_ops.py in MATLAB
 function bench_consensus_ops(out, ops, K)
 
 names = {'consensus_field','consensus_twin','consensus_variant'};
@@ -16,7 +16,7 @@ crosscheckRun(out, T, ops, containers.Map(names, repmat({'consensus parent recon
   function job = consensus(name)
     job = parentGrainReconstructor(ebsd, grains);
     job.p2c = p2c;
-    job.calcParentFromConsensus(opts{strcmp(names, name)}{:});
+    job.calcParentFromNeighborEnergy(opts{strcmp(names, name)}{:});
   end
 
 end

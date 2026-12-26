@@ -1,9 +1,10 @@
-# the energy reconstruction of parent grains on a crop of mtexdata martensite at a fixed scale; the
-# comparison with MATLAB is bench/energy_ops.py
+# the region energy and the pixel step of both energies on a crop of mtexdata martensite, the region
+# energy at a fixed scale; the comparison with MATLAB is bench/energy_ops.py
 import numpy as np
 import pytest
 
 from mtex import CSL, calcGrains, degree, mtexdata, orientation, parentGrainReconstructor
+from mtex.geometry.kernels import bestDot, qconj, qmul
 
 _CROP = {}
 
@@ -22,11 +23,20 @@ def cropJob():
 @pytest.fixture(scope="module")
 def pixelJob():
   job = cropJob()
-  job.calcParentFromEnergy(twin=CSL(3, job.csParent), region=True, scale=0.7, verbose=False)
+  job.calcParentFromRegionEnergy(twin=CSL(3, job.csParent), scale=0.7, verbose=False)
+  job.calcTwinPixels()
   return job
 
 
-def test_calcParentFromEnergy_everyFamilyIsConnected(pixelJob):
+@pytest.fixture(scope="module")
+def neighbourPixelJob():
+  job = cropJob()
+  job.calcParentFromNeighborEnergy(twin=CSL(3, job.csParent))
+  job.calcTwinPixels()
+  return job
+
+
+def test_calcParentFromRegionEnergy_everyFamilyIsConnected(pixelJob):
   from mtex.maps.energymodel import _components
   fm = pixelJob.familyModel
   P = fm.model.pairs
@@ -35,7 +45,7 @@ def test_calcParentFromEnergy_everyFamilyIsConnected(pixelJob):
   assert len(np.unique(comp)) == len(np.unique(fm.z))
 
 
-def test_calcParentFromEnergy_mostPixelsTakeTheMemberOfTheirGrain(pixelJob):
+def test_calcTwinPixels_mostPixelsTakeTheMemberOfTheirGrain(pixelJob):
   fm = pixelJob.familyModel
   child = fm.pixelInfo.child
   on = child >= 0
@@ -49,3 +59,31 @@ def test_calcParentGrainsPixel_givesEveryGrainTheFamilyOfMostOfItsPixels(pixelJo
   k = np.argmax(grains.numPixel)
   vals, cnt = np.unique(f[(g == grains.id[k]) & (f > 0)], return_counts=True)
   assert grains.familyId[k] == vals[np.argmax(cnt)]
+
+
+def test_calcTwinPixels_pixelOnTheMemberOfItsGrainTakesTheGrainParent(neighbourPixelJob):
+  job = neighbourPixelJob
+  fm = job.familyModel
+  child = fm.pixelInfo.child
+  same = (fm.pixelMember > 0) & (child >= 0)
+  same[same] = fm.pixelMember[same] - 1 == fm.member[child[same]]
+  node = job.grains.id2ind(fm.model.id)[child[same]]
+  # the grains of no agreement stay child grains
+  same[same] = job.isParent[node]
+  node = node[job.isParent[node]]
+  parent = job.grains.meanRotation.data.reshape(-1, 4)[node]
+  pixel = fm.pixelParent.data.reshape(-1, 4)[same]
+  G = job.csParent.sym.properGroup().rotations().data.reshape(-1, 4)
+  assert np.all(bestDot(qmul(qconj(parent), pixel), G)[0] > 1 - 1e-9)
+
+
+# the pixels without a member, on the host and on every twin after the neighbour energy, by MATLAB
+def test_calcTwinPixels_pixelMembersAfterTheNeighbourEnergyAreMATLABs(neighbourPixelJob):
+  assert np.bincount(neighbourPixelJob.familyModel.pixelMember, minlength=6).tolist() == [4386, 13504, 1181, 43, 0, 86]
+
+
+def test_calcTwinPixels_needsATwin():
+  job = cropJob()
+  job.calcParentFromNeighborEnergy()
+  with pytest.raises(ValueError):
+    job.calcTwinPixels()

@@ -1,4 +1,4 @@
-# the energy model of calcParentFromEnergy: the compiled misfit against its NumPy form
+# the energy model of calcParentFromRegionEnergy: the compiled misfit against its NumPy form
 import numpy as np
 
 from mtex.maps.energymodel import _fitNumpy
