@@ -269,9 +269,9 @@ hold(False)
 # * MEA_ZrB2_60CR_1, AZtec 2023, surface (0, -90, 0): for the same pixel the .crc record
 #   holds (315.8, 26.6, 32.8) and the .ctf row (340.25, 23.5, 36.5) degree, while band
 #   contrast, slope, bands and MAD agree byte for byte. The two orientations are not
-#   symmetrically equivalent; the .ctf one is the .crc one rotated by 90 degree about x,
-#   the inverse of the stated surface, to 0.002 degree. The .ctf export had moved the
-#   angles into CS0, the .crc had not.
+#   symmetrically equivalent; the .ctf one is the .crc one rotated by -90 degree about x,
+#   the stated surface, to 0.002 degree. The .ctf export had moved the angles into CS0,
+#   the .crc had not.
 # * EDXLMDTi64, AZtec 2019, surface (-90, 0, 0): the .crc record and the .ctf row hold
 #   identical angles to four decimals, despite the CS0 line in the .ctf header. Nothing
 #   was moved.
