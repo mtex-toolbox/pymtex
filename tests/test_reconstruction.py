@@ -206,6 +206,19 @@ def test_calcParent2Child_fitsTheRelationshipOfTheMap(plain):
   assert np.array_equal(np.sort(job.variantMap), np.arange(1, 25))
 
 
+# after a reconstruction the relationship is refitted to the transformed child grains, against MATLAB
+# feature/reducedEnergy on a crop of mtexdata martensite (2 degree, minPixel 2, alpha 12, straighten off)
+def test_calcParent2Child_refitsToTheReconstructionAsMATLAB():
+  from mtex import CSL, mtexdata
+  e = mtexdata("martensite", verbose=False)[:120, :160]
+  job = parentGrainReconstructor(e, calcGrains(e, angle=2 * degree, minPixel=2, alpha=12, straighten=False))
+  job.p2c = orientation.KurdjumovSachs(job.csParent, job.csChild)
+  job.calcParentFromEnergy(twin=CSL(3, job.csParent), noPixel=True)
+  job.calcParent2Child()
+  q = [0.92522474076860561, 0.064029165493682066, -0.04852978890158726, 0.37081572866454426]
+  assert abs(job.p2c.data.reshape(4) @ q) > 1 - 1e-12
+
+
 # the grains go back to what they were measured as
 def test_revert_givesTheGrainsBackAsMeasured(plain):
   e, g = plain

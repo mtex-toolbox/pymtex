@@ -2168,6 +2168,593 @@ def mclExpandNumba(A, p, cut):
   return sparse.csr_matrix((np.concatenate([q[2] for q in parts]), np.concatenate([q[1] for q in parts]), indptr), shape=A.shape)
 
 
+# ------------------------------------------------------------------ the misfit of the energy model
+
+# the largest |<c, x>| of every row r between the candidates c of the child rows[r] in the fundamental
+# region and the copies x of the members of its host hosts[r]: per member, or the largest of all with
+# nearest
+def _fitLoop(candFR, rows, K, hosts, nearest, out):
+  for r in prange(rows.shape[0]):
+    i, h = rows[r], hosts[r]
+    best = 0.0
+    for m in range(K.shape[1]):
+      bm = 0.0
+      for c in range(K.shape[2]):
+        k0, k1, k2, k3 = K[h, m, c, 0], K[h, m, c, 1], K[h, m, c, 2], K[h, m, c, 3]
+        for v in range(candFR.shape[1]):
+          d = abs(candFR[i, v, 0] * k0 + candFR[i, v, 1] * k1 + candFR[i, v, 2] * k2 + candFR[i, v, 3] * k3)
+          if d > bm:
+            bm = d
+      if nearest:
+        if bm > best:
+          best = bm
+      else:
+        out[r, m] = bm
+    if nearest:
+      out[r, 0] = best
+
+
+# the same of every child against every host, out (rows, members, hosts)
+def _fitAllLoop(candFR, rows, K, out):
+  for r in prange(rows.shape[0]):
+    i = rows[r]
+    for h in range(K.shape[0]):
+      for m in range(K.shape[1]):
+        bm = 0.0
+        for c in range(K.shape[2]):
+          k0, k1, k2, k3 = K[h, m, c, 0], K[h, m, c, 1], K[h, m, c, 2], K[h, m, c, 3]
+          for v in range(candFR.shape[1]):
+            d = abs(candFR[i, v, 0] * k0 + candFR[i, v, 1] * k1 + candFR[i, v, 2] * k2 + candFR[i, v, 3] * k3)
+            if d > bm:
+              bm = d
+        out[r, m, h] = bm
+
+
+# the first c of every row of d in a stable sort by -d into order: the largest first, of equal ones
+# the first, NaN after all others
+def _largestLoop(d, c, order):
+  for r in range(d.shape[0]):
+    taken = np.zeros(d.shape[1], np.bool_)
+    for k in range(c):
+      best = -1
+      for s in range(d.shape[1]):
+        if not taken[s] and d[r, s] == d[r, s] and (best < 0 or d[r, s] > d[r, best]):
+          best = s
+      if best < 0:
+        best = 0
+        while taken[best]:
+          best += 1
+      taken[best] = True
+      order[r, k] = best
+
+
+def largest(d, c, backend=None):
+  """the indices of the c largest entries along the last axis of d, the first c of
+  np.argsort(-d, kind="stable")"""
+  loop = _compiledLoop(_largestLoop, backend=backend)
+  if loop is None:
+    return np.argsort(-d, axis=-1, kind="stable")[..., :c]
+  order = np.empty((int(np.prod(d.shape[:-1])), c), dtype=np.int64)
+  loop(np.ascontiguousarray(d, dtype=np.float64).reshape(-1, d.shape[-1]), c, order)
+  return order.reshape(d.shape[:-1] + (c,))
+
+
+def fitNumba(candFR, rows, K, hosts=None, nearest=False, backend=None):
+  """the largest |dot| of the candidates of the children rows with the copies K of the members of
+  their hosts, (rows, members) or (rows, 1) with nearest, or of every host without hosts,
+  (rows, members, hosts); None without the compiled loops"""
+  if not _useNumba(backend):
+    return None
+  candFR = np.ascontiguousarray(candFR, dtype=np.float64)
+  rows = np.ascontiguousarray(rows, dtype=np.int64)
+  K = np.ascontiguousarray(K, dtype=np.float64)
+  # a call of little work on one thread, which the start of the threads would outweigh
+  work = len(rows) * K.shape[1] * K.shape[2] * candFR.shape[1] * (K.shape[0] if hosts is None else 1)
+  pick = lambda f: (lambda k: k if work > 2e5 else k.single)(_compiledLoop(f, parallel=True, backend=backend))
+  if hosts is None:
+    out = np.empty((len(rows), K.shape[1], K.shape[0]))
+    pick(_fitAllLoop)(candFR, rows, K, out)
+    return out
+  out = np.empty((len(rows), 1 if nearest else K.shape[1]))
+  pick(_fitLoop)(candFR, rows, K, np.ascontiguousarray(hosts, dtype=np.int64), bool(nearest), out)
+  return out
+
+
+# per row r the position j in (v, c) of the largest |candFR[rows[r], v] . x[r, c]| with the products
+# summed (p0 + p2) + (p1 + p3), the first of equal ones, the first NaN where there is one
+def _voteLoop(candFR, rows, x, out):
+  nc = x.shape[1]
+  for r in prange(rows.shape[0]):
+    i = rows[r]
+    best, at = -1.0, 0
+    for k in range(candFR.shape[1] * nc):
+      v, c = k // nc, k % nc
+      d = abs((candFR[i, v, 0] * x[r, c, 0] + candFR[i, v, 2] * x[r, c, 2])
+              + (candFR[i, v, 1] * x[r, c, 1] + candFR[i, v, 3] * x[r, c, 3]))
+      if d != d:
+        at = k
+        break
+      if d > best:
+        best, at = d, k
+    out[r] = at
+
+
+_EINSUM_ORDER = {}
+
+
+# whether np.einsum sums the products of 4-vectors as (p0 + p2) + (p1 + p3) for pages nv x c
+def _einsumOrder(nv, c):
+  if (nv, c) not in _EINSUM_ORDER:
+    rng = np.random.default_rng(nv + 1000 * c)
+    A, B = rng.standard_normal((64, nv, 1, 4)), rng.standard_normal((64, 1, c, 4))
+    P = A * B
+    _EINSUM_ORDER[nv, c] = np.array_equal(np.einsum("rvq,rcq->rvc", A[:, :, 0], B[:, 0]),
+                                          (P[..., 0] + P[..., 2]) + (P[..., 1] + P[..., 3]))
+  return _EINSUM_ORDER[nv, c]
+
+
+def largestDot(candFR, rows, x, backend=None):
+  """the position of the largest entry of every row of
+  np.abs(np.einsum("rvq,rcq->rvc", candFR[rows], x)).reshape(len(rows), -1), as np.argmax"""
+  if not _useNumba(backend) or not _einsumOrder(candFR.shape[1], x.shape[1]):
+    return np.argmax(np.abs(np.einsum("rvq,rcq->rvc", candFR[rows], x)).reshape(len(rows), -1), axis=1)
+  out = np.empty(len(rows), dtype=np.int64)
+  loop = _compiledLoop(_voteLoop, parallel=True, backend=backend)
+  (loop if len(rows) * candFR.shape[1] * x.shape[1] > 2e5 else loop.single)(
+    np.ascontiguousarray(candFR, dtype=np.float64), np.ascontiguousarray(rows, dtype=np.int64),
+    np.ascontiguousarray(x, dtype=np.float64), out)
+  return out
+
+
+# the greedy colouring of the floods q in the order big, flood q the children S[bnd[q]:bnd[q + 1]]: the
+# first colour none of them has claimed; a flood claims its children and their neighbours
+def _floodColourLoop(S, bnd, big, nbr, ptr, n, col):
+  # the colours a child or a neighbour of it claims as bits of 64-bit words, the first free one taken
+  W = 1
+  claim = np.zeros((n, W), np.uint64)
+  used = np.zeros(W, np.uint64)
+  one, full = np.uint64(1), ~np.uint64(0)
+  for q in big:
+    used[:] = 0
+    for k in range(bnd[q], bnd[q + 1]):
+      for w in range(W):
+        used[w] |= claim[S[k], w]
+    c = 0
+    while c < 64 * W:
+      w = c >> 6
+      if used[w] == full:
+        c = (w + 1) << 6
+      elif (used[w] >> np.uint64(c & 63)) & one:
+        c += 1
+      else:
+        break
+    if c >= 64 * W:
+      grown = np.zeros((n, 2 * W), np.uint64)
+      grown[:, :W] = claim
+      claim, W = grown, 2 * W
+      used = np.zeros(W, np.uint64)
+    col[q] = c
+    w, bit = c >> 6, one << np.uint64(c & 63)
+    for k in range(bnd[q], bnd[q + 1]):
+      claim[S[k], w] |= bit
+      for t in range(ptr[S[k]], ptr[S[k] + 1]):
+        claim[nbr[t], w] |= bit
+
+
+def floodColours(S, bnd, big, nbr, ptr, n, backend=None):
+  """the colour of every flood such that floods of one colour neither overlap nor touch, greedily in
+  the order big; compiled where numba runs, the same loop in Python otherwise"""
+  col = np.zeros(len(bnd) - 1, dtype=np.int64)
+  loop = _compiledLoop(_floodColourLoop, backend=backend) or _floodColourLoop
+  loop(*(np.ascontiguousarray(v, dtype=np.int64) for v in (S, bnd, big, nbr, ptr)), int(n), col)
+  return col
+
+
+# ------------------------------------------------------------------ the minimum cut
+
+# the sink side of the minimum cut of a graph of n nodes, unary q (a positive q an edge from the
+# source of capacity q, a negative one to the sink of capacity -q) and edges ii -> jj of capacity
+# w: the nodes not reachable from the source in the residual graph of a maximum flow, by search
+# trees with timestamps and distances (Boykov, Kolmogorov 2004). The adjacency is first, head,
+# sister, rcap; tr the residual terminal capacity; parent the arc to the parent, -1 a terminal,
+# -2 an orphan, -3 free; st holds the queue of active nodes (0, 1), the ring of orphans (2-5) and
+# the clock (6)
+def _setActive(i, nextActive, st):
+  if nextActive[i] >= 0:
+    return
+  nextActive[i] = i
+  if st[1] >= 0:
+    nextActive[st[1]] = i
+  else:
+    st[0] = i
+  st[1] = i
+
+
+def _popActive(nextActive, parent, st):
+  while st[0] >= 0:
+    i = st[0]
+    st[0] = -1 if nextActive[i] == i else nextActive[i]
+    if st[0] < 0:
+      st[1] = -1
+    nextActive[i] = -1
+    if parent[i] != -3:
+      return i
+  return -1
+
+
+def _pushOrphan(i, parent, orphans, st):
+  parent[i] = -2
+  orphans[st[4]] = i
+  st[4] = (st[4] + 1) % st[5]
+  st[2] += 1
+
+
+# the bottleneck of the path through the arc meet, pushed from the source tree into the sink tree
+def _augment(meet, head, sister, rcap, tr, parent, orphans, st):
+  f = rcap[meet]
+  x = head[sister[meet]]
+  while parent[x] != -1:
+    f = min(f, rcap[sister[parent[x]]])
+    x = head[parent[x]]
+  f = min(f, tr[x])
+  x = head[meet]
+  while parent[x] != -1:
+    f = min(f, rcap[parent[x]])
+    x = head[parent[x]]
+  f = min(f, -tr[x])
+  rcap[meet] -= f
+  rcap[sister[meet]] += f
+  x = head[sister[meet]]
+  while parent[x] != -1:
+    a = parent[x]
+    rcap[sister[a]] -= f
+    rcap[a] += f
+    if rcap[sister[a]] == 0:
+      _pushOrphan(x, parent, orphans, st)
+    x = head[a]
+  tr[x] -= f
+  if tr[x] == 0:
+    _pushOrphan(x, parent, orphans, st)
+  x = head[meet]
+  while parent[x] != -1:
+    a = parent[x]
+    rcap[a] -= f
+    rcap[sister[a]] += f
+    if rcap[a] == 0:
+      _pushOrphan(x, parent, orphans, st)
+    x = head[a]
+  tr[x] += f
+  if tr[x] == 0:
+    _pushOrphan(x, parent, orphans, st)
+
+
+# a new parent of i in its tree whose path to the terminal holds no orphan, the nearest; none, and
+# i leaves its tree, its children become orphans and its neighbours active
+def _adopt(i, first, head, sister, rcap, parent, nextActive, ts, dist, sink, orphans, st):
+  s = sink[i]
+  best, dBest, big = -3, 2147483647, 2147483647
+  for a in range(first[i], first[i + 1]):
+    j = head[a]
+    if parent[j] == -3 or sink[j] != s or (rcap[a] if s else rcap[sister[a]]) <= 0:
+      continue
+    x, d = j, 0
+    while True:
+      if ts[x] == st[6]:
+        d += dist[x]
+        break
+      if parent[x] == -1:
+        ts[x] = st[6]
+        dist[x] = 1
+        d += 1
+        break
+      if parent[x] < 0:
+        d = big
+        break
+      x = head[parent[x]]
+      d += 1
+    if d == big:
+      continue
+    if d < dBest:
+      best, dBest = a, d
+    x = j
+    while ts[x] != st[6]:
+      ts[x] = st[6]
+      dist[x] = d
+      d -= 1
+      x = head[parent[x]]
+  if best != -3:
+    parent[i] = best
+    ts[i] = st[6]
+    dist[i] = dBest + 1
+    return
+  for a in range(first[i], first[i + 1]):
+    j = head[a]
+    if parent[j] == -3 or sink[j] != s:
+      continue
+    if (rcap[a] if s else rcap[sister[a]]) > 0:
+      _setActive(j, nextActive, st)
+    if parent[j] >= 0 and head[parent[j]] == i:
+      _pushOrphan(j, parent, orphans, st)
+  parent[i] = -3
+
+
+def _minCut(n, m, q, ii, jj, w, first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans, st,
+            move):
+  for i in range(n + 1):
+    first[i] = 0
+  for i in range(n):
+    deg[i] = 0
+  for e in range(m):
+    if w[e] > 0 and ii[e] != jj[e]:
+      first[ii[e] + 1] += 1
+      first[jj[e] + 1] += 1
+  for i in range(n):
+    first[i + 1] += first[i]
+  for e in range(m):
+    u, v = ii[e], jj[e]
+    if not w[e] > 0 or u == v:
+      continue
+    a = first[u] + deg[u]
+    deg[u] += 1
+    b = first[v] + deg[v]
+    deg[v] += 1
+    head[a], rcap[a], sister[a] = v, w[e], b
+    head[b], rcap[b], sister[b] = u, 0.0, a
+  st[0], st[1], st[2], st[3], st[4], st[5], st[6] = -1, -1, 0, 0, 0, n + 1, 0
+  for i in range(n):
+    tr[i] = q[i]
+    nextActive[i], parent[i], sink[i], ts[i], dist[i] = -1, -3, 0, 0, 0
+    if q[i] != 0:
+      parent[i] = -1
+      sink[i] = 1 if q[i] < 0 else 0
+      dist[i] = 1
+      _setActive(i, nextActive, st)
+  # grow the trees from the active nodes, augment where they meet, adopt the orphans
+  i = -1
+  while True:
+    meet = -1
+    if i < 0 or parent[i] == -3:
+      i = _popActive(nextActive, parent, st)
+      if i < 0:
+        break
+    for a in range(first[i], first[i + 1]):
+      j = head[a]
+      c = rcap[sister[a]] if sink[i] else rcap[a]
+      if c <= 0:
+        continue
+      if parent[j] == -3:
+        sink[j] = sink[i]
+        parent[j] = sister[a]
+        ts[j] = ts[i]
+        dist[j] = dist[i] + 1
+        _setActive(j, nextActive, st)
+      elif sink[j] != sink[i]:
+        meet = sister[a] if sink[i] else a
+        break
+      elif ts[j] <= ts[i] and dist[j] > dist[i]:
+        parent[j] = sister[a]
+        ts[j] = ts[i]
+        dist[j] = dist[i] + 1
+    if meet < 0:
+      i = -1
+      continue
+    st[6] += 1
+    _augment(meet, head, sister, rcap, tr, parent, orphans, st)
+    while st[2] > 0:
+      o = orphans[st[3]]
+      st[3] = (st[3] + 1) % st[5]
+      st[2] -= 1
+      _adopt(o, first, head, sister, rcap, parent, nextActive, ts, dist, sink, orphans, st)
+  for i in range(n):
+    move[i] = parent[i] == -3 or sink[i] == 1
+
+
+# the work arrays of a cut of at most n nodes and m edges
+def _cutBuffers(n, m):
+  i32 = np.int32
+  return (np.empty(n + 1, i32), np.empty(max(n, 1), i32), np.empty(2 * m + 1, i32), np.empty(2 * m + 1, i32),
+          np.empty(2 * m + 1), np.empty(max(n, 1)), np.empty(max(n, 1), i32), np.empty(max(n, 1), i32),
+          np.empty(max(n, 1), i32), np.empty(max(n, 1), i32), np.empty(max(n, 1), np.int8), np.empty(n + 1, i32),
+          np.empty(7, np.int64))
+
+
+def _minCutLoop(q, ii, jj, w, move):
+  n, m = q.shape[0], ii.shape[0]
+  first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans, st = _cutBuffers(n, m)
+  _minCut(n, m, q, ii, jj, w, first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans, st, move)
+
+
+_CUT_HELPERS = ("_setActive", "_popActive", "_pushOrphan", "_augment", "_adopt", "_minCut", "_cutBuffers")
+
+
+def minCut(q, i, j, w, backend=None):
+  """the sink side of the minimum cut with the unary switching costs q and the directed edges
+  i -> j of capacity w: the nodes not reachable from the source in the residual graph of a
+  maximum flow, which every maximum flow leaves the same; compiled where numba runs, the same
+  loop in Python otherwise"""
+  q = np.ascontiguousarray(q, dtype=np.float64).reshape(-1)
+  i = np.ascontiguousarray(i, dtype=np.int32).reshape(-1)
+  j = np.ascontiguousarray(j, dtype=np.int32).reshape(-1)
+  w = np.ascontiguousarray(w, dtype=np.float64).reshape(-1)
+  move = np.empty(len(q), dtype=np.bool_)
+  if _useNumba(backend):
+    _bindHelpers(_CUT_HELPERS)
+    _compiledLoop(_minCutLoop, backend=backend)(q, i, j, w, move)
+  else:
+    _minCutLoop(q, i, j, w, move)
+  return move
+
+
+# the floods of one colour after another, rows cb[c]:cb[c + 1] of colour c with the child S, the
+# proposal p and the cost sw0 of the child under it: every proposal of the colour takes the children of
+# its flood on the sink side of one cut, kept where E1 falls; z and u change in place. The sums run in
+# the order of the rows and edges, as bincount takes them
+def _expandFloodLoop(cb, S, p, sw0, nbr, ptr, eid, P0, P1, w, z, u, R, loc):
+  for c in range(cb.shape[0] - 1):
+    r0, m = cb[c], cb[c + 1] - cb[c]
+    if m == 0:
+      continue
+    pl = np.empty(m, np.int64)
+    ne = 0
+    for k in range(m):
+      loc[S[r0 + k]] = k
+      pl[k] = 0 if k == 0 else pl[k - 1] + (p[r0 + k] != p[r0 + k - 1])
+      ne += ptr[S[r0 + k] + 1] - ptr[S[r0 + k]]
+    npc = pl[m - 1] + 1
+    # every edge at the floods once: to a child outside, or from the lower end
+    li, lj, we, A = np.empty(ne, np.int64), np.empty(ne, np.int64), np.empty(ne), np.empty(ne)
+    ne = 0
+    for k in range(m):
+      s = S[r0 + k]
+      for t in range(ptr[s], ptr[s + 1]):
+        if loc[nbr[t]] < 0 or s < nbr[t]:
+          e = eid[t]
+          li[ne], lj[ne], we[ne] = loc[P0[e]], loc[P1[e]], w[e]
+          A[ne] = w[e] if z[P0[e]] != z[P1[e]] else 0.0
+          ne += 1
+    for k in range(m):
+      loc[S[r0 + k]] = -1
+    oi, oj = np.zeros(m), np.zeros(m)
+    for e in range(ne):
+      if li[e] >= 0 and lj[e] < 0:
+        oi[li[e]] += we[e] - A[e]
+    for e in range(ne):
+      if lj[e] >= 0 and li[e] < 0:
+        oj[lj[e]] += we[e] - A[e]
+    delta, gu, gb = np.empty(m), np.zeros(npc), np.zeros(npc)
+    for k in range(m):
+      delta[k] = sw0[r0 + k] - u[S[r0 + k]] + oi[k] + oj[k]
+      gu[pl[k]] += max(-delta[k], 0.0)
+    nb = 0
+    for e in range(ne):
+      if li[e] >= 0 and lj[e] >= 0:
+        gb[pl[li[e]]] += A[e]
+        nb += 1
+    # the most a proposal can save is its unary gain and the old cuts within its flood
+    if not (gu + gb > 1e-6).any():
+      continue
+    ii, jj, cap, wb, Ab = np.empty(nb, np.int32), np.empty(nb, np.int32), np.empty(nb), np.empty(nb), np.empty(nb)
+    qi, qj = np.zeros(m), np.zeros(m)
+    nb = 0
+    for e in range(ne):
+      if li[e] >= 0 and lj[e] >= 0:
+        ii[nb], jj[nb], cap[nb], wb[nb], Ab[nb] = li[e], lj[e], 2 * we[e] - A[e], we[e], A[e]
+        qi[li[e]] += we[e] - A[e]
+        qj[lj[e]] += we[e]
+        nb += 1
+    q = delta + qi - qj
+    first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans, st = _cutBuffers(m, nb)
+    move = np.empty(m, np.bool_)
+    _minCut(m, nb, q, ii, jj, cap, first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans,
+            st, move)
+    # an interior edge is cut when exactly one end moves
+    du, db = np.zeros(npc), np.zeros(npc)
+    for k in range(m):
+      if move[k]:
+        du[pl[k]] += delta[k]
+    for e in range(nb):
+      x, y = move[ii[e]], move[jj[e]]
+      db[pl[ii[e]]] += (wb[e] if x != y else 0.0) - (Ab[e] if x or y else 0.0)
+    for k in range(m):
+      if move[k] and du[pl[k]] + db[pl[k]] < -1e-6:
+        z[S[r0 + k]], u[S[r0 + k]] = R + p[r0 + k], sw0[r0 + k]
+
+
+def expandFloods(cb, S, p, sw0, nbr, ptr, eid, P, w, z, u, R, backend=None):
+  """the expansion of floods coloured such that the floods of one colour neither overlap nor touch,
+  colour after colour, rows cb[c]:cb[c + 1] of colour c, sorted by proposal within it: the regions
+  z and costs u after it, the proposal p of a row its region R + p; compiled where numba runs, the
+  same loop in Python otherwise"""
+  i64 = lambda v: np.ascontiguousarray(v, dtype=np.int64)
+  z, u = i64(z).copy(), np.array(u, dtype=np.float64)
+  args = (i64(cb), i64(S), i64(p), np.ascontiguousarray(sw0, dtype=np.float64), i64(nbr), i64(ptr), i64(eid),
+          i64(P[:, 0]), i64(P[:, 1]), np.ascontiguousarray(w, dtype=np.float64), z, u, np.int64(R),
+          np.full(len(z), -1, dtype=np.int64))
+  if _useNumba(backend):
+    _bindHelpers(_CUT_HELPERS)
+    _compiledLoop(_expandFloodLoop, backend=backend)(*args)
+  else:
+    _expandFloodLoop(*args)
+  return z, u
+
+
+# one expansion move to the member al on the families fam of the pixel step, the families in
+# parallel: the graph of a family from the prices W[edgeType, code[li, lj]] of its edges, its cut,
+# its energy after the move (Enew) and whether it falls (better); moved marks the pixels that take
+# al in the families that fall. The sums run in the order of the edges and pixels, as accumarray
+# takes them
+def _expansionMoveLoop(al, fam, L, unary, u, pixPtr, pix, ePtr, ei, ej, et, W, code, Ecur, Enew, better, moved, loc):
+  for f in prange(fam.shape[0]):
+    Enew[f], better[f] = 0.0, False
+    if not fam[f]:
+      continue
+    p0, e0 = pixPtr[f], ePtr[f]
+    n, m = pixPtr[f + 1] - p0, ePtr[f + 1] - e0
+    first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans, st = _cutBuffers(n, m)
+    q, acc, w = np.zeros(n + 1), np.zeros(n + 1), np.empty(m + 1)
+    ii, jj = np.empty(m + 1, np.int32), np.empty(m + 1, np.int32)
+    move = np.empty(n + 1, np.bool_)
+    # the position of every pixel within its family, the families' pixels apart
+    for k in range(n):
+      loc[pix[p0 + k]] = k
+    for e in range(m):
+      a, b, t = ei[e0 + e], ej[e0 + e], et[e0 + e]
+      A = W[t, code[L[a], L[b]]]
+      B = W[t, code[L[a], al]]
+      C = W[t, code[al, L[b]]]
+      x = B + C - A
+      ii[e], jj[e] = loc[a], loc[b]
+      q[ii[e]] += C - A
+      acc[jj[e]] += C
+      w[e] = x if x > 0 else 0.0
+    for k in range(n):
+      p = pix[p0 + k]
+      q[k] = u[p, al] - unary[p] + q[k] - acc[k]
+    _minCut(n, m, q, ii, jj, w, first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans, st, move)
+    Eu, Eb = 0.0, 0.0
+    for k in range(n):
+      p = pix[p0 + k]
+      Eu += u[p, al if move[k] else L[p]]
+    for e in range(m):
+      a, b, t = ei[e0 + e], ej[e0 + e], et[e0 + e]
+      Eb += W[t, code[al if move[ii[e]] else L[a], al if move[jj[e]] else L[b]]]
+    Enew[f] = Eu + Eb
+    better[f] = Enew[f] < Ecur[f] - 1e-9
+    if better[f]:
+      for k in range(n):
+        if move[k]:
+          moved[pix[p0 + k]] = True
+
+
+def familyOrder(rp, re, nR):
+  """the grouping of the pixel step that expansionMove takes, the same for every move: where the
+  pixels and edges of each family start and the pixels by family, from the family rp of every pixel
+  and re of every edge, nondecreasing"""
+  pixPtr = np.concatenate([[0], np.cumsum(np.bincount(rp, minlength=nR))]).astype(np.int64)
+  ePtr = np.concatenate([[0], np.cumsum(np.bincount(re, minlength=nR))]).astype(np.int64)
+  return pixPtr, np.argsort(rp, kind="stable").astype(np.int32), ePtr
+
+
+def expansionMove(al, fam, L, unary, u, families, ei, ej, edgeType, W, code, Ecur, backend=None):
+  """one expansion move of the pixel step to the member al (zero based) on the families fam: the
+  pixels that take al, the families whose energy falls and the energy of every family after the
+  move, 0 outside fam; families from familyOrder, the price of an edge W[edgeType, code[li, lj]]"""
+  nR = len(fam)
+  args = (np.int64(al), np.ascontiguousarray(fam, dtype=np.bool_), np.ascontiguousarray(L, dtype=np.int64),
+          np.ascontiguousarray(unary, dtype=np.float64), np.ascontiguousarray(u, dtype=np.float64), *families,
+          np.ascontiguousarray(ei, dtype=np.int32), np.ascontiguousarray(ej, dtype=np.int32),
+          np.ascontiguousarray(edgeType, dtype=np.int64), np.ascontiguousarray(W, dtype=np.float64),
+          np.ascontiguousarray(code, dtype=np.int64), np.ascontiguousarray(Ecur, dtype=np.float64))
+  Enew, better, moved = np.empty(nR), np.empty(nR, dtype=np.bool_), np.zeros(len(L), dtype=np.bool_)
+  loc = np.empty(len(L), dtype=np.int32)
+  if _useNumba(backend):
+    _bindHelpers(_CUT_HELPERS)
+    _compiledLoop(_expansionMoveLoop, parallel=True, backend=backend)(*args, Enew, better, moved, loc)
+  else:
+    _expansionMoveLoop(*args, Enew, better, moved, loc)
+  return np.flatnonzero(moved), better, Enew
+
+
 _GRID_LOOPS = {"rowOrder": _rowOrderLoop, "scanCells": _scanCellsLoop, "scanSites": _scanSitesLoop}
 
 
@@ -2176,6 +2763,56 @@ def gridKernel(name, backend=None):
   on first call; None where the backend, else the preference 'kernels', is not numba or numba is
   missing"""
   return _compiledLoop(_GRID_LOOPS[name], backend=backend)
+
+
+
+# the largest |<A_u T_m, B_v s>| over the symmetries s of every pair r, candidate u of its first,
+# v of its second grain and twin m (T[0] the identity), X (nr, nT, nv, nv), and the first s that
+# gives it, SX; 0 where a candidate is NaN (the NumPy form in consensus.py gives NaN, which no
+# threshold keeps either)
+def _agreementLoop(A, B, G, T, X, SX):
+  nr, nv, ns, nT = A.shape[0], A.shape[1], G.shape[0], T.shape[0]
+  for r in prange(nr):
+    Bs = np.empty((nv, ns, 4))
+    for v in range(nv):
+      b0, b1, b2, b3 = B[r, v, 0], B[r, v, 1], B[r, v, 2], B[r, v, 3]
+      for s in range(ns):
+        g0, g1, g2, g3 = G[s, 0], G[s, 1], G[s, 2], G[s, 3]
+        Bs[v, s, 0] = b0 * g0 - b1 * g1 - b2 * g2 - b3 * g3
+        Bs[v, s, 1] = b0 * g1 + b1 * g0 + b2 * g3 - b3 * g2
+        Bs[v, s, 2] = b0 * g2 - b1 * g3 + b2 * g0 + b3 * g1
+        Bs[v, s, 3] = b0 * g3 + b1 * g2 - b2 * g1 + b3 * g0
+    for m in range(nT):
+      t0, t1, t2, t3 = T[m, 0], T[m, 1], T[m, 2], T[m, 3]
+      for u in range(nv):
+        p0, p1, p2, p3 = A[r, u, 0], A[r, u, 1], A[r, u, 2], A[r, u, 3]
+        a0 = p0 * t0 - p1 * t1 - p2 * t2 - p3 * t3
+        a1 = p0 * t1 + p1 * t0 + p2 * t3 - p3 * t2
+        a2 = p0 * t2 - p1 * t3 + p2 * t0 + p3 * t1
+        a3 = p0 * t3 + p1 * t2 - p2 * t1 + p3 * t0
+        for v in range(nv):
+          best = 0.0
+          at = 0
+          for s in range(ns):
+            d = abs(a0 * Bs[v, s, 0] + a1 * Bs[v, s, 1] + a2 * Bs[v, s, 2] + a3 * Bs[v, s, 3])
+            if d > best:
+              best = d
+              at = s
+          X[r, m, u, v] = best
+          SX[r, m, u, v] = at
+
+
+def agreementNumba(A, B, G, T, backend=None):
+  """the largest |<A_u T_m, B_v s>| over the symmetries s for every pair of the rows of A and B,
+  (nr, nT, nv, nv), and the s that gives it; None where the compiled loops do not run"""
+  loop = _compiledLoop(_agreementLoop, parallel=True, backend=backend)
+  if loop is None:
+    return None
+  f = lambda a: np.ascontiguousarray(a, dtype=np.float64)
+  X = np.empty((A.shape[0], T.shape[0], A.shape[1], A.shape[1]))
+  SX = np.empty(X.shape, dtype=np.int64)
+  loop(f(A), f(B), f(G), f(T), X, SX)
+  return X, SX
 
 
 __all__ = []

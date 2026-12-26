@@ -20,13 +20,16 @@
 # nothing.
 from __future__ import annotations
 
+import warnings
 from typing import TYPE_CHECKING
 from types import SimpleNamespace
 
 import numpy as np
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 from scipy.special import erf
 
-from ..geometry.kernels import qconj
+from ..geometry.kernels import bestDot, qconj
 from .grains import _at, _idPositions, _pairKey, grain2d
 from ..geometry.orientation import orientation
 from ..geometry.parent2child import calcParent, calcParent2Child, calcVariantId, round2Miller
@@ -342,6 +345,7 @@ class parentGrainReconstructor:
     self.mergeId = grains.id.astype(np.int64).copy()
     self.votes = None
     self.graph = None
+    self._clearFamilies()
     self._p2c = None
     self._variantMap = None
     # the most frequent indexed phase is the child, the rarest the parent
@@ -352,6 +356,15 @@ class parentGrainReconstructor:
     self._csParent = ebsd.CSList[int(idx[np.argmin(counts)])] if len(idx) > 1 else None
     if p2c is not None:
       self.p2c = p2c
+
+  # the families of calcParentFromEnergy: the family of every grain (familyId, from 1, 0 none), the
+  # host of every family, the scale and the twin they were computed with, and the model behind them
+  def _clearFamilies(self):
+    self.familyId = None
+    self.familyHost = None
+    self.familyScale = None
+    self.familyTwin = None
+    self.familyModel = None
 
   # ------------------------------------------------------------------ the relationship and the phases
 
@@ -671,7 +684,8 @@ class parentGrainReconstructor:
       return np.zeros(0), np.zeros((0, 2), dtype=np.int64)
     return np.concatenate(fits), np.concatenate(pairs)
 
-  def calcParent2Child(self, p2c0=None, p2c=False, c2c=False, threshold=None, quantile=0.5, useP2C=True, **fitOptions):
+  def calcParent2Child(self, p2c0=None, p2c=False, c2c=False, threshold=None, quantile=0.5, useP2C=True, minCertain=100,
+                       **fitOptions):
     """the parent to child orientation relationship job.p2c refined on the boundaries of the
     map; MATLAB's calcParent2Child of the job
 
@@ -688,6 +702,14 @@ class parentGrainReconstructor:
     - child to child: where the relationship is more than 5 degree from the identity, or with
     c2c, the child to child misorientations above 5 degree are fitted by calcParent2Child of
     the misorientations, the iteration of Nyyssönen et al.
+
+    Once child grains have been transformed to parent grains, the relationship is refitted to them
+    instead: to the misorientations between the child grains and the mean parent orientation of the
+    parent grain around them, in turn with these means. Only certain child grains enter, those that
+    fit no neighbouring parent grain about as well. With fewer than minCertain of them job.p2c stays
+    as it is. Repeat the reconstruction with the new relationship after job.revert().
+
+      job.calcParentFromEnergy(twin=CSL(3, job.csParent), noPixel=True); job.calcParent2Child()
 
     Further keywords go to calcParent2Child of the misorientations: local, maxIteration,
     searchResolution, verbose, ...
@@ -706,6 +728,7 @@ class parentGrainReconstructor:
       quantile - the share of the misorientations closest to the start that is fitted
       useP2C - combine the fit to the child to child boundaries with that to the parent to
           child ones; False keeps the first alone
+      minCertain - the certain child grains needed to refit to a reconstruction (100)
     References
       T. Nyyssönen, M. Isakov, P. Peura, V.-T. Kuokkala, Crystallography, morphology, and
           martensite transformation of prior austenite in intercritically annealed
@@ -715,31 +738,34 @@ class parentGrainReconstructor:
       OrientationRelationshipFit, MaParentGrainReconstruction"""
     noOpt = not (p2c or c2c)
     guess = p2c0 if p2c0 is not None else self.p2c
-    thr = 5 * degree if threshold is None else threshold
-    p2cData, nP2C = None, 0
-    ph = self.ebsdPrior.phaseId.reshape(-1)
-    if np.count_nonzero(ph == self.parentPhaseId) > 0.01 * ph.size and (noOpt or p2c):
-      pr, oP, oC = self._pairs("p2c", boundaryOrientations=False)
-      mori = oC.inv() * oP
-      for _ in range(3):
-        omega = np.asarray(mori.angle(guess)).reshape(-1)
-        ind = omega < min(thr, _quantile(omega, quantile))
-        guess = mori[ind].mean()
-      p2cData, nP2C = guess, len(pr)
-    if (noOpt and guess.angle(symmetry=True) > 5 * degree) or c2c:
-      pr, o1, o2 = self._pairs("c2c")
-      mori = (o1.inv() * o2).flatten()
-      mori = mori[np.asarray(mori.angle()).reshape(-1) >= 5 * degree]
-      start = p2c0 if p2c0 is not None else self.p2c
-      kw = dict(fitOptions, quantile=quantile)
-      if threshold is not None:
-        kw["threshold"] = threshold
-      new = calcParent2Child(mori, start, **kw)
-      if p2cData is not None and useP2C:
-        both = _ori(np.stack([new.data.reshape(4), p2cData.data.reshape(4)]), new.frameA, new.frameB)
-        new = both.mean(weights=[len(pr), nP2C])
+    if noOpt and self.isTransformed.any():
+      new = self._fitReconstruction(guess, minCertain)
     else:
-      new = guess
+      thr = 5 * degree if threshold is None else threshold
+      p2cData, nP2C = None, 0
+      ph = self.ebsdPrior.phaseId.reshape(-1)
+      if np.count_nonzero(ph == self.parentPhaseId) > 0.01 * ph.size and (noOpt or p2c):
+        pr, oP, oC = self._pairs("p2c", boundaryOrientations=False)
+        mori = oC.inv() * oP
+        for _ in range(3):
+          omega = np.asarray(mori.angle(guess)).reshape(-1)
+          ind = omega < min(thr, _quantile(omega, quantile))
+          guess = mori[ind].mean()
+        p2cData, nP2C = guess, len(pr)
+      if (noOpt and guess.angle(symmetry=True) > 5 * degree) or c2c:
+        pr, o1, o2 = self._pairs("c2c")
+        mori = (o1.inv() * o2).flatten()
+        mori = mori[np.asarray(mori.angle()).reshape(-1) >= 5 * degree]
+        start = p2c0 if p2c0 is not None else self.p2c
+        kw = dict(fitOptions, quantile=quantile)
+        if threshold is not None:
+          kw["threshold"] = threshold
+        new = calcParent2Child(mori, start, **kw)
+        if p2cData is not None and useP2C:
+          both = _ori(np.stack([new.data.reshape(4), p2cData.data.reshape(4)]), new.frameA, new.frameB)
+          new = both.mean(weights=[len(pr), nP2C])
+      else:
+        new = guess
     old = self.p2c
     self._p2c = new.reshape(()) if new.size == 1 else new
     self._variantMap = None
@@ -750,6 +776,62 @@ class parentGrainReconstructor:
         a = _ori(Vn.data, new.frameA.stripSym(), new.frameB).reshape(-1, 1)
         b = _ori(Vo.data, new.frameA.stripSym(), new.frameB).reshape(1, -1)
         self._variantMap = np.argmin(a.angle(b), axis=1) + 1
+
+  # the relationship as the mean misorientation between the certain child grains and their parent
+  # grains, MATLAB's fitReconstruction of calcParent2Child
+  def _fitReconstruction(self, p2c, minCertain):
+    child = np.flatnonzero(self.isTransformed)
+    n = len(child)
+    c = self._meanOri(self.grainsPrior, child, self.csChild)
+    P = self._meanOri(self.grains, self._pos(self.mergeId[child]), self.csParent)
+    a = np.minimum(self.grainsPrior.numPixel[child], 50).astype(float)
+    G = self.csParent.sym.properGroup().rotations().data.reshape(-1, 4)
+
+    # parent grains, connected child grains of one parent orientation
+    loc = np.full(int(self.grainsPrior.id.max()) + 2, -1, dtype=np.int64)
+    loc[self.grainsPrior.id[child]] = np.arange(n)
+    pairs = loc[self.grainsPrior.neighbors()]
+    pairs = pairs[(pairs >= 0).all(axis=1)]
+    q = P.data.reshape(-1, 4)
+    same = bestDot(np.ascontiguousarray(qmul(qconj(q[pairs[:, 0]]), q[pairs[:, 1]])), G)[0] > np.cos(1.25 * degree)
+    g = connected_components(coo_matrix((np.ones(same.sum()), (pairs[same, 0], pairs[same, 1])), shape=(n, n)), directed=False)[1]
+    o = np.argsort(-a, kind="stable")
+    _, first = np.unique(g[o], return_index=True)
+
+    # mean of the orientations x by parent grain, each turned to the representative ref of its grain
+    def groupMean(x, ref):
+      r = ref.data.reshape(-1, 4)[g]
+      y = x.projectIntoFundamentalRegion(_ori(r, self.csParent, self.grains.frame)).data.reshape(-1, 4)
+      y = y * (np.sign(np.sum(y * r, axis=1)) * a)[:, None]
+      m = np.stack([np.bincount(g, y[:, d]) for d in range(4)], axis=1)
+      return _ori(m / np.linalg.norm(m, axis=1, keepdims=True), self.csParent, self.grains.frame)
+    Pg = groupMean(P, P[o[first]])
+
+    # certain child grains fit their parent grain within 4 k and every neighbouring one 4 k worse
+    fit = lambda i, j: np.asarray((c[i].inv() * Pg[j]).angle(p2c)).reshape(-1)
+    d = fit(np.arange(n), g)
+    k = max(np.median(d) / 1.6, 0.7 * degree)
+    b = np.unique(np.r_[np.c_[pairs[:, 0], g[pairs[:, 1]]], np.c_[pairs[:, 1], g[pairs[:, 0]]]], axis=0)
+    b = b[b[:, 1] != g[b[:, 0]]]
+    other = np.full(n, np.inf)
+    np.minimum.at(other, b[:, 0], fit(b[:, 0], b[:, 1]))
+    certain = (d < min(4 * k, 5 * degree)) & (other > d + 4 * k)
+    if np.count_nonzero(certain) < minCertain:
+      warnings.warn(f"Only {np.count_nonzero(certain)} certain child grains, the orientation relationship remains as it is.")
+      return p2c
+
+    for _ in range(50):
+      Q = Pg[g]
+      m = (c[certain].inv() * Q[certain]).projectIntoFundamentalRegion(p2c).data.reshape(-1, 4)
+      w = a[certain]
+      new = _ori(np.linalg.eigh((m * w[:, None]).T @ m)[1][:, -1], p2c.frameA, p2c.frameB).reshape(())
+      step = float(np.asarray(new.angle(p2c)))
+      p2c = new
+      if step < 0.005 * degree:
+        break
+      # the parent grains as the mean of what their child grains predict
+      Pg = groupMean(calcParent(c, Q, p2c)[0], Pg)
+    return p2c
 
   # ------------------------------------------------------------------ the votes
 
@@ -1056,6 +1138,123 @@ class parentGrainReconstructor:
     self._setGrains(idx, q, self.parentPhaseId)
     val[idx] = np.nan
 
+  def calcParentFromConsensus(self, twin=None, tolerance=5 * degree, retained=True, variant=False, chain=1, depth=0,
+                              twinWeight=0.25, traceTolerance=20 * degree, minAgreement=0, fieldRounds=10, fieldSelf=0.1,
+                              pixel=False, scale=1, **pixelOptions):
+    """parent orientations by the agreement of neighbouring child grains; MATLAB's
+    calcParentFromConsensus
+
+      job.calcParentFromConsensus()                            # the parent field
+      job.calcParentFromConsensus(twin=CSL(3, job.csParent))   # annealing twins of austenite
+      job.calcParentFromConsensus(variant=True)                # every child grain to one of its own variants
+
+    Every child grain takes one of its variants of the relationship as parent orientation P_i,
+    such that E = sum_ij l_ij (1 - exp(-w(P_i, P_j)^2 / sigma^2)) is small, the sum over the
+    neighbouring grains i, j, l_ij the length of their common boundary and w the misorientation
+    angle of their parent orientations. Below sigma a boundary costs by the square of the angle,
+    far above it by its length: the parent orientation may turn slowly within a parent grain and
+    jump at a parent grain boundary. Retained parent grains take part with their own orientation
+    as the only candidate, misindexed ones become notIndexed, see calcParentFromEnergy.
+
+    E is minimised by mean field annealing over the candidates: the weight q_i(u) of candidate u
+    of grain i becomes proportional to exp(beta s_i(u)), beta rising from 1/2 to 64, with the
+    support s = A (q + c A (q + ...)) along chains of agreeing candidates over depth further
+    grains, A q the share of the boundary of a grain that agrees with a candidate. With a twin, a
+    boundary between a parent orientation and its twin agrees by twinWeight where it runs along
+    the trace of the twin plane inclined by 25 degree or more to the section.
+
+    Every child grain is transformed to the parent field at its place, the mean of the parent
+    orientations around it along the agreeing boundaries, u_i the normalised sum of
+    fieldSelf L_i P_i and l_ij exp(-w(P_i, P_j)^2 / sigma^2) u_j over its neighbours, iterated
+    fieldRounds times; with variant=True to P_i itself, as by calcParentFromVote. A child grain
+    at or below minAgreement stays a child grain. job.grains.prop['agreement'] holds the share
+    of the boundary of every grain that agrees with its parent orientation, NaN for the others.
+
+    With pixel=True and a twin the choice between a parent orientation and its twins is refined
+    pixel by pixel, as by calcParentFromEnergy(region=True): the grains whose parent
+    orientations agree or are twins of one host form a region, from its largest grain outwards
+    every grain takes its member, the host or one of its twins, and its own host; every pixel then
+    takes a member of the host of its grain at the misfit of the pixel to that member, which costs
+    nothing up to 2 degree times scale. A boundary between host and twin is cheap along the trace of
+    the twin plane; between two grains of a region whose hosts differ by more than the tolerance it
+    costs nothing, they are of two parents. With shortest=True the misfit only decides which members
+    a pixel may take, those within the tolerance of its child grain that the grain or a neighbour in
+    its region carries, and among them the step minimises the length of the twin boundaries, cheap
+    along the trace. calcParentEBSD gives every pixel the host of its grain turned to the pixel's
+    member; job.grains stay as they are.
+
+    Input
+      job - parentGrainReconstructor
+    Keywords
+      twin - the twin as a misorientation of the parent (default none)
+      tolerance - sigma (default 5 degree)
+      retained - whether the parent grains of the map take part (default True)
+      variant - the child grains take their variant P_i in place of the parent field
+      chain, depth - the weight and length of the chains of support (default 1, 0: the neighbours alone)
+      twinWeight, traceTolerance - (default 1/4, 20 degree)
+      minAgreement - (default 0)
+      fieldRounds, fieldSelf - (default 10, 0.1)
+      pixel - host or twin refined at pixel level (needs a twin and a map on a square or hexagonal grid)
+      scale - with pixel, the scale k of the misfit (default 1)
+      shortest - with pixel, the shortest twin boundaries in place of the misfit; scale,
+          twinBoundaryCost, pixelSupport, pixelRadius, pixelMisfit and pixelRounds have no effect
+      pixelOptions - with pixel, the options of the energy model and the pixel step of
+          calcParentFromEnergy (twinBoundaryCost, pixelSupport, pixelTrace, ...)
+    See also
+      parentGrainReconstructor.calcParentFromVote, parentGrainReconstructor.calcParentFromEnergy"""
+    from .consensus import consensus, consensusPairs, twinConjugates
+    if pixelOptions and not pixel:
+      raise TypeError(f"the options {sorted(pixelOptions)} need pixel=True")
+    self._excludeMisindexed(twin)
+    g = self.grains
+    isC = np.flatnonzero(self.isChild)
+    isR = np.flatnonzero(self.isParent & bool(retained))
+    nodes = np.r_[isC, isR]
+    rot = g.meanRotation.data.reshape(-1, 4)
+    PV = self._PV()
+    Q = np.full((len(nodes), len(PV), 4), np.nan)
+    Q[:len(isC)] = qmul(rot[isC][:, None, :], PV[None, :, :])
+    Q[len(isC):, 0] = rot[isR]
+    pairs, length, direction = consensusPairs(g, g.id[nodes].astype(np.int64))
+    G = self.csParent.sym.properGroup().rotations().data.reshape(-1, 4)
+    T = twinConjugates(twin.data, G) if twin is not None else np.zeros((0, 4))
+    p, agreement, _ = consensus(Q, len(isC), pairs, length, direction, G, tolerance, T, chain, depth, variant,
+                                fieldRounds, fieldSelf, twinWeight=twinWeight, traceTolerance=traceTolerance)
+    if pixel:
+      if twin is None:
+        raise ValueError("the pixel step needs a twin")
+      from .consensuspixels import consensusPixels
+      self.familyModel = consensusPixels(self, p, pairs, length, G, tolerance, twin, retained, scale, **pixelOptions)
+    ok = agreement[:len(isC)] > minAgreement
+    self._setGrains(isC[ok], p[:len(isC)][ok], self.parentPhaseId)
+    a = np.full(self.grains.size, np.nan)
+    a[nodes] = agreement
+    self.grains.prop["agreement"] = a
+
+  # measured parent grains that fit none of their neighbours become notIndexed: no neighbouring parent
+  # grain and no neighbouring child grain with a candidate parent within 5 degree of the grain or of a
+  # twin of it; only job.grains changes, so that revert restores them
+  def _excludeMisindexed(self, twin):
+    from .consensus import twinConjugates
+    g = self.grains
+    isP = self.isParent
+    # parent grains that hold no transformed child grain
+    open_ = isP & (np.bincount(self._pos(self.mergeId[self.grainsPrior.phaseId == self.childPhaseId]), minlength=g.size) == 0)
+    pairs = g.id2ind(g.neighbors())
+    pairs = np.r_[pairs, pairs[:, ::-1]]
+    open_[pairs[isP[pairs[:, 1]], 0]] = False
+    pairs = pairs[open_[pairs[:, 0]] & self.isChild[pairs[:, 1]]]
+    if len(pairs):
+      rot = g.meanRotation.data.reshape(-1, 4)
+      G = self.csParent.sym.properGroup().rotations().data.reshape(-1, 4)
+      T = twinConjugates(twin.data, G) if twin is not None else np.zeros((0, 4))
+      # inv(candidate) parent, and its angle to the identity and to the twins
+      m = qmul(qconj(qmul(rot[pairs[:, 1]][:, None, :], self._PV()[None])), rot[pairs[:, 0]][:, None, :])
+      c = np.max([bestDot(np.ascontiguousarray(qmul(qconj(t), m)), G)[0] for t in np.r_[[[1.0, 0, 0, 0]], T]], axis=0)
+      open_[pairs[(c > np.cos(2.5 * degree)).any(axis=1), 0]] = False
+    if open_.any():
+      self._setGrains(np.flatnonzero(open_), g.meanRotation.data.reshape(-1, 4)[open_], np.flatnonzero(~g.CSList._indexedMask)[0])
+
   # ------------------------------------------------------------------ merging and reverting
 
   # the prior grains follow the grains they went into
@@ -1066,25 +1265,52 @@ class parentGrainReconstructor:
     self.votes = None
     self.graph = None
 
-  def mergeSimilar(self, threshold=5 * degree):
+  def mergeSimilar(self, threshold=None):
     """neighbouring grains of similar orientation merged; MATLAB's
     parentGrainReconstructor.mergeSimilar
 
-      job.mergeSimilar()                         # within 5 degree
+      job.mergeSimilar()                         # within 5 degree, or the domains of the families
       job.mergeSimilar(threshold=7.5*degree)     # within 7.5 degree
 
-    Neighbouring grains of one phase whose mean orientations are within the threshold become
-    one; job.grains and job.mergeId follow the merge, and job.grains.clusterSize counts the
-    prior grains in each.
+    After calcParentFromEnergy neighbouring grains are similar when they belong to one family and
+    to one member of its host, job.familyId and job.grains.twinId, and they merge into the host and
+    twin domains, each the pixel weighted mean of its grains. Otherwise, or with a threshold, they
+    are similar when their misorientation is below the threshold, 5 degree by default. job.grains
+    and job.mergeId follow the merge, job.grains.clusterSize counts the prior grains in each, and a
+    merged grain takes familyId and twinId from its constituent of most pixels.
 
     Input
       job - parentGrainReconstructor
     Keywords
       threshold - the misorientation angle up to which grains are merged
     See also
-      parentGrainReconstructor.mergeInclusions, grain2d.merge"""
-    self._followMerge(self.grains.merge(threshold=threshold))
+      parentGrainReconstructor.mergeInclusions, parentGrainReconstructor.calcParentFromEnergy,
+      grain2d.merge"""
+    prior, family = self.grains, self.familyId
+    if family is not None and threshold is None:
+      # neighbours of one family on one member of its host
+      gB = prior.boundary
+      gid = np.asarray(gB.grainId, dtype=np.int64)
+      at = prior.id2ind(np.maximum(gid, 1))
+      twin = prior.twinId
+      same = (gid > 0).all(axis=1) & (family[at[:, 0]] > 0) & (family[at[:, 0]] == family[at[:, 1]]) & (twin[at[:, 0]] == twin[at[:, 1]])
+      merged = prior.merge(gid[same])
+    else:
+      merged = prior.merge(threshold=5 * degree if threshold is None else threshold)
+    self._followMerge(merged)
+    if family is not None:
+      self._inheritFamilies(prior, prior.numPixel)
     self.grains.clusterSize = np.bincount(self._pos(self.mergeId), minlength=self.grains.size)
+
+  # the family and the twin of every merged grain from the constituent first in the order of the
+  # key, the largest
+  def _inheritFamilies(self, prior, key):
+    at = self.grains.id2ind(prior.parentId)
+    order = np.argsort(-np.asarray(key, dtype=float), kind="stable")
+    _, first = np.unique(at[order], return_index=True)
+    src = order[first]
+    self.familyId = self.familyId[src]
+    self.grains.twinId = prior.twinId[src]
 
   def mergeInclusions(self, maxSize=np.inf):
     """the inclusions merged into the parent grains around them; MATLAB's
@@ -1102,7 +1328,11 @@ class parentGrainReconstructor:
       maxSize - the largest number of pixels of an inclusion that is merged
     See also
       parentGrainReconstructor.mergeSimilar, grain2d.merge"""
-    self._followMerge(self.grains.merge(inclusions=self.isChild | self.isParent, host=self.isParent, maxSize=maxSize))
+    prior = self.grains
+    self._followMerge(prior.merge(inclusions=self.isChild | self.isParent, host=self.isParent, maxSize=maxSize))
+    # both labels from the host merge takes the orientation from
+    if self.familyId is not None:
+      self._inheritFamilies(prior, prior.boundarySize)
 
   def revert(self, ind=None):
     """the reconstruction undone, for all grains or those named; MATLAB's
@@ -1114,7 +1344,7 @@ class parentGrainReconstructor:
 
     The grains named, a mask or positions into job.grains, or grains, are given back the phase
     and the orientation of their prior grains; a grain merged of several comes apart into them,
-    the others stay merged. The votes and the variant graph are dropped.
+    the others stay merged. The votes, the variant graph and the families are dropped.
 
     Input
       job - parentGrainReconstructor
@@ -1124,6 +1354,7 @@ class parentGrainReconstructor:
       MaParentGrainReconstruction"""
     self.votes = None
     self.graph = None
+    self._clearFamilies()
     g = self.grains
     if ind is None:
       do = np.ones(g.size, dtype=bool)
@@ -1180,7 +1411,9 @@ class parentGrainReconstructor:
     Input
       job - parentGrainReconstructor
     Output
-      parentEBSD - EBSD, with parentEBSD.grainId, variantId, packetId and fit
+      parentEBSD - EBSD, with parentEBSD.grainId, variantId, packetId and fit; after
+          a pixel step every pixel takes the parent of its own member and carries familyId and
+          twinId (0 the host, 1-4 its twins, as job.grains.twinId)
     Keywords
       exactOR - enforce the exact orientation relationship pixel by pixel
     See also
@@ -1194,6 +1427,10 @@ class parentGrainReconstructor:
     ebsd.grainId = gid.reshape(ebsd.shape)
     cur = np.full(gid.shape, -1, dtype=np.int64)
     cur[inside] = self._pos(gid[inside])
+    # the pixels of misindexed parent grains
+    out = inside & (ph == self.parentPhaseId)
+    out[out] = ~self.grains.isIndexed[cur[out]]
+    ph[out] = self.grains.phaseId[cur[out]]
     now = inside & (ph == self.childPhaseId)
     now[now] &= self.grains.phaseId[cur[now]] == self.parentPhaseId
     if not now.any():
@@ -1201,6 +1438,13 @@ class parentGrainReconstructor:
     rot = ebsd.rotations.data.reshape(-1, 4)
     child = rot[now]
     pm = self.grains.meanRotation.data.reshape(-1, 4)[cur[now]]
+    # the parent of the pixel's own member where a pixel step gave one
+    fm = self.familyModel
+    isPixel = fm is not None and hasattr(fm, "pixelParent") and fm.pixelParent.size == self.ebsdPrior.size
+    if isPixel:
+      pp = fm.pixelParent.data.reshape(-1, 4)[now]
+      use = ~np.isnan(pp[:, 0])
+      pm[use] = pp[use]
     if exactOR:
       pm = self._parentOf(child, pm)[0]
     fr = self.grains.frame
@@ -1217,6 +1461,11 @@ class parentGrainReconstructor:
       setattr(ebsd, name, full.reshape(ebsd.shape))
     rot[now] = q
     ph[now] = self.parentPhaseId
+    # the family and the member of every pixel of the pixel step
+    if isPixel:
+      keep = now | (ph == self.parentPhaseId)
+      ebsd.familyId = np.where(keep, fm.pixelFamily, 0).reshape(ebsd.shape)
+      ebsd.twinId = np.where(keep, fm.pixelTwinId, np.nan).reshape(ebsd.shape)
     return ebsd
 
   def calcVariants(self, **options):
@@ -1328,6 +1577,7 @@ class parentGrainReconstructor:
   if TYPE_CHECKING:
     from .variantgraph import (calcGraph, clusterGraph, calcParentFromGraph, mergeByGraph, plotGraph, calcVariantGraph,
                                clusterVariantGraph)
+    from .energyreconstruction import calcParentFromEnergy, calcEnergyReliability, calcParentGrainsPixel
 
 
 __all__ = ["parentGrainReconstructor", "voteTable", "majorityVote"]
