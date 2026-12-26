@@ -264,7 +264,7 @@ hold(False)
 # rock. Every .ctf also states, in its header, that its Euler angles refer to CS0; a .cpr
 # keeps them in CS1, the frame the map itself lies in.
 #
-# Two maps exported both ways, as .cpr/.crc and as .ctf, show what that means in practice.
+# Four maps exported both ways, as .cpr/.crc and as .ctf, show what that means in practice.
 #
 # * MEA_ZrB2_60CR_1, AZtec 2023, surface (0, -90, 0): for the same pixel the .crc record
 #   holds (315.8, 26.6, 32.8) and the .ctf row (340.25, 23.5, 36.5) degree, while band
@@ -275,19 +275,24 @@ hold(False)
 # * EDXLMDTi64, AZtec 2019, surface (-90, 0, 0): the .crc record and the .ctf row hold
 #   identical angles to four decimals, despite the CS0 line in the .ctf header. Nothing
 #   was moved.
+# * Fig.3CG and Fig.3FG of [Zenodo 14532401](https://doi.org/10.5281/zenodo.14532401), a
+#   CoCrFeNi alloy, AZtec 2019, surface (-90, 0, 0): the .ctf row is the .crc record turned
+#   by the stated surface, `rotation.byEuler(-90 * degree, 0, 0) * crc`, to 0.006 degree.
+#   The .ctf export had moved the angles, here about the surface normal.
 #
-# So the CS0 line of a .ctf is not reliable on its own, and the two files cannot separate
-# the two explanations: the conversion arrived with a newer AZtec, or Oxford moves the
-# angles by the tilt of the surface, its second and third angle, and not by a rotation
-# about the surface normal, the first. The thirteen .h5oina files at hand all state a zero
-# surface, so they add nothing. MTEX follows the second reading, since it fits both pairs:
-# the .ctf loader undoes the tilt of a stated surface and then applies the half turn about
-# y of every Oxford map (X1 west, Y1 south and Z1 out of the surface for a map drawn x east,
-# y south), so that the angles are back in CS1 with the map; a .cpr/.crc is left as it
-# stands; a rotation about the surface normal is never applied. A file with a tilted
-# surface says so in a warning, `eulerCorrection` overrides the rule, and the surface
-# stays in `ebsd.meta['header']`. An .h5oina refers its angles to CS0 as well; the loader
-# only reports the value, no file with a non-zero one having been seen.
+# So the CS0 line of a .ctf is not reliable on its own. An export may move the angles by the
+# surface it states, a tilt as well as a turn about the normal, but of the three exports with
+# the surface (-90, 0, 0) two had moved them and one had not. The conversion may have arrived
+# with a newer AZtec: a .cpr states when the map was acquired and not which version exported
+# it. The thirteen .h5oina files at hand all state a zero surface, so they add nothing. The
+# .ctf loader undoes the tilt of a stated surface, its second and third angle, and then
+# applies the half turn about y of every Oxford map (X1 west, Y1 south and Z1 out of the
+# surface for a map drawn x east, y south), so that the angles are back in CS1 with the map; a
+# .cpr/.crc is left as it stands; a rotation about the surface normal, the first angle, is not
+# undone. A .ctf with a surface other than zero says so in a warning; the .cpr of the same map
+# or the map itself then shows whether the default fits. `eulerCorrection` overrides the rule,
+# and the surface stays in `ebsd.meta['header']`. An .h5oina refers its angles to CS0 as well;
+# the loader only reports the value, no file with a non-zero one having been seen.
 
 # ## Further reading
 #

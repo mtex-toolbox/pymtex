@@ -78,7 +78,8 @@ def oxfordCorrection(acq):
   """a .ctf refers its angles to the sample primary frame CS0 and the map lies in the acquisition
   surface CS1, X1 west, Y1 south and Z1 out of the surface for the usual scan of a map drawn
   x east, y south: a half turn about y. The tilt of the surface, AcqE2 and AcqE3, is undone
-  before it, and a rotation about the surface normal is not, as far as two exports can tell"""
+  before it. A rotation about the surface normal, AcqE1, is not: one export has moved the angles
+  by it and another has not"""
   half = rotation.byAxisAngle(vector3d(0, 1, 0), np.pi)
   tilt = _surfaceTilt(acq)
   return half if tilt is None else half * tilt
@@ -114,8 +115,9 @@ def _ctfHead(data, fname):
 #   loadEBSD('map.ctf')                        the Euler angles half a turn about y from the map
 #   loadEBSD('map.ctf', eulerCorrection=rot)   the alignment stated outright
 #
-# A stated acquisition surface with a tilt is undone before the half turn, with a warning;
-# the surface is kept in ebsd.meta['surface'].
+# The tilt of a stated acquisition surface is undone before the half turn, with a warning; a turn
+# about its normal is reported and not undone, with a tilt or without. The surface is kept in
+# ebsd.meta['surface'].
 def _loadEBSD_ctf(fname, *, eulerCorrection=None, frame=None, scanUnit="um"):
   data = readFile(fname)
   if b"Channel Text File" not in data[:200].split(b"\n")[0]:
@@ -127,6 +129,11 @@ def _loadEBSD_ctf(fname, *, eulerCorrection=None, frame=None, scanUnit="um"):
       warnings.warn(f"{fname} states an acquisition surface of {acq} degree; its tilt is undone before the half turn "
                     "about y, since the file refers its angles to CS0 and the map lies in CS1. Pass eulerCorrection "
                     "to state the alignment yourself.", stacklevel=2)
+    if acq is not None and abs(acq[0]) > 1e-6:
+      warnings.warn(f"{fname} states an acquisition surface turned by {acq[0]:g} degree about its normal, AcqE1. The "
+                    "turn is not undone, since some exports have moved the angles by it and others have not. Compare "
+                    "the orientations with the .cpr or the map, and pass eulerCorrection to state the alignment "
+                    "yourself.", stacklevel=2)
   # the line after the phases names the columns; names pair with columns from the left
   (nameLine,), offset = linesFrom(data, offset, 1)
   names = [s.strip().lower() for s in text(nameLine).split("\t")]
