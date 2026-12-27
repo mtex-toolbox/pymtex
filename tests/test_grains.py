@@ -179,8 +179,9 @@ def test_keyhole_carriesTheHoles():
 
 
 def test_merge_relabelsTheGrainsAndKeepsTheArea():
-  e = mapOf(SQ5, 20, lambda i, j: i // 10 + (j // 10) * 2)
-  g = calcGrains(e, angle=5 * degree)
+  # four blocks, the halves of the first 3 degree apart
+  e = mapOf(SQ5, 20, lambda i, j: i // 10 + (j // 10) * 2 + 0.15 * ((i < 5) & (j < 10)))
+  g = calcGrains(e, angle=[5 * degree, 1 * degree])
   a, b = g.neighbors()[0]
   m = g.merge([(a, b)])
   parent = g.parentId
@@ -189,9 +190,11 @@ def test_merge_relabelsTheGrainsAndKeepsTheArea():
   assert set(m.childId[pa - 1]) == {a, b} and all(len(m.childId[k]) == np.sum(parent == m.id[k]) for k in range(len(m)))
   assert close(m.area.sum(), g.area.sum()) and m.numPixel.sum() == g.numPixel.sum()
   assert close(m.area[pa - 1], g.area[a - 1] + g.area[b - 1]) and m.numPixel[pa - 1] == g.numPixel[a - 1] + g.numPixel[b - 1]
-  # the boundary the two shared is inside the merged grain now
-  assert len(m.boundary) < len(g.boundary) and len(m.innerBoundary) > len(g.innerBoundary)
-  assert np.all(m.boundary.grainId[:, 0] != m.boundary.grainId[:, 1])
+  # the boundary the two shared is gone, the inner boundary stays
+  shared = np.isin(g.boundary.grainId, [a, b]).all(axis=1)
+  assert shared.sum() == 10 and len(m.boundary) == len(g.boundary) - 10 and np.all(m.boundary.grainId[:, 0] != m.boundary.grainId[:, 1])
+  assert len(g.innerBoundary) == 10 and np.array_equal(m.innerBoundary.F, g.innerBoundary.F)
+  assert np.array_equal(m.innerBoundary.grainId, parent[g.innerBoundary.grainId - 1])
 
 
 def test_selectByGrainId_selectsTheMeasurementsOfTheGrains():
