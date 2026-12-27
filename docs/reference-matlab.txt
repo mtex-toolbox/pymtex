@@ -1428,6 +1428,8 @@ gbcSoft
 gbcSoft_index
 gbcVariants
 gbcVariants_index
+gbcVariational
+gbcVariational_index
 gcm
 generic_wizard
 geometryGrids_index

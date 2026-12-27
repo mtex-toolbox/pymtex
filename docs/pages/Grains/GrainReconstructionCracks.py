@@ -1,11 +1,12 @@
-# # Cracks and Pores
+# # Cracks, Pores and Pockets
 #
 # A map of a natural rock or a sintered material rarely consists of grains alone. Wherever
 # no pattern could be indexed, the map is `notIndexed`. On a specimen surface that happens
 # at cracks, at pores and where material was plucked out during sample preparation. This
 # page shows what `calcGrains` does with these regions, how to close the ones that are not
-# of interest, and how to bridge a crack when the grains on its two sides belong together.
-# It assumes the basic reconstruction from [Grain Reconstruction](GrainReconstruction.html).
+# of interest, how to bridge a crack when the grains on its two sides belong together, and
+# where the boundaries run through a filled region. It assumes the basic reconstruction
+# from [Grain Reconstruction](GrainReconstruction.html).
 
 import numpy as np
 
@@ -18,7 +19,7 @@ from mtex import *
 # micron, so the map is about 33 mm wide. The data are courtesy of David Mainprice,
 # Géosciences Montpellier.
 
-ebsd = mtexdata('peridotite')
+ebsd = mtexdata('peridotite', verbose=False)
 
 plot(ebsd, micronbar=False)
 
@@ -32,16 +33,12 @@ plot(ebsd, micronbar=False)
 # ## The default reconstruction
 #
 # We reconstruct the grains with a threshold angle of 15 degree and leave the treatment of
-# the `notIndexed` regions at its defaults. `calcGrains` writes the `grainId` of every pixel
-# into the map it is given; a pixel outside all grains has the `grainId` 0. We hand it a
-# copy, so that the map itself stays as it was for the reconstructions below.
+# the `notIndexed` regions at its defaults. We darken the `notIndexed` grains. `calcGrains`
+# marks the grains below `minPixel` as `notIndexed` in the map it is given, so we hand it a
+# copy and keep the map itself for the reconstructions below.
 
-ebsdGrains = ebsd.copy()
-grains = calcGrains(ebsdGrains, angle=15 * degree, minPixel=5)
+grains = calcGrains(ebsd.copy(), angle=15 * degree, minPixel=5)
 grains = smoothBoundary(grains)
-
-print(f"{len(grains)} grains, {len(grains['notIndexed'])} notIndexed, "
-      f"{100 * np.count_nonzero(ebsdGrains.grainId == 0) / len(ebsd):.1f}% of the map outside all grains")
 
 plot(ebsd, micronbar=False, legend=False)
 hold(True)
@@ -63,25 +60,56 @@ hold(False)
 # ## The kinds of notIndexed regions
 #
 # `calcGrains` sorts the `notIndexed` regions into these kinds and treats every kind by a
-# rule of its own. The command [`classifyNotIndexed`](EBSD.classifyNotIndexed.html) returns
-# the kind of every pixel, so we can look at what `calcGrains` saw. We plot the kinds in
-# colour over the indexed pixels in light grey.
+# rule of its own. The command [`classifyNotIndexed`](EBSD.classifyNotIndexed.html) takes
+# the options of `calcGrains` and returns the kind of every pixel, so we can look at what
+# `calcGrains` saw. We plot the kinds in colour over the indexed pixels in light grey.
 
-kinds, parts = classifyNotIndexed(ebsd, angle=15 * degree)
+kinds, _ = classifyNotIndexed(ebsd, angle=15 * degree, minPixel=5)
 
 names = ['pore', 'pocket', 'crack', 'void', 'speck']
-color = [[0.2, 0.4, 1], [1, 0.6, 0], [1, 0, 0], [0, 0, 0], [0.55, 0.55, 0.55]]
+color = [[0, 0.2, 0.8], [0.6, 0.2, 0.8], [1, 0, 0], [0, 0, 0], [0.55, 0.55, 0.55]]
 
 plot(ebsd['indexed'], faceColor=[0.9, 0.9, 0.9], micronbar=False, legend=False)
 hold(True)
 for name, c in zip(names, color):
-  plot(ebsd[kinds == name], faceColor=c, displayName=name)
+  plot(ebsd[kinds == name], faceColor=c, displayName=name, legend=False)
 hold(False)
+legend()
 
 # The whole crack is one red band, from its mouth at the bottom edge to the top edge. The
-# round pores inside the large grains are blue, the pockets between the grains are orange
+# round pores inside the large grains are blue, the pockets between the grains are purple
 # and the regions cut by the map edge are black. The grey specks are everywhere; they make
 # up more than half of all `notIndexed` pixels.
+
+# ## The kinds up close
+#
+# We zoom in on one example of each kind, with the phases around it and the boundaries of
+# the default reconstruction.
+
+# +
+centre = np.array([[9720, 16440], [22440, 2700], [840, 16200], [6400, 14600], [15300, 3800], [19140, 8580]])
+label = ['pore', 'pocket', 'void', 'crack, wide', 'crack, narrow', 'pore']
+
+newMtexFigure(layout=[2, 3])
+for j in range(6):
+  if j > 0:
+    nextAxis()
+  x, y = centre[j]
+  plot(ebsd, micronbar=False, legend=False, region=[x - 1800, x + 1800, y - 1800, y + 1800])
+  hold(True)
+  for name, c in zip(names, color):
+    plot(ebsd[kinds == name], faceColor=c, legend=False)
+  plot(grains.boundary, lineWidth=1.5)
+  hold(False)
+  mtexTitle(label[j])
+# -
+
+# Each kind is told apart by what surrounds it. A pore is a compact hole with a single grain
+# all around it, so no boundary touches it. A pocket lies between several grains, and their
+# boundaries end on its rim. A void is cut by the edge of the map. A crack is long and thin
+# and runs between the grains, whether it is wide or only a few pixels across. The grey
+# specks are small enough for the closing with `alpha` to fill them. The exact rules are
+# given at the end of this page.
 #
 # Each kind is closed with a radius of its own, in pixels. A region narrower than twice its
 # radius is filled, a wider one keeps its core.
@@ -102,12 +130,8 @@ hold(False)
 # grains in between, while the crack stays open. We set `alphaPocket` to 10, which fills
 # every pocket narrower than 20 pixels.
 
-ebsdP = ebsd.copy()
-grainsP = calcGrains(ebsdP, angle=15 * degree, minPixel=5, alphaPocket=10)
+grainsP = calcGrains(ebsd.copy(), angle=15 * degree, minPixel=5, alphaPocket=10)
 grainsP = smoothBoundary(grainsP)
-
-print(f"{len(grainsP)} grains, {len(grainsP['notIndexed'])} notIndexed, "
-      f"{100 * np.count_nonzero(ebsdP.grainId == 0) / len(ebsd):.1f}% of the map outside all grains")
 
 plot(ebsd, micronbar=False, legend=False)
 hold(True)
@@ -115,11 +139,49 @@ plot(grainsP.boundary, lineWidth=1.5)
 plot(grainsP['notIndexed'], faceColor='black', faceAlpha=0.35)
 hold(False)
 
-# The pockets have been shared out between the grains around them. Where several grains
-# meet in a former pocket, their boundaries run through it as straight lines, the shortest
-# boundaries the filled region allows. Only the two widest pockets keep a core as a
-# `notIndexed` grain, and `alphaPocket=np.inf` fills those as well. The crack is as open as
-# before.
+# The pockets have been shared out between the grains around them. Only the two widest
+# pockets keep a core as a `notIndexed` grain, and `alphaPocket=np.inf` fills those as well.
+# The crack is as open as before.
+
+# ## Boundaries through the filled regions
+#
+# Where several grains meet in a filled pocket, their boundaries have to run through it, and
+# no measurement says where. By default `calcGrains` draws the shortest boundaries the
+# filled region allows. Every boundary is straight between the corners of measured pixels
+# it has to bend around. Three boundaries meet at 120 degrees wherever no pixel is in the
+# way. This is the network that a boundary energy equal in all directions would form.
+#
+# The keyword `straighten=False` draws the boundaries along the bisectors between the
+# measured pixels around the filled region instead. We compare the two in one pocket.
+
+# +
+grainsB = calcGrains(ebsd.copy(), angle=15 * degree, minPixel=5, alphaPocket=10, straighten=False)
+grainsB = smoothBoundary(grainsB)
+
+region = [25600, 29200, 9800, 13400]
+
+newMtexFigure(layout=[1, 2])
+
+plot(ebsd, micronbar=False, legend=False, region=region)
+hold(True)
+plot(grainsB.boundary, lineWidth=2)
+hold(False)
+
+nextAxis()
+plot(ebsd, micronbar=False, legend=False, region=region)
+hold(True)
+plot(grainsP.boundary, lineWidth=2)
+hold(False)
+# -
+
+# On the left, the bisectors bend into the middle of the pocket, where the measured pixels
+# are farthest away. On the right, the same grains meet along straight boundaries, and the
+# junctions sit where the boundaries are shortest. Both reconstructions contain the same
+# grains with the same pixels; only the boundaries through the filled cells differ.
+#
+# A filled region that lies mostly in a gap one pixel wide between two grains is a boundary
+# the measurement missed, for example where the beam spanned both grains. There the
+# boundary keeps the bisector, the middle of the gap.
 
 # ## Bridging the crack
 #
@@ -129,25 +191,18 @@ hold(False)
 # the same orientation they become one grain. Where they differ by more than the threshold
 # angle, a new boundary runs through the crack.
 
-ebsdC = ebsd.copy()
-grainsC = calcGrains(ebsdC, angle=15 * degree, minPixel=5, alphaPocket=10, alphaCrack=15)
+grainsC = calcGrains(ebsd.copy(), angle=15 * degree, minPixel=5, alphaPocket=10, alphaCrack=15)
 grainsC = smoothBoundary(grainsC)
-
-print(f"{len(grainsC)} grains, {len(grainsC['notIndexed'])} notIndexed, "
-      f"{100 * np.count_nonzero(ebsdC.grainId == 0) / len(ebsd):.1f}% of the map outside all grains")
 
 # We look at the crack in an IPF map, where the colour of a pixel is the crystal direction
 # pointing out of the map, as in [IPF Maps](EBSDIPFMap.html). Two pieces of one grain have
 # the same colour. The boundaries of the reconstruction with the pockets closed are red, the
-# new boundaries black. The region is given in the coordinates of the map.
+# new boundaries black.
 
-plot(ebsd, micronbar=False, legend=False, region=[2500, 12500, 7000, 17940])
+plot(ebsd, ipfDirection=zvector, micronbar=False, legend=False)
 hold(True)
-for phase in ['Forsterite', 'Enstatite', 'Diopside']:
-  ipfKey = ipfColorKey(ebsd[phase])
-  ipfKey.inversePoleFigureDirection = zvector
-  plot(ebsd[phase], ipfKey.orientation2color(ebsd[phase].orientations))
-plot(grainsP.boundary, lineWidth=2, lineColor='r')
+plot(grainsP.boundary, lineWidth=4, lineColor='white')
+plot(grainsP.boundary, lineWidth=2, lineColor='red')
 plot(grainsC.boundary, lineWidth=2)
 hold(False)
 
@@ -168,8 +223,50 @@ hold(False)
 #
 # ```python
 # kinds[kinds == 'crack'] = 'void'
-# grains = calcGrains(ebsd, angle=15 * degree, minPixel=5, kinds=kinds)
+# grains = calcGrains(ebsd.copy(), angle=15 * degree, minPixel=5, kinds=kinds)
 # ```
+
+# ## An exact closing
+#
+# The closing works on the raster of the map, so its disk is a set of pixels that only
+# approximates a circle. The keyword `delaunay=True` instead triangulates the indexed
+# pixels. It keeps every triangle whose circumradius is at most the closing radius, which is
+# the alpha complex of the indexed pixels. This construction is exact, and the radius of
+# every kind applies to it as to the raster closing.
+
+# +
+grainsD = calcGrains(ebsd.copy(), angle=15 * degree, minPixel=5, alphaPocket=10, delaunay=True)
+grainsD = smoothBoundary(grainsD)
+
+region = [27060, 31860, 12480, 17280]
+
+newMtexFigure(layout=[1, 2])
+for j, (g, label) in enumerate(zip([grainsP, grainsD], ['raster closing', 'alpha complex'])):
+  if j > 0:
+    nextAxis()
+  plot(ebsd, micronbar=False, legend=False, region=region)
+  hold(True)
+  plot(g.boundary, lineWidth=1.5)
+  plot(g['notIndexed'], faceColor='black', faceAlpha=0.35)
+  hold(False)
+  mtexTitle(label)
+# -
+
+# The two constructions differ only for regions about as wide as twice the radius. This
+# pocket is one of them. The raster closing leaves its core open as a `notIndexed` grain.
+# The alpha complex, whose radius is 2.2 pixels by default, keeps a narrow passage from the
+# pocket to the void at the bottom edge open. The pocket then belongs to the void and lies
+# outside all grains.
+
+# ## Missing measurements
+#
+# A `notIndexed` pixel and an absent grid position have different experimental meanings.
+# The first is a real measurement whose pattern could not be indexed; the second has no
+# retained measurement. The reconstruction treats both as positions without an indexed
+# orientation, so the closings act on both. Deleting measurements therefore creates a gap
+# for the reconstruction; it does not assign orientations there. To estimate orientations
+# inside pores and cracks rather than only assigning them to grains, see
+# [Fill Missing Data in Orientation Maps](EBSDFilling.html).
 
 # ## How the kinds are told apart
 #
@@ -183,7 +280,12 @@ hold(False)
 # around it are connected by the same criterion that `calcGrains` uses to join pixels into
 # grains. Every other region is a pocket. Finally, whatever lies between two pieces of a
 # crack, joined to both by `notIndexed` pixels, counts as part of the crack, so that a crack
-# stays whole where it widens and where it narrows.
+# stays whole where it widens and where it narrows. The second output of
+# `classifyNotIndexed` is a table of these measures, one row per region.
+#
+# A closing can cut a region apart, and a piece it leaves open may then be of another kind.
+# The kinds are therefore decided again on the regions left open, until no pixel changes. A
+# chamber that the crack closing cuts off inside one grain becomes a pore, and is filled.
 
 # ## References
 #
@@ -191,11 +293,21 @@ hold(False)
 #   [Grain Detection from 2d and 3d EBSD Data---Specification of the MTEX Algorithm](https://doi.org/10.1016/j.ultramic.2011.08.002),
 #   *Ultramicroscopy* 111 (2011), 1720--1733. This paper derives the Voronoi reconstruction
 #   used by `calcGrains`, including the closing of `notIndexed` regions.
+# * H. Edelsbrunner, D. G. Kirkpatrick, and R. Seidel,
+#   [On the Shape of a Set of Points in the Plane](https://doi.org/10.1109/TIT.1983.1056714),
+#   *IEEE Transactions on Information Theory* 29 (1983), 551--559. This paper introduces the
+#   alpha shapes behind `delaunay=True`.
+# * P. Soille,
+#   [*Morphological Image Analysis: Principles and Applications*](https://doi.org/10.1007/978-3-662-05088-0),
+#   2nd ed., Springer, 2003. The chapters on dilation, erosion, opening, and closing provide
+#   the image-processing basis for the raster closing.
 
 # ## Next
 #
+# [Grain Boundary Criteria](GrainReconstructionAdvanced.html) replaces the threshold angle
+# that decides which pixels join, and
+# [Grain Reconstruction in Deformed Microstructures](GrainReconstructionDeformed.html)
+# applies it to heavily deformed material.
 # [Merging Grains](GrainMerge.html) explains merging grains by other criteria, such as a
 # twin relationship, and how an inclusion is merged into the grain around it.
-# [Grain Boundary Smoothing](GrainSmoothing.html) compares the smoothing filters. To
-# estimate orientations inside pores and cracks rather than only assigning them to grains,
-# see [Fill Missing Data in Orientation Maps](EBSDFilling.html).
+# [Grain Boundary Smoothing](GrainSmoothing.html) compares the smoothing filters.

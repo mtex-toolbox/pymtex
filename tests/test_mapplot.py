@@ -536,3 +536,24 @@ def test_mapValues_ofAMethodThatIsNoMeasureIsAColourName(forsterite):
   _, grains = forsterite
   with pytest.raises(ValueError):
     mapValues(grains, "copy")
+
+
+def test_plot_keepsTheRegionAndDrawsNothingEmptyIntoAHeldMap(forsterite):
+  ebsd, grains = forsterite
+  x, y = ebsd.pos.x.reshape(-1), ebsd.pos.y.reshape(-1)
+  r = ((x.min() + x.max()) / 2, x.max(), (y.min() + y.max()) / 2, y.max())
+  plot(ebsd[(x >= r[0]) & (y >= r[2])], region=r)
+  ax = plt.gca()
+  lim = ax.get_xlim() + ax.get_ylim()
+  hold(True)
+  plot(grains.boundary)
+  plot(grains[np.zeros(len(grains), bool)])
+  plot(ebsd[np.zeros(len(ebsd), bool)], faceColor="red")
+  hold(False)
+  assert ax.get_xlim() + ax.get_ylim() == lim
+
+
+def test_plot_ofOneFaceColourNamesNoPhases(forsterite):
+  ebsd, _ = forsterite
+  plot(ebsd[~ebsd.isIndexed], faceColor="black")
+  assert plt.gca().get_legend() is None

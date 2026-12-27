@@ -445,3 +445,8 @@ def test_the_cells_around_the_holes_of_a_stretched_map_close():
   e = EBSD(np.stack([c.reshape(-1), r.reshape(-1), np.zeros(n * n)], axis=-1).astype(float), rotation.byAxisAngle(zvector, np.zeros(n * n)), ph,
            phaseList(CS1))
   assert len(calcGrains(stretched(e, 0.005, "x"), angle=5 * degree)) == 1
+
+
+def test_a_map_without_an_indexed_pixel_left_is_refused():
+  with pytest.raises(ValueError, match="no indexed pixel"):
+    calcGrains(blockMap(SQ3, 2, 3), angle=5 * degree, minPixel=20)

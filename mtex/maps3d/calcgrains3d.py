@@ -78,7 +78,7 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
     criterion - a grainBoundaryCriterion instead of the angle: gbcAngle with thresholds per
         phase, gbcSoft for a soft threshold, gbcEqual for a property that must agree,
         gbcCustom for a rule of your own, gbcFMC with every parameter of fast multiscale
-        clustering, gbcVariational with its share
+        clustering
     minPixel - the smallest number of pixels of a grain; the pixels of an indexed grain
         that would be smaller are marked notIndexed and the grains reconstructed again
     alpha - the bound of the decomposition in pixel spacings, 3.1 by default: a not indexed
@@ -105,8 +105,10 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
     fmc - fast multiscale clustering with the sharpness cmaha, larger giving more grains;
         gbcFMC as the criterion takes its other parameters (map of the plane)
     variational - the grains as the minimiser of boundary length against the orientation jumps
-        of the uncut pairs, the jump delta at which a boundary pays for its length; gbcVariational
-        as the criterion takes its share (map of the plane)
+        of the uncut pairs, the jump delta at which a boundary pays for its length, see
+        gbcVariational (map of the plane)
+    share - the least share of a closed boundary that jumps by the variational delta, within
+        (0.5, 1], 0.6 by default (map of the plane)
     verbose - report the cluster hierarchy of fast multiscale clustering
     backend - 'numba' or 'numpy', the loops of the decomposition and the segmentation; by
         default the preference 'kernels' (map of the plane)

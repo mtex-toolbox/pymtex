@@ -42,8 +42,9 @@ def test_a_step_smeared_below_delta_is_one_boundary(hexagonal):
   assert len(g) == 3 and np.all(np.abs(g.numPixel - 24**2 / 3) <= 24)
 
 
-def test_the_grains_do_not_depend_on_the_symmetric_equivalent_a_pixel_stores():
-  e = stripes(False)
+@pytest.mark.parametrize("hexagonal", [False, True])
+def test_the_grains_do_not_depend_on_the_symmetric_equivalent_a_pixel_stores(hexagonal):
+  e = stripes(hexagonal)
   a = e.copy()
   calcGrains(a, variational=1.5 * degree)
   G = CS.sym.properGroup().rotations()

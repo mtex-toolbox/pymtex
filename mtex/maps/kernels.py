@@ -1860,140 +1860,102 @@ def _insideOutlinesLoop(V, flat, start, length, loopStart, box, bstart, items, x
 # ------------------------------------------------------------------ the closing of inner boundaries
 
 # the cheapest path of every end of an inner boundary along the free faces to a boundary vertex
-# farther than minLoop steps along its own boundary (aptr, aadj), bounded by maxGap and by the
-# cheapest target found so far; an edge costs cost[f] (2 - <dir, endDir>), a path stops at the
-# first boundary vertex (deg > 0). The search relaxes in rounds, the front in vertex order, so that
-# of paths of equal cost the one of fewer faces, then of lower vertices, is kept, as MATLAB's; the
-# vertices come numbered by position. The faces of the paths go to outF with their end in outE,
-# the cost of every end's path to outD; returns the number of faces, -1 when outF is too short
-def _closeSearchLoop(ends, endDir, deg, aptr, aadj, fptr, fdst, ffid, fdir, cost, maxGap, minLoop,
-                     inR, depth, seen, mark, dist, prev, via, stamp, cD, cP, cV, front, nxt, cw, outF, outE, outD):
-  nOut = 0
-  rnd = 0
-  for i in range(len(ends)):
-    s = ends[i]
-    # the own boundary within minLoop steps, breadth first through seen
-    inR[s] = i
-    depth[s] = 0
-    seen[0] = s
-    qa, qb = 0, 1
-    while qa < qb:
-      u = seen[qa]
-      qa += 1
-      if depth[u] == minLoop:
+# that is not its own: the own boundary is what lies within minLoop steps of A (CSR Aptr, Aidx)
+# from the end, an edge costs cost[fid] times 2 less the cosine of its direction to the end's,
+# and a path stops at the first boundary vertex it meets and costs at most maxGap and at most the
+# cheapest target so far. The search relaxes the vertices reached in the last round, in rounds,
+# as MATLAB's closeInnerBoundary does for all ends at once, with its ties: the first candidate of
+# a round wins a vertex, a vertex is improved by 1e-12 or more, and the first state made wins a
+# target. paths[e, :plen[e]] are the faces from the target back to the end, plen[e] = 0 where none
+# is in reach; closeinnerboundary.innerPaths runs it uncompiled as the fallback
+def _innerPathsLoop(ends, endDir, deg, Aptr, Aidx, ptr, dst, fid, edgeDir, cost, maxGap, minLoop,
+                    dist, made, prev, via, mark, queue, level, front, nxt, cw, cd, cf, cp, cand, touched, paths, plen):
+  cap = paths.shape[1]
+  for e in range(ends.shape[0]):
+    s = ends[e]
+    # the own boundary
+    qh, qt = 0, 1
+    queue[0], level[0], mark[s] = s, 0, e + 1
+    while qh < qt:
+      v, lv = queue[qh], level[qh]
+      qh += 1
+      if lv == minLoop:
         continue
-      for e in range(aptr[u], aptr[u + 1]):
-        w = aadj[e]
-        if inR[w] != i:
-          inR[w] = i
-          depth[w] = depth[u] + 1
-          seen[qb] = w
-          qb += 1
-    # the vertices reached, in the order they are first reached
-    ex, ey = endDir[i, 0], endDir[i, 1]
-    mark[s] = i
-    dist[s] = 0.0
-    seen[0] = s
-    nSeen = 1
-    best = np.inf
+      for t in range(Aptr[v], Aptr[v + 1]):
+        w = Aidx[t]
+        if mark[w] != e + 1:
+          mark[w] = e + 1
+          queue[qt], level[qt] = w, lv + 1
+          qt += 1
+    # the rounds of relaxation from the end
+    ex, ey = endDir[e, 0], endDir[e, 1]
+    nt, nMade, best = 1, 1, np.inf
+    touched[0], dist[s], made[s] = s, 0.0, 0
     front[0] = s
-    nFront = 1
-    while nFront > 0:
-      rnd += 1
+    nf = 1
+    while nf > 0:
       bound = min(maxGap, best)
-      # the cheapest candidate per vertex, the first of equal ones
-      nw = 0
-      for a in range(nFront):
-        u = front[a]
-        for e in range(fptr[u], fptr[u + 1]):
-          nd = dist[u] + cost[ffid[e]] * (2.0 - (fdir[e, 0] * ex + fdir[e, 1] * ey))
+      # the best candidate of every vertex reached, the first one on a tie
+      nc, nw = 0, 0
+      for a in range(nf):
+        v = front[a]
+        for t in range(ptr[v], ptr[v + 1]):
+          w = dst[t]
+          nd = dist[v] + cost[fid[t]] * (2.0 - edgeDir[t, 0] * ex - edgeDir[t, 1] * ey)
           if nd > bound:
             continue
-          w = fdst[e]
-          if stamp[w] != rnd:
-            stamp[w] = rnd
-            cw[nw] = w
+          if cand[w] < 0:
+            cand[w] = nc
+            queue[nw] = w
             nw += 1
-            cD[w], cP[w], cV[w] = nd, u, ffid[e]
-          elif nd < cD[w]:
-            cD[w], cP[w], cV[w] = nd, u, ffid[e]
-      # applied in vertex order where new or better; a target bounds the search
-      ws = np.sort(cw[:nw])
-      nFront = 0
+          elif nd < cd[cand[w]]:
+            cand[w] = nc
+          cw[nc], cd[nc], cf[nc], cp[nc] = w, nd, fid[t], v
+          nc += 1
+      if nc == 0:
+        break
+      ws = np.sort(queue[:nw])
+      nf2 = 0
       for a in range(nw):
         w = ws[a]
-        if mark[w] == i:
-          if not cD[w] < dist[w] - 1e-12:
+        c = cand[w]
+        cand[w] = -1
+        nd = cd[c]
+        if made[w] >= 0:
+          if not nd < dist[w] - 1e-12:
             continue
         else:
-          mark[w] = i
-          seen[nSeen] = w
-          nSeen += 1
-        dist[w], prev[w], via[w] = cD[w], cP[w], cV[w]
-        if deg[w] == 0:
-          nxt[nFront] = w
-          nFront += 1
-        elif inR[w] != i and dist[w] < best:
-          best = dist[w]
-      front, nxt = nxt, front
-    # the cheapest target, the first reached of equal ones, and the faces back to the end
-    outD[i] = best
-    t = -1
-    for a in range(1, nSeen):
-      w = seen[a]
-      if deg[w] > 0 and inR[w] != i and dist[w] == best:
-        t = w
-        break
-    while t >= 0 and t != s:
-      if nOut == len(outF):
-        return -1
-      outF[nOut] = via[t]
-      outE[nOut] = i
-      nOut += 1
-      t = prev[t]
-  return nOut
-
-
-# the misorientation angle of the pairs (i, j) of rotations of one phase, whose proper group is
-# G of nG elements; criteria._misorientationAngle the oracle
-def _pairAngleLoop(rot, i, j, G, nG, out):
-  for k in prange(len(i)):
-    a, b = i[k], j[k]
-    out[k] = _closestAngle(rot[a, 0], rot[a, 1], rot[a, 2], rot[a, 3], rot[b, 0], rot[b, 1], rot[b, 2], rot[b, 3], G, nG)
-
-
-# the mean excess of the faces opposite to every free face k in its two cells: per cell the
-# farthest faces by their midpoints that share no vertex with it, averaged where some lie within
-# tol of the farthest; closeinner._oppositeNumpy the oracle
-def _oppositeLoop(k, px, F, mid, cptr, cfaces, rel, tol, out):
-  for a in prange(len(k)):
-    f = k[a]
-    v0, v1 = F[f, 0], F[f, 1]
-    total, sides = 0.0, 0
-    for j in range(2):
-      c = px[f, j]
-      best = -1.0
-      for e in range(cptr[c], cptr[c + 1]):
-        g = cfaces[e]
-        if F[g, 0] == v0 or F[g, 0] == v1 or F[g, 1] == v0 or F[g, 1] == v1:
-          continue
-        d = np.sqrt((mid[g, 0] - mid[f, 0]) ** 2 + (mid[g, 1] - mid[f, 1]) ** 2)
-        if d > best:
-          best = d
-      if best <= 0:
-        continue
-      acc, m = 0.0, 0
-      for e in range(cptr[c], cptr[c + 1]):
-        g = cfaces[e]
-        if F[g, 0] == v0 or F[g, 0] == v1 or F[g, 1] == v0 or F[g, 1] == v1:
-          continue
-        d = np.sqrt((mid[g, 0] - mid[f, 0]) ** 2 + (mid[g, 1] - mid[f, 1]) ** 2)
-        if d >= best - tol and d > 0:
-          acc += rel[g]
-          m += 1
-      total += acc / m
-      sides += 1
-    out[a] = total / sides if sides > 0 else 0.0
+          made[w] = nMade
+          nMade += 1
+          touched[nt] = w
+          nt += 1
+        dist[w], prev[w], via[w] = nd, cp[c], cf[c]
+        if deg[w] > 0:
+          if mark[w] != e + 1 and nd < best:
+            best = nd
+        else:
+          nxt[nf2] = w
+          nf2 += 1
+      for a in range(nf2):
+        front[a] = nxt[a]
+      nf = nf2
+    # the cheapest target, the first made on a tie
+    target, td, tm = -1, np.inf, 0
+    for a in range(nt):
+      w = touched[a]
+      if deg[w] > 0 and mark[w] != e + 1 and (dist[w] < td or (dist[w] == td and made[w] < tm)):
+        target, td, tm = w, dist[w], made[w]
+    n = 0
+    if target >= 0:
+      v = target
+      while v != s and n < cap:
+        paths[e, n] = via[v]
+        n += 1
+        v = prev[v]
+    plen[e] = n
+    for a in range(nt):
+      dist[touched[a]] = np.inf
+      made[touched[a]] = -1
 
 
 # the cell corners the shortest path from A[t] to B[t] bends around in place of A[t] - Q[t] - B[t], the
@@ -2189,7 +2151,7 @@ def _edgePreservingLoop(t, i, j, sigma, cs, m):
 _GRAIN_LOOPS = {"angleCriterion": (_angleCriterionLoop, True), "toReference": (_toReferenceLoop, True),
                 "firstPixel": (_firstPixelLoop, False), "sumByGrain": (_sumByGrainLoop, False), "relabel": (_relabelLoop, False),
                 "fmcSeeds": (_fmcSeedsLoop, False), "loopSums": (_loopSumsLoop, False), "projectionLength": (_projectionLengthLoop, True),
-                "insideOutlines": (_insideOutlinesLoop, True), "closeSearch": (_closeSearchLoop, False), "opposite": (_oppositeLoop, True), "pairAngle": (_pairAngleLoop, True),
+                "insideOutlines": (_insideOutlinesLoop, True), "innerPaths": (_innerPathsLoop, False),
                 "hullChains": (_hullChainsLoop, False), "removeSlope": (_removeSlopeLoop, False), "edgePreserving": (_edgePreservingLoop, False)}
 
 
