@@ -147,9 +147,9 @@ print(f'Changes above 30 degrees when angle <= 105: {np.count_nonzero(isLargeSte
       f'of {np.count_nonzero(isLowerAngleStep)}')
 # -
 
-# The median step is about half a degree. Above 105 degrees, 8 of 129 adjacent steps turn
+# The median step is about half a degree. Above 105 degrees, 8 of 130 adjacent steps turn
 # the axis by more than 30 degrees, or about one in 16. At or below 105 degrees, only 1 of
-# 983 steps does so. Most abrupt changes in the map therefore lie on the darkest red
+# 1017 steps does so. Most abrupt changes in the map therefore lie on the darkest red
 # boundary runs. The printed counts quantify that visual association.
 #
 # The minimum angle remains stable when the minimizing representative changes, but the

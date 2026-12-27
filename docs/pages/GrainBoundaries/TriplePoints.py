@@ -237,8 +237,8 @@ mtexColorbar()
 # ## Technical Details
 #
 # A tuple of phase names in brackets selects triple points, MATLAB's
-# `tP('Forsterite','Forsterite')`. At MATLAB's default of 15 degrees the port finds 69
-# triple points, 15 of them between three forsterite grains, and 138 forsterite boundary
+# `tP('Forsterite','Forsterite')`. At MATLAB's default of 15 degrees the port finds 67
+# triple points, 15 of them between three forsterite grains, and 145 forsterite boundary
 # segments after the smoothing; the not indexed third of this map is closed by the
 # neighbouring grains, and `alpha` does not change the closing here, as
 # [Grain Reconstruction](GrainReconstruction.html) says.

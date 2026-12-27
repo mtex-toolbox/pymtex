@@ -126,6 +126,8 @@ Version 1.0.0 keeps version 2 of the license.
   `extrapolate` of `fill` and `smooth` no longer exists
 - `calcParent2Child` fits the orientation relationship to the best half of the child to child
   misorientations, `quantile=0.9` restores the former objective
+- `merge` removes the boundary between the merged grains instead of turning it into inner
+  boundary, so `reduceBoundary` and `smoothBoundary` give the merged grains smooth outlines
 - `quaternion.dot` has a sign. `rotation.dot` and `orientation.dot` are unchanged
 
 ### Corrections

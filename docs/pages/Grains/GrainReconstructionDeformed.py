@@ -276,7 +276,7 @@ hold(False)
 # -
 
 # The two reconstructions of the filtered map draw nearly the same boundaries. The threshold
-# with closing holds about 60 grains, the variational reconstruction about 65. They differ in
+# with closing holds about 60 grains, the variational reconstruction about 67. They differ in
 # a few boundaries, and in which ones depends on the noise.
 
 # ## Fast multiscale clustering
@@ -400,6 +400,6 @@ mtexTitle('cmaha = 3')
 # the variational reconstruction, the partitions of the region pixel for pixel as MATLAB's
 # (bench/calcgrains_ops.py). The noise of the simulated map is NumPy's, so the noisy, the
 # filtered and the clustered maps draw another set of the weaker boundaries than MATLAB's, as
-# the text says another run would; over three noises the filtered map holds 59 to 63 grains
-# with the closing and 64 to 69 by the variational reconstruction, for MATLAB's about 60 and
+# the text says another run would; over eight noises the filtered map holds 55 to 65 grains
+# with the closing and 62 to 73 by the variational reconstruction, for MATLAB's about 60 and
 # 67, and 77 percent of the pairs of the noisy map differ by more than 1.5 degrees.

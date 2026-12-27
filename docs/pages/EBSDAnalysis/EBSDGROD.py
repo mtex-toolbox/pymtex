@@ -80,7 +80,7 @@ grodAngle = angle(grod) / degree
 print(f'GROD angle: median {np.nanmedian(grodAngle):.2f} degree; maximum {np.nanmax(grodAngle):.1f} degree')
 # -
 
-# Half the measurements are within 1.70° of their grain mean and the worst reach 23.8°.
+# Half the measurements are within 1.71° of their grain mean and the worst reach 23.8°.
 # The large values are not scattered. They fill extended parts of grains and often end at
 # the inner boundaries.
 #
@@ -105,7 +105,7 @@ mtexColorbar(title='GOS in degree')
 print(f'GOS for {len(grains)} grains: median {np.nanmedian(GOS / degree):.2f} degree; maximum {np.nanmax(GOS / degree):.1f} degree')
 # -
 
-# Of the 377 grains the median spread is 0.84° and the largest 6.9°. The map is
+# Of the 375 grains the median spread is 0.85° and the largest 6.9°. The map is
 # not uniform. Some grains have much more internal orientation variation than their
 # neighbours, producing an order-of-magnitude spread.
 #
@@ -201,7 +201,7 @@ specimenDensityRange = h[0].get_clim()
 print(f'Specimen-frame axis density: {specimenDensityRange[0]:.2f} to {specimenDensityRange[1]:.2f} mrd')
 # -
 
-# This distribution runs from 0.25 to 6.28 times uniform. The same axes that
+# This distribution runs from 0.25 to 6.41 times uniform. The same axes that
 # were spread evenly over the crystal are strongly clustered in the specimen frame.
 # Loading is defined in this frame, which makes the clustering useful. Texture and a few
 # highly deformed grains can also produce maxima; the map below distinguishes those

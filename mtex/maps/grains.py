@@ -581,10 +581,10 @@ class grain2d(polygonSet):
 
     The pixel counts of the parts add up, the mean orientation is their mean weighted by the
     pixels (MATLAB's calcMeanOrientation, always done here) and GOS their weighted mean. The
-    boundary between the parts becomes inner boundary. The merged grains carry the ids of their
-    parts as childId, and the grains passed get parentId, the id of the merged grain each went
-    into, which MATLAB returns as a second output. MATLAB's merge at a triple point list,
-    grains.merge(tP), is not provided.
+    boundary between the parts is removed, the inner boundary the parts had stays with the merged
+    grain. The merged grains carry the ids of their parts as childId, and the grains passed get
+    parentId, the id of the merged grain each went into, which MATLAB returns as a second output.
+    MATLAB's merge at a triple point list, grains.merge(tP), is not provided.
 
     Input
       grains - grain2d
@@ -782,8 +782,8 @@ class grain2d(polygonSet):
       keep[sel] = np.asarray(o1.angle(o2)).reshape(-1) <= threshold
     return pairs[keep].astype(np.int64).reshape(-1, 2)
 
-  # the boundary of the merged grains: a segment between two grains that became one is
-  # inside one now; neighbours outside the selection keep ids above the merged ones
+  # the boundary and the inner boundary of the merged grains, without the segments between two
+  # grains that became one; neighbours outside the selection keep ids above the merged ones
   def _relabelBoundary(self, parent, n):
     gB, ib = self.boundary, self.innerBoundary
     # the new label of every id as a table: the parents, the ids outside after them in order
@@ -793,14 +793,10 @@ class grain2d(polygonSet):
     external = seen[(seen > 0) & ~np.isin(seen, self.id)]
     table[external] = n + 1 + np.arange(len(external))
     gid = table[gB.grainId]
-    outer = gid[:, 0] != gid[:, 1]
-
-    # the segments selected, with their new grain ids
-    def sub(sel):
-      return gB._with(F=gB.F[sel], grainId=gid[sel], ebsdId=gB.ebsdId[sel], phaseId=gB.phaseId[sel], misrotation=gB.misrotation.data[sel],
+    sel = gid[:, 0] != gid[:, 1]
+    merged = gB._with(F=gB.F[sel], grainId=gid[sel], ebsdId=gB.ebsdId[sel], phaseId=gB.phaseId[sel], misrotation=gB.misrotation.data[sel],
                       pixelDist=gB.pixelDist[sel])
-
-    return sub(outer), catBoundaries(sub(~outer), ib._with(grainId=table[ib.grainId]))
+    return merged, ib._with(grainId=table[ib.grainId])
 
   # ------------------------------------------------------------------ display
 
@@ -922,15 +918,6 @@ def _tightestTurn(edges, V, k, cand, used):
     if t > bestTurn:
       bestTurn, best = t, c
   return best
-
-
-def catBoundaries(a, b):
-  """two boundaries laid end to end, on the same vertices"""
-  if a.V is not b.V and not np.array_equal(a.V, b.V):
-    raise ValueError("the two boundaries do not share their vertices")
-  return a._with(F=np.concatenate([a.F, b.F]), grainId=np.concatenate([a.grainId, b.grainId]), ebsdId=np.concatenate([a.ebsdId, b.ebsdId]),
-                 phaseId=np.concatenate([a.phaseId, b.phaseId]), misrotation=np.concatenate([a.misrotation.data, b.misrotation.data]),
-                 pixelDist=np.concatenate([a.pixelDist, b.pixelDist]))
 
 
 __all__ = ["grain2d"]

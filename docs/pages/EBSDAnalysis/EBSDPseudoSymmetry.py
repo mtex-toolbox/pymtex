@@ -54,7 +54,7 @@ hold(False)
 # to connect every orientation with its reconstructed grain.
 #
 # At this scale the pseudo symmetry is invisible. The correction at the end of this page
-# moves 274 of the 152345 forsterite measurements, under two tenths of a percent, and it
+# moves 225 of the 152345 forsterite measurements, under two tenths of a percent, and it
 # does so in patches of a few dozen pixels sitting inside much larger host grains. The rest
 # of this page therefore finds those patches by their misorientation, and zooms into one of
 # them once they are known.

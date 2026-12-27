@@ -159,7 +159,7 @@ remainingSummary = {'minimumDensity': gbnd2.min()[0], 'maximumDensity': gbnd2.ma
 remainingSummary
 # -
 
-# The peak lies 5.6 degrees from the nearest tension-twin plane. The remaining
+# The peak lies 5.5 degrees from the nearest tension-twin plane. The remaining
 # distribution ranges from 0.84 to 1.09. These values quantify the visual contrast between
 # the panels.
 
@@ -193,8 +193,8 @@ twinGBCDSummary = {'peakDensity': twinPeak,
 twinGBCDSummary
 # -
 
-# The printed angular distance is 5.4 degrees, against 5.6 degrees for the angle-only
-# split, while the peak density rises from 1.32 to 1.97. Conditioning on the complete
+# The printed angular distance is 5.4 degrees, against 5.5 degrees for the angle-only
+# split, while the peak density rises from 1.32 to 1.98. Conditioning on the complete
 # misorientation sharpens the habit-plane result.
 
 # ## Three-dimensional data
@@ -369,7 +369,7 @@ sigma3GBCDSummary
 # integral equation of the section and agrees with MATLAB's to the digit, or with the
 # `nonneg` and `bump` kernels. The crystal GBND takes the symmetry of the phase, as the
 # numbers of the page require: without it the peak lies 8.4 degrees from the twin plane.
-# The high-angle GBND peaks at 1.3217, 5.61 degrees from the twin plane, for MATLAB's
-# 5.6. The tension-twin GBCD peaks at 1.97, 5.4 degrees from the twin plane, where
-# MATLAB's lies 2.8 degrees from it; the difference is open. The three-dimensional half gives
+# The high-angle GBND peaks at 1.3228, 5.52 degrees from the twin plane, as MATLAB's. The
+# tension-twin GBCD peaks at 1.98, 5.4 degrees from the twin plane, where MATLAB's peaks at
+# 1.90, 2.7 degrees from it; the difference is open. The three-dimensional half gives
 # MATLAB's numbers. MATLAB's tables are dictionaries here.

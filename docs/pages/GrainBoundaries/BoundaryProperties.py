@@ -191,7 +191,7 @@ mtexColorbar(title='axis-to-mean-trace angle (°)')
 
 # The flicker is suppressed, so nearby segments on one boundary now carry similar colours.
 # The values differ from boundary to boundary, which is the information the flicker was
-# hiding. The median angle is 43.3 degrees, and 10.9 percent of the segments lie below 20
+# hiding. The median angle is 43.2 degrees, and 11.0 percent of the segments lie below 20
 # degrees. The misorientation axes are therefore mostly not aligned with the traces in
 # this section.
 
@@ -274,7 +274,7 @@ mtexColorbar(title='segments per component')
 numTwinComponents = np.max(gBTwin.componentId)
 print(f'twin segments {len(gBTwin)}, components {numTwinComponents}')
 
-# The 1653 selected segments form 54 components. A twin lamella crossing a grain is one
+# The 1649 selected segments form 55 components. A twin lamella crossing a grain is one
 # long component. A few isolated segments that happen to meet the twin criterion form a
 # short component, which is why component labels are useful.
 
@@ -308,10 +308,10 @@ mtexColorbar(title='component straightness')
 # -
 
 # Straight components are red, while meandering or branched components are blue. The
-# values reach 0.97 and have a median of 0.65.
+# values reach 0.97 and have a median of 0.67.
 #
 # Define a large component here as one containing more than 50 segments. The 13 large
-# components have a median of 0.47, compared with 0.68 for the rest. A large component in
+# components have a median of 0.47, compared with 0.70 for the rest. A large component in
 # this map is often several lamellae meeting inside one grain, rather than one long
 # straight lamella.
 
@@ -353,9 +353,10 @@ print(f'{np.max(straightness):>10.5f}{np.median(straightness):>10.5f}{np.count_n
 # ## Technical Details
 #
 # `grains['id', 9]` addresses a grain by its id, MATLAB's `grains('id', 9)`. The inclusion
-# the page follows is grain 4 inside grain 42 in MATLAB's reconstruction and grain 9 inside
-# grain 1 here; the two segmentations number their grains differently. `ebsd['id', M]` returns one measurement per entry of the matrix `M`, in its
-# shape, so the two columns of `ebsdId` are the two sides of every segment.
+# the page follows is grain 4 inside grain 40 in MATLAB's reconstruction and grain 9 inside
+# grain 1 here; the two segmentations number their grains differently. `ebsd['id', M]`
+# returns one measurement per entry of the matrix `M`, in its shape, so the two columns of
+# `ebsdId` are the two sides of every segment.
 # The two sides of a segment are its grains in the order of their ids, so the misorientation
 # of the first segment of the inclusion runs from the host to the inclusion here and is the
 # inverse of MATLAB's. `ebsd['id', M]` lists its rows in the shape of `M`, row by row,

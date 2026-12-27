@@ -226,11 +226,3 @@ mtexColorbar()
 #   Ultramicroscopy 111 (2011), 1720-1733.
 # * [ISO 13067:2020](https://www.iso.org/standard/74309.html) specifies EBSD procedures for
 #   measuring average grain size from two-dimensional sections.
-
-# ## Technical Details
-#
-# `calcGrains(ebsd, angle=10*degree, minPixel=5)` gives 5, 489, 208 and 167 notIndexed,
-# forsterite, enstatite and diopside grains and 35924 boundary segments where MATLAB has 9,
-# 489, 208, 167 and 35402; a small difference in the segmentation remains, as on the other
-# forsterite pages. The 262 forsterite grains above 100 pixels agree, with 142954 pixels for
-# MATLAB's 142951.
