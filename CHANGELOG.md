@@ -4,8 +4,8 @@
 
 The version number now follows MTEX for MATLAB. The first two numbers name the MATLAB release
 whose functions the package follows, the third counts the Python releases. 7.3.0 is the
-release after 1.0.0. The criterion `gbcVariational`, the moving least squares functions
-`S2FunMLS` and `SO3FunMLS` and the surface meshes of DREAM.3D are in MATLAB only.
+release after 1.0.0. The moving least squares functions `S2FunMLS` and `SO3FunMLS` and the
+surface meshes of DREAM.3D are in MATLAB only.
 
 ### Parent grains from the agreement of neighbours
 
@@ -43,6 +43,19 @@ energy minimisation, arXiv (2026).
 `mergeSimilar(minPixel=25)` removes the noise between the parent grains and lets the
 neighbouring grains grow over it, so a parent grain cut by a scratch becomes one grain.
 
+### Grains in deformed material
+
+The criterion `gbcVariational` finds the grains that minimise the length of the boundaries
+against the orientation jumps they leave inside the grains. It keeps a grain bent by an
+orientation gradient in one piece and draws a boundary smeared over two or three pixels once:
+
+```python
+grains = calcGrains(ebsd, variational=1.5 * degree, minPixel=10)
+```
+
+[Grain Reconstruction in Deformed Microstructures](https://mtex-toolbox.github.io/GrainReconstructionDeformed_py.html)
+compares it with the threshold angle and with fast multiscale clustering.
+
 ### Pores, pockets, cracks and voids
 
 `calcGrains` tells the notIndexed regions apart that `alpha` leaves open: a pore lies inside
@@ -57,6 +70,8 @@ grains = calcGrains(ebsd, alphaCrack=15)
 
 `classifyNotIndexed` returns the kind of every pixel and a table of the regions, and
 `calcGrains(ebsd, kinds=kinds)` takes the classification back, edited or not.
+`classifyNotIndexed(ebsd, minPixel=5)` removes the grains below five pixels first, as
+`calcGrains` does.
 `delaunay=True` closes the gaps by the alpha complex of the indexed pixels.
 [Cracks and Pores](https://mtex-toolbox.github.io/GrainReconstructionCracks_py.html) shows the
 kinds on `mtexdata('peridotite')`.
