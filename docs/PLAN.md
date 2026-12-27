@@ -412,7 +412,7 @@ against the geometry API, each by a separate agent.
 
 ## 11. Release
 
-Decided 2026-09-27: MTEX for Python is GPL-2.0, as MTEX for MATLAB; the distribution is `mtex` on
+MTEX for Python is GPL-3.0-or-later, as MTEX for MATLAB; the distribution is `mtex` on
 PyPI (the name is free, as is `pymtex`), for Python 3.12 or later, NumPy's support window; the
 extras are `numba`, `io`, `plot`, `plot3d`, `wizard` and `all`. finufft, the one compiled
 dependency, has wheels for Linux x86_64, macOS arm64 and Windows, not for Linux aarch64 or macOS

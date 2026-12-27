@@ -161,10 +161,10 @@ numParentGrains
 #
 # ## The tolerance
 #
-# Two parent orientations agree if their misorientation angle is well below the `tolerance`, 5
-# degrees by default. It is the one option that may need adjusting to the map. It has to exceed
-# the scatter between the child grains of one parent grain, which the job summary lists as
-# `c2c fit`.
+# Two parent orientations agree if their misorientation angle is well below the tolerance `tol`,
+# 5 degrees by default. It is the one option that may need adjusting to the map. It has to
+# exceed the scatter between the child grains of one parent grain, which the job summary lists
+# as `c2c fit`.
 
 # +
 tolerance = np.array([3, 5, 7]) * degree
@@ -173,7 +173,7 @@ numParentGrains = np.zeros(3, dtype=int)
 for k in range(3):
 
   jobS = parentGrainReconstructor(ebsd, grains, job.p2c)
-  jobS.calcParentFromNeighborEnergy(tolerance=tolerance[k])
+  jobS.calcParentFromNeighborEnergy(tol=tolerance[k])
   medianAgreement[k] = np.nanmedian(jobS.grains.prop['agreement'])
 
   jobS.mergeSimilar(threshold=2.5 * degree, minPixel=25, alpha=12)

@@ -148,5 +148,6 @@ A fresh installation has no file and draws with y down (`y↓→x`). The environ
 
 ## Licence
 
-MTEX is free software under the GNU General Public License, version 2; see `LICENSE`.
+MTEX is free software under the GNU General Public License, version 3 or any later version;
+see `LICENSE`.
 The MATLAB toolbox is at [mtex-toolbox/mtex](https://github.com/mtex-toolbox/mtex).

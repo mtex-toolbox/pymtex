@@ -5,6 +5,7 @@ import pytest
 
 from mtex import CSL, calcGrains, degree, mtexdata, orientation, parentGrainReconstructor, setMTEXpref, getMTEXpref
 from mtex.geometry.kernels import bestDot, qconj, qmul
+from mtex.maps.consensus import agreementMatrix
 
 _CROP = {}
 

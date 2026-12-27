@@ -28,7 +28,7 @@ from .grain3d import grain3d
 
 def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPixel=1, alpha=None, alphaPore=np.inf, alphaPocket=None,
                alphaCrack=0, kinds=None, delaunay=False, removeQuadruplePoints=True, mcl=None, fmc=None, verbose=False, backend=None,
-               grainId=False, straighten=True, closeInnerBoundary=False):
+               grainId=False, straighten=True, closeInnerBoundary=False, variational=None, share=None):
   """the grains of a map, the pixels joined across every boundary the criterion keeps; MATLAB's
   grain reconstruction from 2d and 3d EBSD data
 
@@ -39,6 +39,7 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
     grains = calcGrains(ebsd, criterion=gbcAngle(10*degree, byPhase={'Enstatite': 5*degree}))  # a threshold per phase
     grains = calcGrains(ebsd, criterion=gbcSoft(10*degree, 2*degree), mcl=(1.4, 4))  # a soft threshold and Markov clustering
     grains = calcGrains(ebsd, fmc=1.5, minPixel=10)            # fast multiscale clustering
+    grains = calcGrains(ebsd, variational=1.5*degree, minPixel=10)  # boundary length against orientation jumps
     grains = calcGrains(ebsd, grainId=True)                    # the grains stored with the map
     grains = calcGrains(ebsd, angle=1.5*degree, closeInnerBoundary=True)  # subgrains split along open inner boundaries
 
@@ -103,6 +104,11 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
         with a soft criterion it merges grains a hard threshold would split (map of the plane)
     fmc - fast multiscale clustering with the sharpness cmaha, larger giving more grains;
         gbcFMC as the criterion takes its other parameters (map of the plane)
+    variational - the grains as the minimiser of boundary length against the orientation jumps
+        of the uncut pairs, the jump delta at which a boundary pays for its length, see
+        gbcVariational (map of the plane)
+    share - the least share of a closed boundary that jumps by the variational delta, within
+        (0.5, 1], 0.6 by default (map of the plane)
     verbose - report the cluster hierarchy of fast multiscale clustering
     backend - 'numba' or 'numpy', the loops of the decomposition and the segmentation; by
         default the preference 'kernels' (map of the plane)
@@ -151,11 +157,11 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
     angle, grainId = DEFAULT_ANGLE, True
   if not isinstance(ebsd, EBSD3):
     return _calcGrains2d(ebsd, angle, threshold, criterion, minPixel, alpha, alphaPore, alphaPocket, alphaCrack, kinds, delaunay,
-                         removeQuadruplePoints, mcl, fmc, verbose, backend, grainId, straighten, closeInnerBoundary)
+                         removeQuadruplePoints, mcl, fmc, verbose, backend, grainId, straighten, closeInnerBoundary, variational, share)
   planar = {"alpha": alpha is not None, "alphaPore": alphaPore != np.inf, "alphaPocket": alphaPocket is not None, "alphaCrack": alphaCrack != 0,
             "kinds": kinds is not None, "delaunay": delaunay, "straighten": straighten is not True, "removeQuadruplePoints": removeQuadruplePoints is not True,
-            "mcl": mcl is not None, "fmc": fmc is not None, "verbose": verbose, "backend": backend is not None,
-            "closeInnerBoundary": closeInnerBoundary is not False and closeInnerBoundary is not None}
+            "mcl": mcl is not None, "fmc": fmc is not None, "variational": variational is not None, "share": share is not None, "verbose": verbose,
+            "backend": backend is not None, "closeInnerBoundary": closeInnerBoundary is not False and closeInnerBoundary is not None}
   if any(planar.values()):
     raise TypeError(f"calcGrains of a map of volumes takes no {', '.join(k for k, v in planar.items() if v)}")
   return _calcGrains3d(ebsd, angle, threshold, criterion, minPixel, grainId)

@@ -120,6 +120,21 @@ def _mclLinks(n, p1, p2, connect, join, mcl):
   return M.row[keep], M.col[keep], ~linked
 
 
+def matlabRank(ebsd):
+  """the rank of every measurement in MATLAB's order of the map: column by column of the lattice,
+  along each column by row, as MATLAB stores a gridded map; the order of the list without a lattice"""
+  n = ebsd.size
+  l = ebsd.lattice
+  if l is None or len(l.ij) != n:
+    return np.arange(n)
+  i, j = l.ij[:, 0].astype(np.int64), l.ij[:, 1].astype(np.int64)
+  # a hexagonal row starts half a step further along every second row
+  col = i + j // 2 if l.shape == "hexagonal" else i
+  rank = np.empty(n, dtype=np.int64)
+  rank[np.lexsort((j, col))] = np.arange(n)
+  return rank
+
+
 def relabel(raw, hasCell, backend=None):
   """the grains numbered from 1 in order of the first measurement of their component, over the
   measurements that have a cell"""

@@ -1,9 +1,9 @@
 [project]
 name = "mtex"
-version = "1.0.0"
+version = "7.3.0"
 description = "MTEX, the crystallographic texture analysis toolbox, in Python"
 readme = "README.md"
-license = "GPL-2.0-only"
+license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 authors = [{ name = "Ralf Hielscher" }]
 keywords = ["texture", "crystallography", "EBSD", "orientation", "ODF", "pole figure", "materials science"]

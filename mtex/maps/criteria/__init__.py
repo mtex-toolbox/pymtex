@@ -35,8 +35,8 @@ class grainBoundaryCriterion:
   # a criterion that removes the regions below minPixel itself is handed the value by
   # setMinPixel, and calcGrains skips its own cull
   handlesMinPixel = False
-  # a criterion that answers for each pair on its own is asked about the diagonal pairs of the
-  # quadruple points; one that clusters the whole map is not, and the quadruple points stay
+  # a criterion that labels the whole map answers no single pair on its own, and calcGrains leaves
+  # the quadruple points, whose diagonal pairs it would ask about, as they are
   evaluatesPairs = True
 
   def evaluate(self, ebsd, i, j):

@@ -94,3 +94,13 @@ def test_labels_count_from_one_in_the_order_values_first_appear():
   from mtex.maps.segment import _firstAppearanceLabels
   labels, n = _firstAppearanceLabels(np.array([7, 3, 7, 9, 3]))
   assert np.array_equal(labels, [1, 2, 1, 3, 2]) and n == 3 and labels.dtype == np.int32
+
+
+def test_matlabRank_takes_a_square_map_column_by_column():
+  from mtex import EBSD, phaseList, crystalFrame, rotation, zvector
+  from mtex.maps.segment import matlabRank
+  i, j = np.meshgrid(np.arange(4), np.arange(3), indexing="xy")
+  pos = np.stack([i.reshape(-1), j.reshape(-1), np.zeros(12)], axis=-1).astype(float)
+  e = EBSD(pos, rotation.byAxisAngle(zvector, np.zeros(12)), np.ones(12, dtype=np.int8), phaseList(crystalFrame("m-3m")))
+  order = np.argsort(matlabRank(e))
+  assert np.array_equal(pos[order, 0], np.repeat(np.arange(4.0), 3)) and np.array_equal(pos[order, 1], np.tile(np.arange(3.0), 4))

@@ -1,7 +1,10 @@
 # the surfaces of 3D grains smoothed, reduced and refined, against MATLAB master
 # (bench/matlab/probe_smoothing3d.m)
 
+from types import SimpleNamespace
+
 import numpy as np
+from scipy.sparse import csr_array, identity
 
 from mtex import EBSD3square, calcGrains, crystalFrame, degree, phaseList, reduceBoundary, refineBoundary, rotation
 from mtex import smoothBoundary, taubinFilter, vector3d
@@ -28,6 +31,14 @@ def test_a_plane_boundary_stays_where_it_is():
   f = refineBoundary(g)
   assert len(f.boundary) == 4 * len(g.boundary) and np.allclose(f.volume, g.volume)
   assert np.allclose(reduceBoundary(g, quadric=True).volume, g.volume)
+
+
+def test_the_compiled_steps_move_all_three_coordinates():
+  V = np.random.default_rng(0).normal(size=(50, 3))
+  L = identity(50, format="csr") - csr_array(np.roll(np.eye(50), 1, 0) + np.roll(np.eye(50), -1, 0)) / 2
+  net = SimpleNamespace(laplacian=lambda: L, fixed=np.arange(50) < 5)
+  F = taubinFilter(3)
+  assert np.allclose(F.smooth(V, net, 1), F.smooth(V, net, 1, project=lambda x: x))
 
 
 def test_IN100_as_MATLAB_smooths_it(in100):

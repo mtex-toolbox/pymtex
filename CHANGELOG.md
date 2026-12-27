@@ -1,6 +1,140 @@
 # MTEX for Python release notes
 
-## 1.0.0 (unreleased)
+## 7.3.0 (unreleased)
+
+The version number now follows MTEX for MATLAB. The first two numbers name the MATLAB release
+whose functions the package follows, the third counts the Python releases. 7.3.0 is the
+release after 1.0.0. The moving least squares functions `S2FunMLS` and `SO3FunMLS` and the
+surface meshes of DREAM.3D are in MATLAB only.
+
+### Parent grains from the agreement of neighbours
+
+`calcParentFromNeighborEnergy` transforms all child grains in one step. Every child grain
+takes the parent orientation on which it agrees with most of its neighbours, and the parent
+orientation may turn slowly within a parent grain. With `twin` the annealing twins of the
+parent are kept apart, and `calcTwinPixels` then lets every pixel choose between host and
+twin, so that a twin boundary can run straight through child grains:
+
+```python
+job = parentGrainReconstructor(ebsd, grains)
+job.p2c = orientation.KurdjumovSachs(job.csParent, job.csChild)
+job.calcParent2Child()
+
+job.calcParentFromNeighborEnergy(twin=CSL(3, job.csParent))
+job.calcTwinPixels(alpha=12)
+job.mergeSimilar(threshold=2.5 * degree, minPixel=25, alpha=12)
+parentEBSD = job.calcParentEBSD()
+```
+
+`alpha` is the one `calcGrains` was called with. On the 340 000 pixels of
+`mtexdata('martensite')` the reconstruction takes well under a minute on a desktop computer.
+
+### Parent grains with one host orientation
+
+`calcParentFromRegionEnergy` divides the child grains into regions that share one host
+orientation, weighing how well every child grain fits its host against the length of the
+boundaries between the regions. It suits parent grains of uniform orientation
+and takes much longer than the neighbour energy.
+`calcEnergyReliability` gives every child grain the probability that its parent orientation is
+right up to a twin, and `calcParentGrainsPixel` returns the parent grains with their host and
+twin domains. Both energies are introduced in R. Hielscher, Parent grain reconstruction by
+energy minimisation, arXiv (2026).
+
+`mergeSimilar(minPixel=25)` removes the noise between the parent grains and lets the
+neighbouring grains grow over it, so a parent grain cut by a scratch becomes one grain.
+
+### Grains in deformed material
+
+The criterion `gbcVariational` finds the grains that minimise the length of the boundaries
+against the orientation jumps they leave inside the grains. It keeps a grain bent by an
+orientation gradient in one piece and draws a boundary smeared over two or three pixels once:
+
+```python
+grains = calcGrains(ebsd, variational=1.5 * degree, minPixel=10)
+```
+
+[Grain Reconstruction in Deformed Microstructures](https://mtex-toolbox.github.io/GrainReconstructionDeformed_py.html)
+compares it with the threshold angle and with fast multiscale clustering.
+
+### Pores, pockets, cracks and voids
+
+`calcGrains` tells the notIndexed regions apart that `alpha` leaves open: a pore lies inside
+one grain, a pocket between several grains, a crack is long and narrow with grains on both
+sides, and a void touches the edge of the map. Each kind is closed with a radius of its own,
+`alphaPore`, `alphaPocket` and `alphaCrack`. By default a pore becomes part of its grain, a
+crack stays open and a pocket closes with `alpha`. To bridge the cracks up to 30 pixels wide:
+
+```python
+grains = calcGrains(ebsd, alphaCrack=15)
+```
+
+`classifyNotIndexed` returns the kind of every pixel and a table of the regions, and
+`calcGrains(ebsd, kinds=kinds)` takes the classification back, edited or not.
+`classifyNotIndexed(ebsd, minPixel=5)` removes the grains below five pixels first, as
+`calcGrains` does.
+`delaunay=True` closes the gaps by the alpha complex of the indexed pixels.
+[Cracks and Pores](https://mtex-toolbox.github.io/GrainReconstructionCracks_py.html) shows the
+kinds on `mtexdata('peridotite')`.
+
+### Grain boundaries
+
+- a boundary through a closed notIndexed region is drawn as the shortest line the region
+  allows, `straighten=False` draws it along the bisectors between the measured pixels
+- four pixels that meet in a point form two triple points a quarter of a pixel apart, and the
+  diagonal pair that merges two grains is joined; `removeQuadruplePoints=False` keeps the point
+- `closeInnerBoundary=True` continues every boundary that stops inside a grain to the next
+  boundary, for the subgrain walls of deformed material
+- `smoothBoundary(grains)` removes the pixel staircase with its default settings, keeps every
+  measured pixel on its side of the boundary and gives every grain its measured area back
+- `refineBoundary` keeps the shape and the length of the boundary
+
+### Filling and denoising
+
+`fill` and `smooth` treat a pixel missing from the map like a notIndexed one, and
+`fill(ebsd, mask=mask)` restricts the filling to a mask. `smooth(ebsd, fixed=mask)` keeps the
+orientations of the pixels in the mask.
+
+### Import and the import wizard
+
+- Oxford `.h5oina` phases stored without a valid space group take their stored Laue class
+- EDAX HDF5 maps on a hexagonal grid load as hexagonal maps
+- EMSphInx phases without a name are named after their master pattern file, and DREAM.3D
+  phases take their names and lattice constants from the file
+- the wizard has a light and a dark scheme, lists every phase of the file, and its pole figure
+  directions can be edited
+
+### Function reference
+
+Every public function and class has a help text with its calling forms, inputs, outputs and
+keywords, and a page in the
+[function reference](https://mtex-toolbox.github.io/FunctionReference_py.html).
+
+### Licence
+
+MTEX is now licensed under the GNU General Public License, version 3 or any later version.
+Version 1.0.0 keeps version 2 of the license.
+
+### Changes that may affect existing scripts
+
+- `calcGrains` fills the pores inside a grain and removes quadruple points by default, which
+  changes grain numbers and sizes on most maps. `alphaPore=0` keeps the pores as notIndexed
+  grains, `removeQuadruplePoints=False` keeps the quadruple points. With the default settings
+  `calcGrains` takes up to twice as long as in 1.0.0
+- the second argument of `smoothBoundary` is the number of smoothing steps, by default 20
+  instead of 1. The keywords `moveTriplePoints` and `refine` no longer exist
+- `smooth` fills the notIndexed pixels by default, `fill=False` leaves them. The keyword
+  `extrapolate` of `fill` and `smooth` no longer exists
+- `calcParent2Child` fits the orientation relationship to the best half of the child to child
+  misorientations, `quantile=0.9` restores the former objective
+- `quaternion.dot` has a sign. `rotation.dot` and `orientation.dot` are unchanged
+
+### Corrections
+
+- `volume` and `fibreVolume` count every orientation once, also where the symmetric copies of
+  the ball or the fibre overlap
+- `findByLocation` searches by a tree instead of scanning the map for every position
+
+## 1.0.0 (13 October 2026)
 
 ### MTEX comes to Python
 
@@ -16,45 +150,6 @@ Julia port. The comparisons also uncovered bugs in MATLAB, improving the toolbox
 alongside the Python implementation, and they caught defects of the port itself before
 the release, such as a 30 degree turn of hexagonal maps converted between `.ctf` and
 `.ang`.
-
-### Pores, pockets, cracks and voids
-
-`calcGrains` sorts the notIndexed regions wider than the closing into kinds and closes each
-kind with a radius of its own: `alphaPore`, `alphaPocket` and `alphaCrack` replace `alpha` on
-the cells of their kind. By default a pore, a region enclosed by one grain, is filled whole and
-becomes part of that grain, a crack stays open where `alpha` would have bridged it, and a
-pocket between several grains closes with `alpha` as before, so `calcGrains(ebsd, alphaCrack=15)`
-bridges the cracks up to 30 pixels wide and `alphaPore=0` keeps the pores as notIndexed grains.
-A closing that cuts a region apart leaves pieces of another kind, so the regions left open are
-classified again until nothing changes: a chamber the crack closing cuts off inside one grain is
-a pore and filled. `classifyNotIndexed(ebsd)` takes the same radii and returns the kind of every
-pixel, the kind of the last region it was open in, and a table of the regions, and
-`calcGrains(ebsd, kinds=kinds)` takes the classification back, edited or not. The reach of the
-cells across a filled region is measured after the closing, so a crack bridged whole tiles, and
-a grain whose boundary does not close is named in an error. `calcGrains(ebsd, delaunay=True)`
-fills the gaps by the alpha complex of the indexed pixels instead of the closing with a disk,
-exact where the closing is a raster approximation, with a circumradius bound of 2.2 by
-default. The port follows MTEX's `calcGrains` and is checked against it on the peridotite
-map, grain by grain and pixel by pixel (`bench/calcgrains_ops.py`); the map,
-`mtexdata('peridotite')`, is new, and the page [Cracks and Pores](https://mtex-toolbox.github.io/GrainReconstructionCracks_py.html)
-shows the kinds on it.
-
-### Quadruple points resolved, small grains kept whole
-
-Two pixels of one orientation that touch only at a corner share no boundary segment, so the
-criterion never compared them and each was a grain of its own. `calcGrains` now splits every
-point where four boundary segments meet into two triple points by default, joining the diagonal
-pair whose pixels the criterion connects and that lie in two grains, so that the grains merge;
-a point where neither diagonal passes the criterion stays. The two triple points sit a quarter
-of a pixel apart, so the joined pixels meet along a neck rather than a pinch and no segment of
-zero length remains. `removeQuadruplePoints=False` keeps the four-way contacts. On MTEX's sample
-maps this gives MATLAB develop's grains pixel for pixel: forsterite 3102 to 2855 grains, twins at
-15 degree 121 to 95, csl 885 to 841.
-
-`smoothBoundary` gives every grain its measured area back after the filter, since the Taubin
-pairs shrink a loop of few vertices to a fraction, and keeps every vertex of a grain of fewer
-than 14 boundary vertices through the simplification, as `simplifyBoundary` does. A grain of a
-few pixels ends within a few percent of the area it was measured with.
 
 ### Faster grain reconstruction
 
