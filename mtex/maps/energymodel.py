@@ -37,10 +37,10 @@ def _intoCell(q, G):
   return qmul(q, G[k])
 
 
-# the misorientations M of a host to itself and its twins, byId with the twins of these twins as well,
-# so that the member with twinId t of a host h is h byId[t]; the twins are the conjugates s t inv(s) of
-# the twin distinct up to the symmetry of the host, in the order MTEX enumerates the group
 def twinMembers(twin, G):
+  """the misorientations M of a host to itself and its twins, byId with the twins of these twins as well,
+  so that the member with twinId t of a host h is h byId[t]; the twins are the conjugates s t inv(s) of
+  the twin distinct up to the symmetry of the host, in the order MTEX enumerates the group"""
   I = np.array([[1.0, 0, 0, 0]])
   if twin is None:
     return I, I

@@ -111,6 +111,7 @@ def calcParentFromRegionEnergy(job, twin=None, boundaryCost=8, freeZone=2 * degr
     localHost - the parent orientation varies within a family, see above
     verbose - report the scale of every pass
   References
+    R. Hielscher, Parent grain reconstruction by energy minimisation, arXiv (2026)
     H. Isack, Y. Boykov, Energy-based geometric multi-model fitting, International Journal of
         Computer Vision 97 (2012) 123-147
     Y. Boykov, O. Veksler, R. Zabih, Fast approximate energy minimization via graph cuts, IEEE
@@ -205,6 +206,7 @@ def calcTwinPixels(job, radius=2, penalty=0.5, traceWeight=1 / 8, scale=1, **opt
   calcTwinPixels
 
     job.calcParentFromRegionEnergy(twin=CSL(3, job.csParent)); job.calcTwinPixels()
+    job.calcTwinPixels(alpha=12)                                        # the alpha of calcGrains
     parentEBSD = job.calcParentEBSD()
     grains, parentEBSD = job.calcParentGrainsPixel()
 
@@ -228,7 +230,8 @@ def calcTwinPixels(job, radius=2, penalty=0.5, traceWeight=1 / 8, scale=1, **opt
   A child grain whose pixels take different members is cut along them, and every piece takes the
   host of the grain turned to its member as parent orientation. The pieces are the child grains of
   the job from then on, with new ids, in job.grains, job.grainsPrior and job.ebsdPrior, and
-  job.revert does not join them. Run it before the grains are merged.
+  job.revert does not join them. Run it before the grains are merged. The outlines of all grains are
+  drawn anew, so it takes the keywords of the calcGrains the grains are from, alpha above all.
 
   Input
     job - parentGrainReconstructor after an energy reconstruction with a twin, on a map on a square
@@ -244,9 +247,8 @@ def calcTwinPixels(job, radius=2, penalty=0.5, traceWeight=1 / 8, scale=1, **opt
     traceWeight - the cost of a host-twin boundary along the trace, relative to lambda (1/8)
     scale - the scale k of the misfit after the neighbour energy (1); after the region energy the
         scale it measured
-    alpha - as in the calcGrains the grains are from, since the outlines of all grains are drawn
-        anew (3.1), as every other option of it
   References
+    R. Hielscher, Parent grain reconstruction by energy minimisation, arXiv (2026)
     Y. Boykov, O. Veksler, R. Zabih, Fast approximate energy minimization via graph cuts, IEEE
         Transactions on Pattern Analysis and Machine Intelligence 23 (2001) 1222-1239
     Y. Boykov, V. Kolmogorov, Computing geodesics and minimal surfaces via graph cuts, ICCV 2003
@@ -401,9 +403,11 @@ def calcParentGrainsPixel(job, maxFit=3.5 * degree, angle=degree, minPixel=10, a
     grains, ebsd = job.calcParentGrainsPixel(maxFit=3.5*degree, alpha=12)
 
   After calcTwinPixels every grain of a family is on its host or on one of its twins. Every pixel
-  takes the orientation of that member, and connected pixels within the angle form a parent grain. Pixels whose child orientation fits the relationship worse than
-  maxFit (the fit of calcParentEBSD), and parent pixels without orientation, are notIndexed; the
-  closing of calcGrains fills them, and straighten draws the boundaries straight through them.
+  takes the orientation of that member, and connected pixels within the angle form a parent grain.
+  Pixels whose child orientation fits the relationship worse than maxFit (the fit of
+  calcParentEBSD), and parent pixels without orientation, are notIndexed; the closing of calcGrains
+  fills them, and straighten draws the boundaries straight through them. Every other keyword goes
+  to calcGrains, such as alphaCrack or straighten.
 
   Input
     job - parentGrainReconstructor with families, after calcTwinPixels or calcParentFromRegionEnergy
@@ -414,8 +418,9 @@ def calcParentGrainsPixel(job, maxFit=3.5 * degree, angle=degree, minPixel=10, a
         unassigned
   Keywords
     maxFit - the fit to the relationship above which a pixel is notIndexed (3.5 degree)
-    angle, minPixel, alpha - of calcGrains (1 degree, 10, 12); every other keyword goes to
-        calcGrains, alphaCrack or straighten say
+    angle - the threshold angle of calcGrains (1 degree)
+    minPixel - the smallest grain of calcGrains (10)
+    alpha - the closing of calcGrains (12)
   See also
     parentGrainReconstructor.calcTwinPixels, parentGrainReconstructor.calcParentEBSD"""
   from .calcgrains import calcGrains

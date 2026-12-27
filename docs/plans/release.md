@@ -1,6 +1,6 @@
 # Roadmap to 1.0.0
 
-The decisions are in `docs/PLAN.md` section 11: GPL-2.0, `mtex` on PyPI, Python 3.12 or later,
+The decisions are in `docs/PLAN.md` section 11: GPL-3.0-or-later, `mtex` on PyPI, Python 3.12 or later,
 the pages on mtex-toolbox.github.io beside MATLAB's. This note orders what is left, as of
 2026-09-27. Each step ends in something that can be checked.
 

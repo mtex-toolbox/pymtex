@@ -1500,14 +1500,11 @@ def _laplaceStepsLoop(V, indptr, indices, data, free, rates, cid, V0, cs, sn, h,
   for r in range(rates.shape[0]):
     rate = rates[r]
     for i in prange(V.shape[0]):
-      if free[i]:
-        s0, s1 = 0.0, 0.0
+      for d in range(V.shape[1] if free[i] else 0):
+        s = 0.0
         for jj in range(indptr[i], indptr[i + 1]):
-          s0 += data[jj] * cur[indices[jj], 0]
-          s1 += data[jj] * cur[indices[jj], 1]
-        nxt[i, 0], nxt[i, 1] = cur[i, 0] + rate * s0, cur[i, 1] + rate * s1
-      else:
-        nxt[i, 0], nxt[i, 1] = cur[i, 0], cur[i, 1]
+          s += data[jj] * cur[indices[jj], d]
+        nxt[i, d] = cur[i, d] + rate * s
     for k in prange(cid.shape[0]):
       i = cid[k]
       x0, x1 = nxt[i, 0] - V0[k, 0], nxt[i, 1] - V0[k, 1]
