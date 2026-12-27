@@ -109,6 +109,32 @@ def test_S7_minPixel_culls_and_segments_again():
   assert (~e.isIndexed).sum() + given.sum() == 25 and np.all(e.isIndexed.reshape(-1)[given])
 
 
+def test_a_grain_below_minPixel_is_culled_under_a_criterion_that_handles_minPixel():
+  # two pixels of a second phase in a grain: the criterion has no pair of their phase to join them
+  # to, so they come out a grain of two pixels, which the cull marks notIndexed, as MATLAB's loop
+  from mtex import gbcFMC
+  e = blockMap(SQ3, 2, 6, step=0)
+  ph = e.phaseId.copy().reshape(-1)
+  ph[[38, 39]] = 2
+  e = EBSD(e.pos, e.rotations, ph, phaseList([CS, crystalFrame("6/mmm", mineral="hex")]))
+  assert np.any(calcGrains(e.copy(), gbcFMC(3)).numPixel == 2)
+  g = calcGrains(e, fmc=3, minPixel=5)
+  assert np.all(g.numPixel[g.isIndexed] >= 5)
+
+
+def test_a_criterion_that_labels_the_whole_map_keeps_the_quadruple_points():
+  # four quadrants meeting at the centre, the two on one diagonal 3 degrees apart: a criterion
+  # that answers every pair on its own joins them across the point, one labelling the whole map
+  # is not asked about the diagonal pairs
+  class whole(gbcAngle):
+    evaluatesPairs = False
+  i, j = np.meshgrid(np.arange(4), np.arange(4), indexing="xy")
+  i, j = i.reshape(-1), j.reshape(-1)
+  om = np.where(j < 2, np.where(i < 2, 0.0, 30.0), np.where(i < 2, 60.0, 3.0))
+  e = EBSD(np.stack([i, j, 0 * i], axis=-1).astype(float), rotation.byAxisAngle(zvector, om * degree), np.ones(16, dtype=np.int8), phaseList(CS))
+  assert len(calcGrains(e.copy(), gbcAngle(10 * degree))) == 3 and len(calcGrains(e, whole(10 * degree))) == 4
+
+
 def test_S9_a_filled_hole_is_absorbed_a_boundary_through_it_is_not():
   n = 30
   i, j = np.meshgrid(np.arange(n), np.arange(n), indexing="xy")
@@ -419,3 +445,8 @@ def test_the_cells_around_the_holes_of_a_stretched_map_close():
   e = EBSD(np.stack([c.reshape(-1), r.reshape(-1), np.zeros(n * n)], axis=-1).astype(float), rotation.byAxisAngle(zvector, np.zeros(n * n)), ph,
            phaseList(CS1))
   assert len(calcGrains(stretched(e, 0.005, "x"), angle=5 * degree)) == 1
+
+
+def test_a_map_without_an_indexed_pixel_left_is_refused():
+  with pytest.raises(ValueError, match="no indexed pixel"):
+    calcGrains(blockMap(SQ3, 2, 3), angle=5 * degree, minPixel=20)

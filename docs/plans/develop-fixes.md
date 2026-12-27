@@ -195,12 +195,14 @@ numbers. Not fixed; each waits for a decision.
 ## Found by the port of closeInnerBoundary (2026-12-05), open
 
 - `closeInnerBoundary` (develop 72c9e7fdb, c9164385d) decides its ties by MATLAB's numbering of the
-  faces, the vertices and the pixels, and by the last bits of its floating point sums, so no port can
-  reproduce it and a reordered map gives other grains. On `ebsd(1:120,1:160)` of martensite (3 degrees,
-  minPixel 2, alpha 12) develop gives 964 grains, the port 962. Four
-  rules make it independent of both, and with them in MATLAB the port gives MATLAB's grains pixel for
-  pixel on four crops (martensite, EMSphinx [40 30 80 60] at 0.4 and 0.8, forsterite) and the full
-  martensite map (15849 grains, the 45888 closed faces identical):
+  faces, the vertices and the pixels, and by the last bits of its floating point sums, so a reordered map
+  gives other grains and the port, which takes the ties in MATLAB's order, still differs in a few: on
+  `ebsd(1:120,1:160)` of martensite (3 degrees, minPixel 2, alpha 12) develop gives 964 grains, the port
+  963, 4 of 19200 pixels in another grain, on the full map 15872 and 15873, 267 of 343602 pixels. Four
+  rules make it independent of both, and with them in MATLAB and in the port (`mtex/maps/closeinner.py`
+  of 21e985a) the grains are the same pixel for pixel on four crops (martensite, EMSphinx
+  [40 30 80 60] at 0.4 and 0.8, forsterite) and the full martensite map (15849 grains, the 45888
+  closed faces identical):
   - the faces opposite a free face: all the farthest ones, within `1e-9` of the median free face,
     averaged (`max` took the first in face order; about 2000 ties on the crop, the two halves of a
     side of a pentagonal cell);
