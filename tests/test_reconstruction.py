@@ -213,7 +213,7 @@ def test_calcParent2Child_refitsToTheReconstructionAsMATLAB():
   e = mtexdata("martensite", verbose=False)[:120, :160]
   job = parentGrainReconstructor(e, calcGrains(e, angle=2 * degree, minPixel=2, alpha=12, straighten=False))
   job.p2c = orientation.KurdjumovSachs(job.csParent, job.csChild)
-  job.calcParentFromEnergy(twin=CSL(3, job.csParent), noPixel=True)
+  job.calcParentFromNeighborEnergy(twin=CSL(3, job.csParent))
   job.calcParent2Child()
   q = [0.92522474076860561, 0.064029165493682066, -0.04852978890158726, 0.37081572866454426]
   assert abs(job.p2c.data.reshape(4) @ q) > 1 - 1e-12

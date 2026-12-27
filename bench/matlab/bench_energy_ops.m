@@ -1,9 +1,11 @@
-% the operations of bench/energy_ops.py in MATLAB, on a branch that has calcParentFromEnergy
+% the operations of bench/energy_ops.py in MATLAB
 function bench_energy_ops(out, ops, K)
 
-names = {'energy_families','energy_pixel','energy_neighbour','energy_retained','energy_noretained'};
-maps = {'martensite','martensite','martensite','emsland','emsland'};
-opts = {{'region','noPixel'}, {'region'}, {}, {'region'}, {'region','retained',false}};
+names = {'energy_families','energy_pixel','energy_neighbour','energy_retained','energy_noretained','energy_localhost'};
+maps = {'martensite','martensite','martensite','emsland','emsland','martensite'};
+neighbour = [false false true false false false];
+pixel = [false true true true true false];
+opts = {{}, {}, {}, {}, {'retained',false}, {'localHost'}};
 prepared = struct;
 for k = 1:numel(names)
   if any(strcmp(ops, names{k})) && ~isfield(prepared, maps{k}), prepared.(maps{k}) = prepare(maps{k}); end
@@ -11,24 +13,29 @@ end
 
 T = [names.', cellfun(@(n) @() energy(n), names, 'UniformOutput', false).', ...
   cellfun(@(n) @(job) rows(n, job), names, 'UniformOutput', false).'];
-crosscheckRun(out, T, ops, containers.Map(names, repmat({'energy parent reconstruction'}, 1, 5)), K, {}, ...
-  containers.Map(names, repmat({1}, 1, 5)));
+crosscheckRun(out, T, ops, containers.Map(names, repmat({'energy parent reconstruction'}, 1, 6)), K, {}, ...
+  containers.Map(names, repmat({1}, 1, 6)));
 
   % a fresh job on the prepared map, since the reconstruction changes the job it runs on
   function job = energy(name)
     k = find(strcmp(names, name)); p = prepared.(maps{k});
     job = parentGrainReconstructor(p.ebsd, p.grains);
     job.p2c = p.p2c;
-    job.calcParentFromEnergy('twin', CSL(3, job.csParent), 'silent', opts{k}{:});
+    if neighbour(k)
+      job.calcParentFromNeighborEnergy('twin', CSL(3, job.csParent), opts{k}{:});
+    else
+      job.calcParentFromRegionEnergy('twin', CSL(3, job.csParent), 'silent', opts{k}{:});
+    end
+    if pixel(k), job.calcTwinPixels('alpha', 12); end
   end
 
   function R = rows(name, job)
-    if strcmp(name, 'energy_neighbour')
-      fm = job.familyModel; on = fm.pixelMember(:) > 0; e = job.ebsdPrior; c = fm.pixelInfo.child(:);
-      R = [e.pos.x(on) e.pos.y(on) fm.z(c(on)) double(fm.pixelMember(on))];
-    elseif ~strcmp(name, 'energy_families')
-      fm = job.familyModel; on = fm.pixelFamily(:) > 0; e = job.ebsdPrior;
-      R = [e.pos.x(on) e.pos.y(on) fm.pixelFamily(on) fm.pixelTwinId(on)];
+    k = find(strcmp(names, name));
+    if pixel(k)
+      % the family and the twin of every measured pixel
+      e = job.ebsdPrior; on = find(e.grainId(:) > 0 & ~isnan(e.rotations(:))); g = job.grains.id2ind(e.grainId(on));
+      in = job.familyId(g) > 0; on = on(in); g = g(in); x = e.pos.x; y = e.pos.y;
+      R = [x(on) y(on) job.familyId(g) job.grains.prop.twinId(g)];
     else
       g = job.grains; c = g.centroid; q = g.meanRotation;
       R = [c.x c.y job.familyId g.twinId q.a q.b q.c q.d];

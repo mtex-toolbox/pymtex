@@ -29,7 +29,7 @@ from .closeinner import closeInnerBoundary as closeInner
 from .grains import grain2d
 from .kernels import absorbNumba, grainKernel
 from .kinds import INDEXED, KINDS, SPECK, VOID, kindCodes
-from .lattice import STENCIL
+from .lattice import STENCIL, cellCorners
 from .quadruple import splitQuadruplePoints
 from .segment import segment
 from .straighten import straightenInFill
@@ -100,7 +100,7 @@ def calcGrains(ebsd, angle=DEFAULT_ANGLE, threshold=None, criterion=None, minPix
     c, seg = splitQuadruplePoints(c, seg, ebsd, crit, backend)
   grains = grainTable(seg, ebsd, buildBoundary(c, seg, ebsd), buildBoundary(c, seg, ebsd, inner=True))
   checkClosed(grains.boundary)
-  ebsd.grainId = absorbInteriorPixels(c, ebsd, seg.grainId, grains.boundary, backend=backend).reshape(ebsd.shape)
+  ebsd.grainId = absorbInteriorPixels(ebsd, seg.grainId, grains.boundary, backend=backend).reshape(ebsd.shape)
   absorbNotIndexed(ebsd, grains)
   return grains
 
@@ -222,7 +222,7 @@ def markUndersized(ebsd, seg, minPixel):
   return bool(under.any())
 
 
-def absorbInteriorPixels(c, ebsd, grainId, boundary, nudge=0.95, backend=None):
+def absorbInteriorPixels(ebsd, grainId, boundary, nudge=0.95, backend=None):
   """give a grain to the pixels the closing left without a cell of their own
 
   A pixel at 0 whose unit cell, pulled towards its centre by nudge, no boundary segment meets
@@ -259,7 +259,7 @@ def absorbInteriorPixels(c, ebsd, grainId, boundary, nudge=0.95, backend=None):
   q, qij = np.vstack([xy, np.asarray(l.origin, dtype=float)])[k], np.vstack([ij, [1, 1]])[k]
   Ainv = np.linalg.inv(l.A).astype(float)
   u1, u2 = (a - q) @ Ainv.T + qij, (b - q) @ Ainv.T + qij
-  corners = np.asarray(c.unitCell2d(), dtype=float)[:, :2]
+  corners = np.asarray(cellCorners(l.A, l.shape), dtype=float)[:, :2]
   mg = np.abs(corners @ Ainv.T).max(axis=0)
   uc = nudge * corners
   e = np.roll(uc, -1, axis=0) - uc

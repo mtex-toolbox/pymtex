@@ -1,4 +1,4 @@
-# step 1 of calcParentFromEnergy: the minimiser of E1 by proposing, expanding and refitting hosts
+# step 1 of calcParentFromRegionEnergy: the minimiser of E1 by proposing, expanding and refitting hosts
 # (PEARL, Isack and Boykov 2012), MATLAB's private minimizeFamilies
 #
 #   z, Q, props = minimizeFamilies(model, k, start)          the cover computed

@@ -51,42 +51,56 @@ def _childToChild(p2c):
   return V[keep], c2c[keep]
 
 
-# the nearest c_k of every misorientation and the angle to it, reduced over the groups: the
-# images l c_k r in a k-d tree over the double cover, whose Euclidean distance is the chord
-# 2 sin(w/4); the c_k equivalent under the groups share their images, and the first of them
-# names them. A non finite misorientation gets the first and no angle
-def _nearestC2C(mori, c2c):
+# the equivalents m r^-1 nearest the identity over the rows r of R
+def _nearIdentity(q, R):
+  return qmul(q, qconj(R)[np.argmax(np.abs(q @ R.T), axis=1)])
+
+
+# the forms y = c_k r^-1 near the identity with their k: a conjugate l y l^-1 comes within cap
+# of a misorientation nearest the identity only if angle(y, id) <= angle(y, r) + 2 cap for all r
+def _nearForms(c, R, cap):
+  a = np.arccos(np.minimum(np.abs(c @ R.T), 1.0))
+  k, r = np.nonzero(a <= a.min(axis=1, keepdims=True) + cap + 1e-9)
+  return qmul(c[k], qconj(R[r])), k
+
+
+# the nearest c_k of every misorientation and the angle to it, reduced over the groups, exact below
+# cap: the conjugates l y l^-1 of the forms near the identity in a k-d tree over the double cover,
+# whose Euclidean distance is the chord 2 sin(w/4); the c_k equivalent under the groups share their
+# images, and the first of them names them. A non finite misorientation gets the first and no angle
+def _nearestC2C(mori, c2c, cap=np.pi):
   from scipy.spatial import cKDTree
   L, R = reductionGroups(c2c)
-  ex = mori.antipodal or c2c.antipodal
   c = c2c.data.reshape(-1, 4)
-  first = np.argmax(symReduce(c[:, None], c[None, :], L, R, ex)[0] > 1 - 1e-9, axis=1)
+  first = np.argmax(symReduce(c[:, None], c[None, :], L, R, False)[0] > 1 - 1e-9, axis=1)
   reps = np.flatnonzero(first == np.arange(len(c)))
-  refs = np.concatenate([c[reps], qconj(c[reps])]) if ex else c[reps]
-  es = qmul(qmul(L[:, None, None], refs[None, :, None]), R[None, None, :])
-  label = np.broadcast_to(np.tile(reps, 2 if ex else 1)[None, :, None], es.shape[:-1]).reshape(-1)
-  es = es.reshape(-1, 4)
+  y, k = _nearForms(c[reps], R, cap)
+  es = qmul(qmul(R[:, None], y[None]), qconj(R)[:, None]).reshape(-1, 4)
   q = mori.data.reshape(-1, 4)
   ok = np.isfinite(q).all(axis=1)
-  d, i = cKDTree(np.concatenate([es, -es])).query(q[ok], workers=threads())
+  d, i = cKDTree(np.concatenate([es, -es])).query(_nearIdentity(q[ok], R), workers=threads())
   variant, omega = np.zeros(len(q), dtype=np.int64), np.full(len(q), np.nan)
-  variant[ok] = label[i % len(es)]
+  variant[ok] = reps[k[i % len(y)]]
   omega[ok] = 4 * np.arcsin(np.minimum(d / 2, 1.0))
   return variant, omega
 
 
-# the residual of every misorientation: the nearest c_k, its angle, the chordal residual
+# the residual of every misorientation: the angle to its nearest c_k and the chordal residual
 # 1 - cos capped at tau, the h inliers cut on the value so that ties keep the set order
-# independent; a non finite angle counts as the worst residual
+# independent; a non finite angle counts as the worst residual. Where the inliers reach beyond
+# 10 degree all images are compared
 _Misfit = namedtuple("_Misfit", ["V", "c2c", "omega", "variant", "ind", "fit"])
 
 
 def _misfit(mori, p2c, h, tau):
   V, c2c = _childToChild(p2c)
-  variant, omega = _nearestC2C(mori, c2c)
-  r = np.where(np.isfinite(omega), np.minimum(1 - np.cos(omega), tau), tau)
-  kth = min(h, len(r)) - 1
-  ind = r <= np.partition(r, kth)[kth]
+  for cap in (10 * degree, np.pi):
+    variant, omega = _nearestC2C(mori, c2c, cap)
+    r = np.where(np.isfinite(omega), np.minimum(1 - np.cos(omega), tau), tau)
+    kth = min(h, len(r)) - 1
+    ind = r <= np.partition(r, kth)[kth]
+    if r[ind].max() < 1 - np.cos(cap):
+      break
   return _Misfit(V, c2c, omega, variant, ind & (r < tau), float(np.mean(r[ind])))
 
 
@@ -153,19 +167,20 @@ def _globalSearch(mori, p2c, h, tau, searchResolution, scanSample, numLocal, max
   hSub = max(1, int(np.ceil(h / mori.size * sub.size)))
   g = orientation(equispacedSO3Grid(p2c.frameA, p2c.frameB, resolution=searchResolution)).flatten()
   # conjugating the parent group directly: the duplicates variants would drop cannot change
-  # a minimum over the variants
+  # a minimum over the variants. Distances beyond 10 degree may come out too large, which only
+  # moves a poor grid point back
   S = p2c.frameA.sym.properGroup().rotations().data.reshape(-1, 4)
   S = S[2 * np.arccos(np.clip(np.abs(S[:, 0]), 0, 1)) > 1e-3 * degree]
   _vprint(verbose, f"  scanning {g.size} orientations")
+  R = reductionGroups(sub)[1]
+  m = qmul(qmul(qconj(R), _nearIdentity(sub.data.reshape(-1, 4), R)[:, None]), R).reshape(-1, 4)
+  q = g.data.reshape(-1, 1, 4)
+  y, k = _nearForms(qmul(qmul(q, qconj(S)), qconj(q)).reshape(-1, 4), R, 10 * degree)
+  start = np.searchsorted(k // len(S), np.arange(g.size + 1))
   fit = np.zeros(g.size)
-  block = max(1, int(round(2e6 / (sub.size * len(S)))))
-  for a in range(0, g.size, block):
-    b = min(a + block, g.size)
-    q = g.data[a:b].reshape(-1, 1, 4)
-    c2c = orientation(rotation._fromData(qmul(qmul(q, qconj(S)[None]), qconj(q))), p2c.frameB, p2c.frameB)
-    omega = sub.reshape(sub.size, 1, 1).angle(c2c.reshape(1, b - a, len(S)))
-    r = np.sort(np.minimum(1 - np.cos(np.min(omega, axis=2)), tau), axis=0)
-    fit[a:b] = np.mean(r[:hSub], axis=0)
+  for j in range(g.size):
+    d = np.abs(m @ y[start[j]:start[j + 1]].T).max(axis=1).reshape(sub.size, -1).max(axis=1)
+    fit[j] = np.mean(np.sort(np.minimum(2 - 2 * np.minimum(d, 1.0) ** 2, tau))[:hSub])
   # the best grid points, apart from each other but not from the start, whose basin may lie
   # next to a deeper one
   seeds = []
@@ -181,7 +196,7 @@ def _globalSearch(mori, p2c, h, tau, searchResolution, scanSample, numLocal, max
   # the subsample moves the minima of the basins by different amounts, so the best two
   # candidates are refined on all the data before one is chosen
   order = np.argsort([_misfit(mori, sd, h, tau).fit for sd in seeds], kind="stable")
-  return min((_fitLocal(mori, seeds[j], h, tau, maxIteration) for j in order[:2]), key=lambda ps: ps[1].fit)[0]
+  return min((_fitLocal(mori, seeds[j], h, tau, maxIteration) for j in order[:2]), key=lambda ps: ps[1].fit)
 
 
 def calcParent2Child(mori, p2c, local=False, quantile=0.5, threshold=np.inf, maxIteration=30, maxSample=50000,
@@ -244,9 +259,11 @@ def calcParent2Child(mori, p2c, local=False, quantile=0.5, threshold=np.inf, max
   mori = _subSample(mori, maxSample)
   h = int(np.ceil(quantile * mori.size))
   _vprint(verbose, " optimizing parent to child orientation relationship")
-  if not local:
-    p2c = _globalSearch(mori, p2c, h, tau, searchResolution, scanSample, numLocal, maxIteration, verbose)
-  p2c, _ = _fitLocal(mori, p2c, h, tau, maxIteration, verbose)
+  if local:
+    p2c, _ = _fitLocal(mori, p2c, h, tau, maxIteration, verbose)
+  else:
+    p2c, s = _globalSearch(mori, p2c, h, tau, searchResolution, scanSample, numLocal, maxIteration, verbose)
+    _report(p2c, s.fit, verbose)
   if fit:
     return p2c, _misfit(moriAll, p2c, moriAll.size, tau).omega
   return p2c

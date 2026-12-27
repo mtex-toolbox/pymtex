@@ -1,8 +1,7 @@
-# step 2 of calcParentFromEnergy and the minimum cut its expansion moves take
+# step 2 of calcParentFromRegionEnergy and the minimum cut its expansion moves take
 import numpy as np
 import pytest
 
-from mtex.maps.energytwins import twinCoreNeighbours
 from mtex.maps.kernels import minCut
 
 
@@ -37,10 +36,3 @@ def test_minCut_isTheSinkSideOfEveryMaximumFlow(seed):
   w = rng.integers(0, 6, len(i)).astype(float)
   assert np.array_equal(minCut(q, i, j, w), _sinkSide(q, i, j, w))
 
-
-def test_twinCoreNeighbours_marksThreeConnectedTwinsAndTheirRing():
-  # a chain 0-1-2 on twin 1 is a core; 3 on the host touches it, 4 on twin 1 alone is no core
-  lab = np.array([1, 1, 1, 0, 1])
-  i, j = np.array([0, 1, 2, 3]), np.array([1, 2, 3, 4])
-  ring = twinCoreNeighbours(lab, i, j, 3)
-  assert ring[:, 0].tolist() == [True, True, True, True, False] and not ring[:, 1].any()

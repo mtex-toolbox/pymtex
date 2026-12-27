@@ -1,17 +1,16 @@
-# the consensus reconstruction of parent grains against MATLAB: calcParentFromConsensus on a crop of
+# the neighbour energy of parent grains against MATLAB: calcParentFromNeighborEnergy on a crop of
 # mtexdata martensite, the parent field, the field with the twin Sigma 3 and the flag variant
 #
 #   .venv/bin/python bench/consensus_ops.py run [op ...]        this port
-#   .venv/bin/python bench/consensus_ops.py matlab [op ...]     bench/matlab/bench_consensus_ops.m in a MATLAB of its own
+#   .venv/bin/python bench/consensus_ops.py matlab [op ...]     bench/matlab/bench_consensus_ops.m through the bridge
 #   .venv/bin/python bench/consensus_ops.py compare
 #
 # Both ports prepare the map alike, outside the timing: the 120 x 160 crop, calcGrains at 2 degree
 # (minPixel 2, alpha 12, straighten off, so that the boundaries agree to 1e-11) and Kurdjumov-Sachs as
-# it is, not refined, so that both start from the same relationship. The MATLAB half needs a branch
-# with calcParentFromConsensus, MTEX_CONSENSUS_ROOT (by default ../parentConsensus beside this
-# repository's checkout). A row is a prior child grain: its centroid, the parent orientation it went
-# to (its own orientation where it stayed a child) and its agreement; the deviation is the share of
-# the child grains whose parents lie more than a degree apart.
+# it is, not refined, so that both start from the same relationship. A row is a prior child grain:
+# its centroid, the parent orientation it went to (its own orientation where it stayed a child) and
+# its agreement; the deviation is the share of the child grains whose parents lie more than a degree
+# apart.
 from __future__ import annotations
 
 import os
@@ -26,8 +25,8 @@ import crosscheck  # noqa: E402
 OUT = os.path.join(HERE, "out", "consensus")
 ALGORITHM = [
   {"name": "consensus parent reconstruction",
-   "entry": {"matlab": ["@parentGrainReconstructor.calcParentFromConsensus"],
-             "python": ["mtex.maps.reconstruction.parentGrainReconstructor.calcParentFromConsensus",
+   "entry": {"matlab": ["@parentGrainReconstructor.calcParentFromNeighborEnergy"],
+             "python": ["mtex.maps.reconstruction.parentGrainReconstructor.calcParentFromNeighborEnergy",
                         "mtex.maps.consensus.consensus", "mtex.maps.consensus.agreementMatrix"],
              "julia": []},
    "cases": {"consensus_field": "martensite 120 x 160: the parent field of every child grain",
@@ -60,7 +59,7 @@ def run(ops):
     o = dict(RUNS[op])
     if o.pop("twin", False):
       o["twin"] = CSL(3, job.csParent)
-    job.calcParentFromConsensus(**o)
+    job.calcParentFromNeighborEnergy(**o)
     return job
 
   def rows(job):
@@ -73,8 +72,6 @@ def run(ops):
 
 
 def matlab(ops):
-  root = os.environ.get("MTEX_CONSENSUS_ROOT", os.path.join(os.path.dirname(crosscheck.ROOT), "parentConsensus"))
-  os.environ["MTEX_BATCH_ROOT"] = os.path.realpath(root)
   crosscheck.matlab("bench_consensus_ops", repr(OUT), crosscheck.cellOf(ops), "1e7")
 
 
