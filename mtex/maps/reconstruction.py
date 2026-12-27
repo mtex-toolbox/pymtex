@@ -320,6 +320,7 @@ class parentGrainReconstructor:
     reportFit - show the quantiles of the misfit of the boundaries to p2c when the job is
         displayed
   References
+    R. Hielscher, Parent grain reconstruction by energy minimisation, arXiv (2026)
     R. Hielscher, T. Nyyssönen, F. Niessen, A. A. Gazder, The variant graph approach to
         improved parent grain reconstruction, Materialia 22 (2022) 101399
     F. Niessen, T. Nyyssönen, A. A. Gazder, R. Hielscher, Parent grain reconstruction from
@@ -1138,7 +1139,7 @@ class parentGrainReconstructor:
     self._setGrains(idx, q, self.parentPhaseId)
     val[idx] = np.nan
 
-  def calcParentFromNeighborEnergy(self, twin=None, tolerance=5 * degree, retained=True, variant=False, chain=1, depth=0,
+  def calcParentFromNeighborEnergy(self, twin=None, tol=5 * degree, retained=True, variant=False, chain=1, depth=0,
                                    twinWeight=0.25, traceTolerance=20 * degree, ownWeight=0.1, fieldRounds=10):
     """parent orientations by the agreement of neighbouring child grains; MATLAB's
     calcParentFromNeighborEnergy
@@ -1190,14 +1191,17 @@ class parentGrainReconstructor:
       job.familyHost, job.familyModel - with a twin, the regions and members calcTwinPixels starts from
     Keywords
       twin - the twin as a misorientation of the parent (default none)
-      tolerance - sigma (default 5 degree)
-      chain, depth - the weight and length of the chains of support (default 1, 0: the neighbours alone)
+      tol - sigma, MATLAB's tolerance (default 5 degree)
+      chain - the weight of the chains of support (default 1)
+      depth - their length (default 0, the neighbours alone)
       twinWeight - (default 1/4)
       traceTolerance - the largest angle between a boundary and the trace of the twin plane (default 20 degree)
       ownWeight - the weight of the grain's own parent orientation in the field (default 1/10)
       fieldRounds - (default 10)
       retained - whether the parent grains of the map take part (default True)
       variant - the child grains take their variant P_i in place of the parent field
+    References
+      R. Hielscher, Parent grain reconstruction by energy minimisation, arXiv (2026)
     See also
       parentGrainReconstructor.calcParentFromRegionEnergy, parentGrainReconstructor.calcTwinPixels,
       parentGrainReconstructor.calcParentFromVote"""
@@ -1216,7 +1220,7 @@ class parentGrainReconstructor:
     pairs, length, direction = consensusPairs(g, g.id[nodes].astype(np.int64))
     G = self.csParent.sym.properGroup().rotations().data.reshape(-1, 4)
     T = twinConjugates(twin.data, G) if twin is not None else np.zeros((0, 4))
-    p, agreement, _ = consensus(Q, len(isC), pairs, length, direction, G, tolerance, T, chain, depth, variant,
+    p, agreement, _ = consensus(Q, len(isC), pairs, length, direction, G, tol, T, chain, depth, variant,
                                 fieldRounds, ownWeight, twinWeight=twinWeight, traceTolerance=traceTolerance)
     # the regions of one host and the members of their grains, from which calcTwinPixels starts
     self._clearFamilies()
@@ -1225,9 +1229,9 @@ class parentGrainReconstructor:
       model = energyModel(self, twin=twin, retained=retained)
       if not np.array_equal(model.pairs, pairs):
         raise ValueError("the energy model pairs other grains than the neighbour energy")
-      z, member, host, H = regionMembers(p, pairs, length, model.a, model.members, G, tolerance)
+      z, member, host, H = regionMembers(p, pairs, length, model.a, model.members, G, tol)
       self.familyHost = _ori(H, self.csParent, self.grains.frame)
-      self.familyModel = SimpleNamespace(model=model, z=z, member=member, host=host, sigma=tolerance,
+      self.familyModel = SimpleNamespace(model=model, z=z, member=member, host=host, sigma=tol,
                                          twinId=np.tile(np.arange(model.nm), (len(H), 1)))
     # transform the child grains, a child grain that agrees with no neighbour stays a child grain
     ok = agreement[:len(isC)] > 0
@@ -1288,15 +1292,14 @@ class parentGrainReconstructor:
     With minPixel a merged grain of fewer pixels is noise, as in calcGrains: its child grains are
     removed from the job, their pixels become notIndexed, and the neighbouring grains grow over them
     before they are merged. A parent grain cut in two by a scratch so becomes one again. This draws
-    the outlines of all grains anew and has to be the first merge.
+    the outlines of all grains anew and has to be the first merge. It takes the keywords of the
+    calcGrains the grains are from, alpha above all, half the width of the noise they grow over.
 
     Input
       job - parentGrainReconstructor
     Keywords
       threshold - the misorientation angle up to which grains are merged
       minPixel - the minimum number of pixels of a merged grain (0)
-      alpha - with minPixel, half the width of the noise the grains grow over (3.1), as every other
-          option of the calcGrains the grains are from
     See also
       parentGrainReconstructor.mergeInclusions, parentGrainReconstructor.calcParentFromRegionEnergy,
       grain2d.merge"""
