@@ -232,9 +232,7 @@ mtexColorbar()
 # at reconstruction. [CSL Boundaries](CSLBoundaries.html) classifies triple points by the
 # character of their incident boundaries. [Merging Grains](GrainMerge.html) then shows how
 # selected boundaries alter the grains and their junction network. For full boundary-plane
-# geometry, continue to [3D EBSD](EBSD3Analysis.html). Triple points also supply local
-# orientation evidence in [Triple Point Based Reconstruction](TriplePointBasedReconstruction.html)
-# of parent grains.
+# geometry, continue to [3D EBSD](EBSD3Analysis.html).
 
 # ## Technical Details
 #
