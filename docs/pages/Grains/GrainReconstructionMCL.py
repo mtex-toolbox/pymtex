@@ -171,4 +171,4 @@ for k, p in enumerate([1.1, 1.4, 1.8, 2.2]):
 #
 # The grain counts the text quotes, 19, 40, 45 and 214, are MATLAB's and the port's alike.
 # At p = 1.2 eight iterations return 46 grains for the 45 of four in 13 times the time, and
-# at p = 2.2 they leave 802 indexed pixels in a grain.
+# at p = 2.2 they leave 981 indexed pixels in a grain.

@@ -228,9 +228,9 @@ hold(False)
 
 # The printed fraction is 29.0 percent, and most of that white is speckle inside the
 # grains. Some grains are peppered with it while their neighbours are almost clean, and
-# 48 percent of all white pixels sit more than one 50 micrometre step from any boundary
-# between two indexed grains. The two large white patches are areas that could not be
-# indexed at all, which segmentation kept as notIndexed grains of their own.
+# 73 percent of all white pixels sit more than one 50 micrometre step from any boundary
+# between two indexed grains. The large white patch is an area that could not be indexed at
+# all, which segmentation kept as a notIndexed grain of its own.
 #
 # Each phase is drawn with its own IPF key, so a colour identifies an orientation within
 # a phase and not the phase itself. The figure shows where orientations are missing, not
@@ -244,7 +244,7 @@ hold(False)
 #
 # The command `smooth` fills every `notIndexed` pixel that `calcGrains` assigned to an
 # indexed grain. The `notIndexed` measurements on grain boundaries belong to no grain, and
-# the two large patches are `notIndexed` grains; both remain `notIndexed`.
+# the large patch is a `notIndexed` grain; both remain `notIndexed`.
 
 # +
 F = halfQuadraticFilter()

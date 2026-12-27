@@ -171,9 +171,9 @@ print(f'pairs: {numPairs}, twin pairs: {numTwinPairs} ({100 * numTwinPairs / num
       f'pairs in the 85 to 90 bin: {numPairsInPeak}, twins among them: {numTwinsInPeak}, others: {numOtherPairsInPeak}')
 # -
 
-# Of the 251 neighbouring pairs in this map, 93 are within 3 degrees of the twin
-# relationship, or 37 percent. The 85 to 90 degree bin also contains 93 pairs, but the two
-# groups are not identical: 83 are twin matches and 10 are other relationships. The peak is
+# Of the 215 neighbouring pairs in this map, 65 are within 3 degrees of the twin
+# relationship, or 30 percent. The 85 to 90 degree bin also contains 65 pairs, but the two
+# groups are not identical: 56 are twin matches and 9 are other relationships. The peak is
 # dominated by twins, but angle alone does not select them.
 # [Twinning](TwinningBoundaries.html) pursues the complete relationship along the boundary
 # segments themselves.

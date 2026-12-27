@@ -281,9 +281,6 @@ plt.title('Andesina to orthoclase orientation relationships')
 # The mylonite file lists only the indexed measurements, so the port reads it onto its
 # 100 x 301 grid and marks the missing cells as padding. The displays count, and the
 # selections return, only the measurements; the size of `ebsdRegion` is that of its cells.
-# The reconstruction gives 373 andesina grains for MATLAB's 371 and 4647 boundary segments
-# for 4527, the other phases and the 13 selected quartz grains with their 451 measurements
-# as MATLAB's; 1176 andesina to orthoclase segments for 1180.
 #
 # MATLAB's `histcounts` chooses its bins by its own rule (20 degree bins here); the page
 # takes NumPy's `'auto'` edges, 15 degree bins, and weights them by `segLength` in one

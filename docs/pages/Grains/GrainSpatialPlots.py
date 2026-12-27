@@ -112,7 +112,7 @@ maxAspectRatio
 numClipped = np.count_nonzero(grains.aspectRatio() > 5)
 numClipped
 
-# The printed maximum rounds to 18, and the count confirms that nine grains lie above the
+# The printed maximum rounds to 18, and the count confirms that eleven grains lie above the
 # chosen range. They are no longer distinguishable from one another, so every fixed colour
 # range trades detail in the extremes for contrast through the rest.
 #

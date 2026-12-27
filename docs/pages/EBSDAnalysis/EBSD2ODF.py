@@ -140,7 +140,7 @@ for hw, p in zip(halfwidthInDegree, peakMRD):
 # -
 
 # A factor of five in halfwidth moves the peak by a factor of twenty five, from 37 mrd to
-# 1.5 mrd. All three describe the same 16116 measurements, so at most one of them
+# 1.4 mrd. All three describe the same 16116 measurements, so at most one of them
 # describes the copper.
 #
 # Reconstruct the grains and plot the sharpest estimate with one marker per grain mean
@@ -178,7 +178,7 @@ sharpAtGrainMeans
 plotSection(odfSmooth, 'sigma', sections=6, contourf=True)
 mtexColorbar(title='mrd')
 
-# The whole function now lies between 0.7 and 1.5 mrd, and neighbouring maxima of the
+# The whole function now lies between 0.7 and 1.4 mrd, and neighbouring maxima of the
 # previous figures have merged into single broad hills. A genuine sharp component would
 # be flattened the same way, so this estimate cannot distinguish a weak texture from a
 # smeared strong one.
@@ -263,14 +263,14 @@ for name, psi in [('UCV', psiUCV), ('conservative', psiConservative)]:
   print(f'{name:12s} selected halfwidth {psi.halfwidth() / degree:.4g} degree')
 # -
 
-# UCV asks for 9.7 degrees and the conservative rule for 27, and again the spread is the
+# UCV asks for 7.5 degrees and the conservative rule for 27, and again the spread is the
 # result. The grains are few and of very different sizes: weighted by their area, the map
 # carries as much information as about a hundred equally sized grains. UCV alone would
 # follow the sample down to the narrowest kernel its harmonic bandwidth resolves; its noise
 # floor stops it where the sampling noise of a hundred grains would raise bumps above a
 # fifth of the maximum. The conservative rule finds the texture's harmonic energies only
-# loosely bounded and stays wide. Close to MATLAB's 10 degrees, then, but for a reason
-# that can be stated.
+# loosely bounded and stays wide. Close to the 10 degrees used so far, then, but for a
+# reason that can be stated.
 
 # ## What one observation stands for
 #

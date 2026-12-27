@@ -74,8 +74,8 @@ print(f'{len(grains.boundary):>23d}{len(grains.innerBoundary):>23d}{len(subGB):>
 
 # ## Draw the subgrain-boundary network
 #
-# The table reports 8,615 boundary segments between grains and 19,769 inner boundary
-# segments. Of the latter, 19,530 satisfy the strict low-angle selection and 239 exceed 10
+# The table reports 8,515 boundary segments between grains and 19,869 inner boundary
+# segments. Of the latter, 19,630 satisfy the strict low-angle selection and 239 exceed 10
 # degrees for the topological reason above. Default boundary smoothing merges the
 # segments of the network, so these are post-smoothing segment counts rather than physical
 # lengths.
@@ -149,7 +149,7 @@ axisDensity = calcDensity(subGB.misorientation.axis(), weights=subGB.segLength, 
 plot(axisDensity, fundamentalRegion=True, contourf=True, figSize='small')
 mtexColorbar(title='mrd')
 
-# The colour scale spans about 0.84 to 1.19 multiples of random distribution (mrd), where
+# The colour scale spans about 0.83 to 1.19 multiples of random distribution (mrd), where
 # 1 is uniform. This ferrite analysis therefore resolves no strong preferred crystal-frame
 # rotation axis. Compare the two clear maxima in the forsterite example of
 # [Tilt and Twist Boundaries](TiltAndTwistBoundaries.html). That page also computes the
@@ -186,7 +186,7 @@ hold(False)
 # 1 degree threshold, although a short component is not proof of noise.
 #
 # The strict selection puts 22.2 percent of its segments in components above 50. Counting
-# every inner boundary, without the explicit angle filter, gives 23.7 percent. Both
+# every inner boundary, without the explicit angle filter, gives 23.6 percent. Both
 # populations are counted by the density maps above, and that is worth remembering before
 # reading much into a small difference between two grains. The 50-segment cutoff itself
 # changes with smoothing and step size, so choose it again for a new map.
