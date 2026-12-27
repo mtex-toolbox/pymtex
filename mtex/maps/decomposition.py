@@ -772,6 +772,10 @@ def decompose(ebsd, alpha=None, tol=None, backend=None, alphaPore=np.inf, alphaP
   P = l.plane.to2d(ebsd.pos.data.reshape(-1, 3))
   present = ebsd.isIndexed.reshape(-1)
   crit = gbcAngle() if criterion is None else criterion
+  # the rim test of the kinds reports nothing
+  if getattr(crit, "verbose", False):
+    crit = copy.copy(crit)
+    crit.verbose = False
 
   # the criterion on pairs of pixels
   def connects(i, j):

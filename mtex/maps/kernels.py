@@ -2107,11 +2107,90 @@ def _above(x, y, ax, ay, bx, by, sg):
   return sg * (dx * (y - ay) - dy * (x - ax)) - 1e-9 * np.sqrt(dx * dx + dy * dy)
 
 
+# every grid pair of a direction loses the mean of its parallel pairs on the adjacent grid lines two
+# pixels back and forth, weighted by W, shrunk by how strongly they correlate with it; T and W carry
+# a last row for none, t is changed in place. removeSlope's NumPy loop in criteria/gbcvariational.py is
+# the fallback
+def _removeSlopeLoop(T, W, reg, nb, ps, i, k, t):
+  n1, K2 = nb.shape
+  K = K2 // 2
+  side = np.empty((n1, 3))
+  val = np.empty((n1, 3))
+  sideMass = np.empty(n1)
+  mass = np.empty(n1)
+  for kk in range(K):
+    side[:] = 0
+    sideMass[:] = 0
+    cv, vr = 0.0, 0.0
+    # the parallel pairs one line across, and how far they correlate with the pair
+    for ll in range(K2):
+      if ll == kk or ll == kk + K:
+        continue
+      for x in range(n1):
+        e0, adj = ps[x, kk], ps[nb[x, ll], kk]
+        w = W[adj] * reg[ps[x, ll]]
+        if w == 0:
+          continue
+        uv, uu, vv = 0.0, 0.0, 0.0
+        for c in range(3):
+          side[x, c] += w * T[adj, c]
+          uv += T[e0, c] * T[adj, c]
+          uu += T[e0, c] * T[e0, c]
+          vv += T[adj, c] * T[adj, c]
+        sideMass[x] += w
+        cv += W[e0] * w * uv
+        vr += W[e0] * w * (uu + vv) / 2
+    if cv <= 0:
+      continue
+    # their mean two pixels back and forth, the pair itself left out
+    for x in range(n1):
+      e0 = ps[x, kk]
+      mass[x] = W[e0] + sideMass[x]
+      for c in range(3):
+        val[x, c] = W[e0] * T[e0, c] + side[x, c]
+    for p in range(t.shape[0]):
+      if k[p] != kk or not reg[p]:
+        continue
+      x = i[p]
+      b1, f1 = nb[x, kk + K], nb[x, kk]
+      b2, f2 = nb[b1, kk + K], nb[f1, kk]
+      den = max(1.0, sideMass[x] + mass[b1] + mass[b2] + mass[f1] + mass[f2] + vr / cv - 1)
+      for c in range(3):
+        t[p, c] -= (side[x, c] + val[b1, c] + val[b2, c] + val[f1, c] + val[f2, c]) / den
+
+
+# the edge preserving smoothing of the jumps t of the pairs (i, j): every pixel's offset m moves
+# towards its neighbours within c noise levels, for every c of cs in turn; edgePreserving's NumPy
+# loop in criteria/gbcvariational.py is the fallback
+def _edgePreservingLoop(t, i, j, sigma, cs, m):
+  N = m.shape[0]
+  num = np.empty((N, 3))
+  den = np.empty(N)
+  dm = np.empty(3)
+  for c in cs:
+    num[:] = 0
+    den[:] = 1
+    s2 = 2 * (c * sigma) ** 2
+    for p in range(t.shape[0]):
+      a, b = i[p], j[p]
+      for x in range(3):
+        dm[x] = t[p, x] + m[b, x] - m[a, x]
+      w = np.exp(-(dm[0] * dm[0] + dm[1] * dm[1] + dm[2] * dm[2]) / s2)
+      for x in range(3):
+        num[a, x] += w * dm[x]
+        num[b, x] -= w * dm[x]
+      den[a] += w
+      den[b] += w
+    for a in range(N):
+      for x in range(3):
+        m[a, x] += num[a, x] / den[a]
+
+
 _GRAIN_LOOPS = {"angleCriterion": (_angleCriterionLoop, True), "toReference": (_toReferenceLoop, True),
                 "firstPixel": (_firstPixelLoop, False), "sumByGrain": (_sumByGrainLoop, False), "relabel": (_relabelLoop, False),
                 "fmcSeeds": (_fmcSeedsLoop, False), "loopSums": (_loopSumsLoop, False), "projectionLength": (_projectionLengthLoop, True),
                 "insideOutlines": (_insideOutlinesLoop, True), "closeSearch": (_closeSearchLoop, False), "opposite": (_oppositeLoop, True), "pairAngle": (_pairAngleLoop, True),
-                "hullChains": (_hullChainsLoop, False)}
+                "hullChains": (_hullChainsLoop, False), "removeSlope": (_removeSlopeLoop, False), "edgePreserving": (_edgePreservingLoop, False)}
 
 
 def grainKernel(name, backend=None):
@@ -2466,9 +2545,9 @@ def floodColours(S, bnd, big, nbr, ptr, n, backend=None):
 
 # the sink side of the minimum cut of a graph of n nodes, unary q (a positive q an edge from the
 # source of capacity q, a negative one to the sink of capacity -q) and edges ii -> jj of capacity
-# w: the nodes not reachable from the source in the residual graph of a maximum flow, by search
-# trees with timestamps and distances (Boykov, Kolmogorov 2004). The adjacency is first, head,
-# sister, rcap; tr the residual terminal capacity; parent the arc to the parent, -1 a terminal,
+# w, with both the same back: the nodes not reachable from the source in the residual graph of a
+# maximum flow, by search trees with timestamps and distances (Boykov, Kolmogorov 2004). The
+# adjacency is first, head, sister, rcap; tr the residual terminal capacity; parent the arc to the parent, -1 a terminal,
 # -2 an orphan, -3 free; st holds the queue of active nodes (0, 1), the ring of orphans (2-5) and
 # the clock (6)
 def _setActive(i, nextActive, st):
@@ -2590,7 +2669,7 @@ def _adopt(i, first, head, sister, rcap, parent, nextActive, ts, dist, sink, orp
   parent[i] = -3
 
 
-def _minCut(n, m, q, ii, jj, w, first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans, st,
+def _minCut(n, m, q, ii, jj, w, both, first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans, st,
             move):
   for i in range(n + 1):
     first[i] = 0
@@ -2611,7 +2690,7 @@ def _minCut(n, m, q, ii, jj, w, first, deg, head, sister, rcap, tr, parent, next
     b = first[v] + deg[v]
     deg[v] += 1
     head[a], rcap[a], sister[a] = v, w[e], b
-    head[b], rcap[b], sister[b] = u, 0.0, a
+    head[b], rcap[b], sister[b] = u, w[e] if both else 0.0, a
   st[0], st[1], st[2], st[3], st[4], st[5], st[6] = -1, -1, 0, 0, 0, n + 1, 0
   for i in range(n):
     tr[i] = q[i]
@@ -2670,20 +2749,20 @@ def _cutBuffers(n, m):
           np.empty(7, np.int64))
 
 
-def _minCutLoop(q, ii, jj, w, move):
+def _minCutLoop(q, ii, jj, w, both, move):
   n, m = q.shape[0], ii.shape[0]
   first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans, st = _cutBuffers(n, m)
-  _minCut(n, m, q, ii, jj, w, first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans, st, move)
+  _minCut(n, m, q, ii, jj, w, both, first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans, st, move)
 
 
 _CUT_HELPERS = ("_setActive", "_popActive", "_pushOrphan", "_augment", "_adopt", "_minCut", "_cutBuffers")
 
 
-def minCut(q, i, j, w, backend=None):
+def minCut(q, i, j, w, backend=None, both=False):
   """the sink side of the minimum cut with the unary switching costs q and the directed edges
-  i -> j of capacity w: the nodes not reachable from the source in the residual graph of a
-  maximum flow, which every maximum flow leaves the same; compiled where numba runs, the same
-  loop in Python otherwise"""
+  i -> j of capacity w, with both the same from j to i: the nodes not reachable from the source in
+  the residual graph of a maximum flow, which every maximum flow leaves the same; compiled where
+  numba runs, the same loop in Python otherwise"""
   q = np.ascontiguousarray(q, dtype=np.float64).reshape(-1)
   i = np.ascontiguousarray(i, dtype=np.int32).reshape(-1)
   j = np.ascontiguousarray(j, dtype=np.int32).reshape(-1)
@@ -2691,9 +2770,9 @@ def minCut(q, i, j, w, backend=None):
   move = np.empty(len(q), dtype=np.bool_)
   if _useNumba(backend):
     _bindHelpers(_CUT_HELPERS)
-    _compiledLoop(_minCutLoop, backend=backend)(q, i, j, w, move)
+    _compiledLoop(_minCutLoop, backend=backend)(q, i, j, w, bool(both), move)
   else:
-    _minCutLoop(q, i, j, w, move)
+    _minCutLoop(q, i, j, w, bool(both), move)
   return move
 
 
@@ -2757,7 +2836,7 @@ def _expandFloodLoop(cb, S, p, sw0, nbr, ptr, eid, P0, P1, w, z, u, R, loc):
     q = delta + qi - qj
     first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans, st = _cutBuffers(m, nb)
     move = np.empty(m, np.bool_)
-    _minCut(m, nb, q, ii, jj, cap, first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans,
+    _minCut(m, nb, q, ii, jj, cap, False, first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans,
             st, move)
     # an interior edge is cut when exactly one end moves
     du, db = np.zeros(npc), np.zeros(npc)
@@ -2824,7 +2903,7 @@ def _expansionMoveLoop(al, fam, nT, L, unary, u, pixPtr, pix, ePtr, ei, ej, et, 
       for k in range(n):
         p = pix[p0 + k]
         q[k] = u[p, al] - unary[p] + q[k] - acc[k]
-      _minCut(n, m, q, ii, jj, w, first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans, st, move)
+      _minCut(n, m, q, ii, jj, w, False, first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans, st, move)
       Eu, Eb = 0.0, 0.0
       for k in range(n):
         p = pix[p0 + k]

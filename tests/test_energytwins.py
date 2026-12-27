@@ -35,4 +35,5 @@ def test_minCut_isTheSinkSideOfEveryMaximumFlow(seed):
   i, j = i[keep], j[keep]
   w = rng.integers(0, 6, len(i)).astype(float)
   assert np.array_equal(minCut(q, i, j, w), _sinkSide(q, i, j, w))
+  assert np.array_equal(minCut(q, i, j, w, both=True), _sinkSide(q, np.r_[i, j], np.r_[j, i], np.r_[w, w]))
 
