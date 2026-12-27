@@ -172,10 +172,11 @@ def test_mapField_broadcastsAFunctionAgainstAField(op):
   # a function's values broadcast against the vectors, a field where op gives three columns,
   # a function where it gives one value per node
   from mtex.functions.s2vectorfield import mapField, _values
+  from mtex.functions.transforms import NUFFT_EPS
   w = vector3d.rand(20, rng=np.random.default_rng(5))
   v = S2VectorFieldHarmonic(lambda x: vector3d(x.y, -x.x, 0 * x.z), bandwidth=4)
   F = S2FunHarmonic(lambda x: 1 + x.z ** 2, bandwidth=4)
   u = mapField(op, v, F, bandwidth=16)
   expected = op(_values(v(w)), np.real(F(w)).reshape(-1, 1))
   got = _values(u(w)) if expected.shape[-1] == 3 else np.real(u(w)).reshape(-1, 1)
-  assert np.max(np.abs(got - expected)) < 1e-8
+  assert np.max(np.abs(got - expected)) < 10 * NUFFT_EPS
