@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from mtex.maps.kernels import minCut
+from mtex.maps.kernels import minCut, minCuts
 
 
 # the nodes a maximum flow of SciPy leaves unreachable from the source, on integer capacities
@@ -36,4 +36,8 @@ def test_minCut_isTheSinkSideOfEveryMaximumFlow(seed):
   w = rng.integers(0, 6, len(i)).astype(float)
   assert np.array_equal(minCut(q, i, j, w), _sinkSide(q, i, j, w))
   assert np.array_equal(minCut(q, i, j, w, both=True), _sinkSide(q, np.r_[i, j], np.r_[j, i], np.r_[w, w]))
+  # the networks of a graph in several parts one by one, a part without an edge among them
+  part = np.arange(len(q)) % 4
+  k = (part[i] == part[j]) & (part[i] < 3)
+  assert np.array_equal(minCuts(q, i[k], j[k], w[k], part, both=True), minCut(q, i[k], j[k], w[k], both=True))
 

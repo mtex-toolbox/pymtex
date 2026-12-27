@@ -21,7 +21,7 @@ from ...geometry.kernels import qconj, qmul, qrot
 from ...geometry.units import degree
 from ...geometry.display import aligned
 from . import _misorientationAngle, grainBoundaryCriterion
-from ..kernels import grainKernel, minCut
+from ..kernels import grainKernel, minCuts
 
 
 class gbcVariational(grainBoundaryCriterion):
@@ -521,7 +521,7 @@ def splitRegions(L, a, b, c, i, j, s, J, gain, minPixel):
     seeded[L[src]] = True
     inn = np.flatnonzero((L[a] == L[b]) & seeded[L[a]])
     cap = np.maximum(c[inn], 1e-3)
-    side = sourceSide(N, a[inn], b[inn], cap, np.bincount(src, pull, minlength=N), np.bincount(snk, pull, minlength=N))
+    side = sourceSide(L, a[inn], b[inn], cap, np.bincount(src, pull, minlength=N), np.bincount(snk, pull, minlength=N))
 
     # the pieces as regions
     Ln = L + side * nR
@@ -540,14 +540,14 @@ def splitRegions(L, a, b, c, i, j, s, J, gain, minPixel):
   return L, nSplit
 
 
-def sourceSide(n, u, v, cap, source, sink):
-  """the nodes on the source side of the minimal cut of the network of n nodes joined by the edges
-  u - v of capacity cap both ways, source[x] the capacity of the arc from the source to node x and
-  sink[x] that of the arc from x to the sink"""
+def sourceSide(L, u, v, cap, source, sink):
+  """the nodes on the source side of the minimal cuts of the networks of the nodes with the same
+  region L, joined by the edges u - v of capacity cap both ways, source[x] the capacity of the arc
+  from the source to node x and sink[x] that of the arc from x to the sink"""
   # whole multiples of 2^-40 of the largest capacity, which the flow adds and subtracts exactly
   q = source - sink
   scale = 2.0 ** (40 - np.ceil(np.log2(max(np.abs(q).max(), cap.max(initial=0)))))
-  return ~minCut(np.rint(q * scale), u, v, np.rint(cap * scale), both=True)
+  return ~minCuts(np.rint(q * scale), u, v, np.rint(cap * scale), L, both=True)
 
 
 def moveParts(L, a, b, c, i, j, s, delta, minPixel):

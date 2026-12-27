@@ -2168,7 +2168,43 @@ def _coverCellsLoop(V, rc, R, on, xy, tol, rMin):
           rMin[i, j] = R[t]
 
 
-_GRAIN_LOOPS = {"coverCells": (_coverCellsLoop, False),
+# what rel of every free face has above the mean of the faces opposite to it in its two cells c1 and c2,
+# the farthest ones without a common vertex, mid the middles of the faces; of the faces equally far, to
+# 1e-9 of a pixel, the first of those a cell is the first cell of. ptr holds a zero per cell and one more
+def _ridgeLoop(c1, c2, isFree, F, mid, dxy, rel, ptr, out):
+  # the faces of every cell, those it is the first cell of before the others
+  nF = len(F)
+  for f in range(nF):
+    for c in (c1[f], c2[f]):
+      if c >= 0:
+        ptr[c + 1] += 1
+  for c in range(1, len(ptr)):
+    ptr[c] += ptr[c - 1]
+  at, faces = ptr[:-1].copy(), np.empty(ptr[-1], dtype=np.int64)
+  for side in (c1, c2):
+    for f in range(nF):
+      if side[f] >= 0:
+        faces[at[side[f]]] = f
+        at[side[f]] += 1
+  for k in prange(nF):
+    if not isFree[k]:
+      continue
+    total, n = 0.0, 0
+    for c in (c1[k], c2[k]):
+      far, best = 0.0, -1
+      for q in range(ptr[c], ptr[c + 1]):
+        f = faces[q]
+        if F[f, 0] == F[k, 0] or F[f, 0] == F[k, 1] or F[f, 1] == F[k, 0] or F[f, 1] == F[k, 1]:
+          continue
+        d = np.rint(np.sqrt((mid[f, 0] - mid[k, 0]) ** 2 + (mid[f, 1] - mid[k, 1]) ** 2) / dxy * 1e9)
+        if d > far:
+          far, best = d, f
+      if best >= 0:
+        total, n = total + rel[best], n + 1
+    out[k] = max(rel[k] - (total / n if n else 0.0), 0.0)
+
+
+_GRAIN_LOOPS = {"ridge": (_ridgeLoop, True), "coverCells": (_coverCellsLoop, False),
                 "angleCriterion": (_angleCriterionLoop, True), "toReference": (_toReferenceLoop, True),
                 "lastPixel": (_lastPixelLoop, False), "sumByGrain": (_sumByGrainLoop, False), "relabel": (_relabelLoop, False),
                 "fmcSeeds": (_fmcSeedsLoop, False), "loopSums": (_loopSumsLoop, False), "projectionLength": (_projectionLengthLoop, True),
@@ -2756,6 +2792,50 @@ def minCut(q, i, j, w, backend=None, both=False):
     _compiledLoop(_minCutLoop, backend=backend)(q, i, j, w, bool(both), move)
   else:
     _minCutLoop(q, i, j, w, bool(both), move)
+  return move
+
+
+# the cuts of the networks todo, dealt out to nT threads: the nodes of network r are order[node[r]:node[r + 1]],
+# its edges eOrder[edge[r]:edge[r + 1]]
+def _minCutsLoop(q, ii, jj, w, both, order, node, eOrder, edge, todo, nT, move):
+  loc = np.empty(len(q), np.int32)
+  for t in prange(nT):
+    n, m = 0, 0
+    for x in range(t, len(todo), nT):
+      n, m = max(n, node[todo[x] + 1] - node[todo[x]]), max(m, edge[todo[x] + 1] - edge[todo[x]])
+    first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans, st = _cutBuffers(n, m)
+    qr, wr, moves, a, b = np.empty(n), np.empty(m), np.empty(n, np.bool_), np.empty(m, np.int32), np.empty(m, np.int32)
+    for x in range(t, len(todo), nT):
+      n0, e0 = node[todo[x]], edge[todo[x]]
+      n, m = node[todo[x] + 1] - n0, edge[todo[x] + 1] - e0
+      for k in range(n):
+        loc[order[n0 + k]] = k
+        qr[k] = q[order[n0 + k]]
+      for k in range(m):
+        e = eOrder[e0 + k]
+        a[k], b[k], wr[k] = loc[ii[e]], loc[jj[e]], w[e]
+      _minCut(n, m, qr, a, b, wr, both, first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans, st, moves)
+      for k in range(n):
+        move[order[n0 + k]] = moves[k]
+
+
+def minCuts(q, i, j, w, part, backend=None, both=False):
+  """minCut of a network whose nodes with the same number part have no edge to the others, each of
+  those networks on its own, side by side"""
+  q, w = np.ascontiguousarray(q, dtype=np.float64), np.ascontiguousarray(w, dtype=np.float64)
+  i, j = np.ascontiguousarray(i, dtype=np.int32), np.ascontiguousarray(j, dtype=np.int32)
+  n = int(part.max()) + 1
+  (order, node), (eOrder, edge) = groupOrder(part, n, backend), groupOrder(part[i], n, backend)
+  # the largest first, a node without an edge is on the source side where the source pulls it
+  todo = np.flatnonzero(np.diff(edge))
+  todo = todo[np.argsort(-np.diff(edge)[todo], kind="stable")]
+  move = q <= 0
+  args = (q, i, j, w, bool(both), order, node, eOrder, edge, todo, np.int64(threads()), move)
+  if _useNumba(backend):
+    _bindHelpers(_CUT_HELPERS)
+    _compiledLoop(_minCutsLoop, parallel=True, backend=backend)(*args)
+  else:
+    _minCutsLoop(*args)
   return move
 
 
