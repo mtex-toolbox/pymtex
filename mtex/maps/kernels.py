@@ -1728,12 +1728,13 @@ def _toReferenceLoop(rot, ph, gid, refs, Gall, nG, indexed, chord, q, dev):
       q[k, 0], q[k, 1], q[k, 2], q[k, 3] = p0, p1, p2, p3
 
 
-# the first measurement of every grain, the images summed per grain in the order of the
+# the last measurement of every grain, the images summed per grain in the order of the
 # measurements, and the chord angles summed likewise: the serial halves of the grain table
-def _firstPixelLoop(gid, first):
+def _lastPixelLoop(gid, rank, last):
   for k in range(len(gid)):
-    if first[gid[k]] < 0:
-      first[gid[k]] = k
+    g = gid[k]
+    if last[g] < 0 or rank[k] > rank[last[g]]:
+      last[g] = k
 
 
 def _sumByGrainLoop(gid, ph, indexed, x, acc):
@@ -2145,8 +2146,31 @@ def _edgePreservingLoop(t, i, j, sigma, cs, m):
         m[a, x] += num[a, x] / den[a]
 
 
-_GRAIN_LOOPS = {"angleCriterion": (_angleCriterionLoop, True), "toReference": (_toReferenceLoop, True),
-                "firstPixel": (_firstPixelLoop, False), "sumByGrain": (_sumByGrainLoop, False), "relabel": (_relabelLoop, False),
+# the least radius R of the triangles with the corners V, in the raster cells rc, that cover each cell
+# not on, xy the positions of the cells; on the left of every edge up to tol is inside, counterclockwise
+def _coverCellsLoop(V, rc, R, on, xy, tol, rMin):
+  for t in range(len(R)):
+    i0, i1 = max(min(rc[t, 0, 0], rc[t, 1, 0], rc[t, 2, 0]) - 1, 0), min(max(rc[t, 0, 0], rc[t, 1, 0], rc[t, 2, 0]) + 1, on.shape[0] - 1)
+    j0, j1 = max(min(rc[t, 0, 1], rc[t, 1, 1], rc[t, 2, 1]) - 1, 0), min(max(rc[t, 0, 1], rc[t, 1, 1], rc[t, 2, 1]) + 1, on.shape[1] - 1)
+    turn = 1.0 if (V[t, 1, 0] - V[t, 0, 0]) * (V[t, 2, 1] - V[t, 0, 1]) > (V[t, 1, 1] - V[t, 0, 1]) * (V[t, 2, 0] - V[t, 0, 0]) else -1.0
+    for i in range(i0, i1 + 1):
+      for j in range(j0, j1 + 1):
+        if on[i, j] or R[t] >= rMin[i, j]:
+          continue
+        inside = True
+        for e in range(3):
+          x, y = V[t, e, 0], V[t, e, 1]
+          dx, dy = V[t, (e + 1) % 3, 0] - x, V[t, (e + 1) % 3, 1] - y
+          if turn * (dx * (xy[i, j, 1] - y) - dy * (xy[i, j, 0] - x)) < -tol * max(np.hypot(dx, dy), tol):
+            inside = False
+            break
+        if inside:
+          rMin[i, j] = R[t]
+
+
+_GRAIN_LOOPS = {"coverCells": (_coverCellsLoop, False),
+                "angleCriterion": (_angleCriterionLoop, True), "toReference": (_toReferenceLoop, True),
+                "lastPixel": (_lastPixelLoop, False), "sumByGrain": (_sumByGrainLoop, False), "relabel": (_relabelLoop, False),
                 "fmcSeeds": (_fmcSeedsLoop, False), "loopSums": (_loopSumsLoop, False), "projectionLength": (_projectionLengthLoop, True),
                 "insideOutlines": (_insideOutlinesLoop, True), "innerPaths": (_innerPathsLoop, False),
                 "hullChains": (_hullChainsLoop, False), "removeSlope": (_removeSlopeLoop, False), "edgePreserving": (_edgePreservingLoop, False)}

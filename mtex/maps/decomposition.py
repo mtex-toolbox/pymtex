@@ -21,12 +21,13 @@ import warnings
 import numpy as np
 
 from .criteria import connectivity, gbcAngle
-from .kernels import geoDistNumba, localVoronoiNumba, pixelKernel, weldNumba
+from .kernels import _coverCellsLoop, geoDistNumba, grainKernel, localVoronoiNumba, pixelKernel, weldNumba
 from .kinds import kindCodes, kindOfParts, labelCells
 from .lattice import STENCIL, cellCorners
 from .polygon import clipHalfPlane, seedBox, voronoiCell
 from ..geometry.display import aligned
 from ..geometry.hull import convexHull
+from ..geometry.kernels import threads
 
 NO_PIXEL = -1
 
@@ -336,50 +337,57 @@ def floodBorder(bg, stencil):
 
 # ------------------------------------------------------------------ the alpha complex
 
-def alphaComplexRadius(P, rc, cellPos, isPresent, rMax, tol):
+def alphaComplexRadius(P, rc, cellPos, isPresent, rMax, tol, stencil):
   """the circumradius of the smallest Delaunay triangle of the indexed positions P, of
   circumradius at most rMax, that covers each raster cell without an indexed measurement, inf
   where none; rc are the raster indices of P, cellPos gives the positions of flat raster cells.
   A triangle covers the cells inside it, an edge within tol included; MATLAB's alphaComplexMask"""
-  from scipy.spatial import Delaunay
-  n1, n2 = isPresent.shape
-  rMin = np.full(n1 * n2, np.inf)
+  rMin = np.full(isPresent.shape, np.inf)
+  # an empty circle through a cell with every neighbour indexed has a radius of at most 0.71 steps, one
+  # around a cell without a measurement of at least 1, so the triangles over the gaps have their corners beside one
+  near = dilate(~isPresent, stencil)[rc[:, 0], rc[:, 1]]
+  P, rc = P[near], rc[near]
+  T, R = smallTriangles(P, rMax, tol)
+  xy = np.zeros((*isPresent.shape, 2))
+  xy[~isPresent] = cellPos(np.flatnonzero(~isPresent))
+  (grainKernel("coverCells") or _coverCellsLoop)(P[T], rc[T], R, isPresent, xy, float(tol), rMin)
+  return rMin
+
+
+def smallTriangles(P, rMax, tol, n=8192):
+  """the Delaunay triangles of the points P with a circumradius of at most rMax, and the radii. Points
+  within that radius of its centre decide such a triangle, so the triangles are found in strips of
+  about n points that overlap by it, side by side, each keeping the centres between its bounds"""
+  from concurrent.futures import ThreadPoolExecutor
+  from scipy.spatial import Delaunay, QhullError
   if len(P) < 3:
-    return rMin.reshape(n1, n2)
-  T = Delaunay(P).simplices
-  a, b, c = P[T[:, 0]], P[T[:, 1]], P[T[:, 2]]
-  # counterclockwise, the circumradius from the side lengths over twice the area
-  area2 = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
-  T[area2 < 0] = T[area2 < 0][:, ::-1]
-  with np.errstate(divide="ignore", invalid="ignore"):
-    R = np.linalg.norm(a - b, axis=1) * np.linalg.norm(b - c, axis=1) * np.linalg.norm(c - a, axis=1) / (2 * np.abs(area2))
-  keep = R <= rMax + tol
-  T, R = T[keep], R[keep]
-  # the box of every triangle widened by one cell, and only the boxes holding a cell without an
-  # indexed measurement, counted through the summed table of those cells
-  box = rc[T]
-  lo, hi = np.maximum(box.min(axis=1) - 1, 0), np.minimum(box.max(axis=1) + 1, [n1 - 1, n2 - 1])
-  S = np.zeros((n1 + 1, n2 + 1), dtype=np.int64)
-  S[1:, 1:] = np.cumsum(np.cumsum(~isPresent, axis=0), axis=1)
-  g = S[hi[:, 0] + 1, hi[:, 1] + 1] - S[lo[:, 0], hi[:, 1] + 1] - S[hi[:, 0] + 1, lo[:, 1]] + S[lo[:, 0], lo[:, 1]] > 0
-  T, R, lo, hi = T[g], R[g], lo[g], hi[g]
-  # the cells of every box without an indexed measurement
-  n = np.prod(hi - lo + 1, axis=1)
-  t = np.repeat(np.arange(len(n)), n)
-  q = np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)
-  nr = hi[t, 0] - lo[t, 0] + 1
-  flat = (lo[t, 0] + q % nr) * n2 + lo[t, 1] + q // nr
-  u = ~isPresent.reshape(-1)[flat]
-  t, flat = t[u], flat[u]
-  xy = cellPos(flat)
-  # inside the triangle: on the left of every edge, up to tol
-  V = P[T[t]]
-  bad = np.zeros(len(t), dtype=bool)
-  for e in range(3):
-    ev, tc = V[:, (e + 1) % 3] - V[:, e], xy - V[:, e]
-    bad |= ev[:, 0] * tc[:, 1] - ev[:, 1] * tc[:, 0] < -tol * np.maximum(np.linalg.norm(ev, axis=1), tol)
-  np.minimum.at(rMin, flat[~bad], R[t[~bad]])
-  return rMin.reshape(n1, n2)
+    return np.zeros((0, 3), dtype=np.int64), np.zeros(0)
+  ax = int(np.argmax(np.ptp(P, axis=0)))
+  x = P[:, ax]
+  bound = np.quantile(x, np.linspace(0, 1, len(P) // n + 2))
+  bound[0], bound[-1] = -np.inf, np.inf
+
+  def strip(lo, hi):
+    s = np.flatnonzero((x >= lo - rMax - 3 * tol) & (x <= hi + rMax + 3 * tol))
+    # fewer than three points, or points on one line, have no triangle
+    try:
+      T = s[Delaunay(P[s]).simplices]
+    except (QhullError, ValueError):
+      return np.zeros((0, 3), dtype=np.int64), np.zeros(0)
+    a, b, c = P[T[:, 0]], P[T[:, 1]], P[T[:, 2]]
+    u, v = b - a, c - a
+    uu, vv = np.sum(u * u, axis=1), np.sum(v * v, axis=1)
+    # the circumradius from the side lengths over twice the area, the centre from the first corner
+    with np.errstate(divide="ignore", invalid="ignore"):
+      area2 = 2 * (u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0])
+      R = np.sqrt(uu * vv) * np.linalg.norm(u - v, axis=1) / np.abs(area2)
+      m = a[:, ax] + (1 - 2 * ax) * (uu * v[:, 1 - ax] - vv * u[:, 1 - ax]) / area2
+    keep = (R <= rMax + tol) & (m >= lo - tol) & (m <= hi + tol)
+    return T[keep], R[keep]
+
+  with ThreadPoolExecutor(threads()) as pool:
+    T, R = zip(*pool.map(strip, bound[:-1], bound[1:]))
+  return np.concatenate(T), np.concatenate(R)
 
 
 # ------------------------------------------------------------------ the sites
@@ -422,7 +430,7 @@ def closeLattice(l, P, present, alpha=3.1, measured=None, rMax=None, delaunay=Fa
   outside = ~hullCells(isPresent)
   if delaunay:
     rMin = alphaComplexRadius(P[present].astype(float), np.column_stack([a, b])[present], lambda cells: cellPos(cells)[0].astype(float),
-                              isPresent, rMax * l.dxy, tol)
+                              isPresent, rMax * l.dxy, tol, st)
     return (rMin <= alpha * l.dxy + tol) | isPresent, isPresent, outside, pixelOf, lo, cellPos, rMin
   closed = alphaClose(isPresent, l.A, alpha * l.dxy, st, outside)
   # a cell with material on more than half of its stencil is a one cell recess, which the
@@ -491,8 +499,9 @@ class fillDistance:
 
   def __init__(self, fill, lo, P, ij, origin, A, stencil, cellPos):
     self.lo, self.stencil, self.cellPos = np.asarray(lo), stencil, cellPos
-    self.p0, self.M = np.asarray(origin, dtype=float), np.asarray(A, dtype=float).T
     dxy = (np.linalg.norm(A[:, 0]) + np.linalg.norm(A[:, 1])) / 2
+    # to 1e-7 of a pixel, so that a grid whose positions are rounded keeps its right angles
+    self.p0, self.M = (dxy * np.round(np.asarray(x, dtype=float) / dxy, 7) for x in (origin, A.T))
     self.rigid = np.mean(np.linalg.norm(P - self.p0 - ij @ self.M, axis=1)) / dxy < 1e-2
     self.Minv = np.linalg.inv(self.M)
     self._setFill(fill)

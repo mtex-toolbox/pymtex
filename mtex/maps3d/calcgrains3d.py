@@ -306,7 +306,7 @@ def _grains(e, g, grainId, nGrains, Dl, Dr, dim, L):
                       np.stack([ids[a], np.where(inner, ids[bs], -1)], axis=1),
                       np.stack([ph[a], np.where(inner, ph[bs], -1)], axis=1), mori, e.CSList, e.frame, e.scanUnit)
   numPixel = np.bincount(grainId, minlength=nGrains + 1)[1:]
-  phaseId, meanRot, gos = _grainTable(grainId, ph, rot, nGrains, numPixel, e.CSList)
+  phaseId, meanRot, gos = _grainTable(grainId, ph, rot, nGrains, numPixel, e.CSList, np.arange(len(grainId)))
   return grain3d(np.arange(1, nGrains + 1), phaseId, e.CSList, numPixel, meanRot, gos, I_GF, gB, e.frame, phaseMap=e.phaseMap)
 
 

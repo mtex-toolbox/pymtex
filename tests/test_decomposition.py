@@ -210,10 +210,10 @@ def test_the_alpha_complex_covers_a_hole_by_the_circumradius_of_its_triangles():
   rc = np.argwhere(isPresent)
   P = rc.astype(float)
   cellPos = lambda cells: np.column_stack(np.divmod(cells, n)).astype(float)
-  rMin = alphaComplexRadius(P, rc, cellPos, isPresent, 10.0, 1e-2)
+  rMin = alphaComplexRadius(P, rc, cellPos, isPresent, 10.0, 1e-2, STENCIL["square"])
   hole = rMin[5:10, 5:10]
   assert np.isinf(rMin[isPresent]).all() and np.isfinite(hole).all() and close(hole.max(), 3.0, 1e-9) and close(hole[0, 0], np.sqrt(2.5), 1e-9)
-  assert np.isinf(alphaComplexRadius(P, rc, cellPos, isPresent, 1.5, 1e-2)[5:10, 5:10]).all()
+  assert np.isinf(alphaComplexRadius(P, rc, cellPos, isPresent, 1.5, 1e-2, STENCIL["square"])[5:10, 5:10]).all()
 
 
 def test_the_alpha_complex_keeps_what_its_bound_does_not_cover():
