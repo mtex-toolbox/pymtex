@@ -124,8 +124,9 @@ class energyModel:
     gid = np.asarray(gB.grainId, dtype=np.int64)
     ind = np.where(gid > 0, loc[np.minimum(gid, len(loc) - 1)], 0)
     keep = (ind > 0).all(axis=1) & (ind[:, 0] != ind[:, 1])
-    self.pairs, ic = np.unique(np.sort(ind[keep], axis=1) - 1, axis=0, return_inverse=True)
-    ic = ic.reshape(-1)
+    lo, hi = ind[keep].min(axis=1) - 1, ind[keep].max(axis=1) - 1
+    pairs, ic = np.unique(lo * len(self.id) + hi, return_inverse=True)
+    self.pairs = np.column_stack([pairs // len(self.id), pairs % len(self.id)])
     # length and principal direction of the second moments of the segments, as complex numbers x + iy
     V = np.asarray(gB.allV.data, dtype=float).reshape(-1, 3)
     V = V[:, 0] + 1j * V[:, 1]

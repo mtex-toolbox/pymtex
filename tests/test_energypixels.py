@@ -1,7 +1,7 @@
 # the pixel step of calcTwinPixels: the compiled expansion move against the same loop in Python
 import numpy as np
 
-from mtex.maps.kernels import expansionMove, familyOrder
+from mtex.maps.kernels import expansionMove, groupOrder
 
 
 def test_expansionMove_compiledEqualsPythonLoop():
@@ -24,7 +24,8 @@ def test_expansionMove_compiledEqualsPythonLoop():
   unary = u[np.arange(nP), L]
   Ecur = np.bincount(rp, unary, nR) + np.bincount(re, W[edgeType, code[L[ei], L[ej]]], nR)
   fam = np.array([True, True, False, True])
-  families = familyOrder(rp, re, nR)
+  pix, pixPtr = groupOrder(rp, nR)
+  families = pixPtr, pix.astype(np.int32), groupOrder(re, nR)[1]
   a = expansionMove(2, fam, L, unary, u, families, ei, ej, edgeType, W, code, Ecur, backend="numba")
   b = expansionMove(2, fam, L, unary, u, families, ei, ej, edgeType, W, code, Ecur, backend="numpy")
   assert all(np.array_equal(x, y) for x, y in zip(a, b)) and a[1].any()

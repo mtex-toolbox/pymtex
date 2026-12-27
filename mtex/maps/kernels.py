@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..geometry.kernels import _jit, _parallelKernel
+from ..geometry.kernels import _jit, _parallelKernel, threads
 from ..geometry.session import getMTEXpref
 
 prange = range
@@ -1588,7 +1588,7 @@ def _fillLoop(P, p0, Minv, M, fill, lo0, lo1, out):
 
 
 _PIXEL_HELPERS = ("_fillAt", "_absorbSetupLoop", "_absorbBox", "_absorbListLoop", "_separated", "_cuts", "_range", "_closestTo", "_closestAngle", "_neighbour", "_comparable", "_pivot", "_reducedCosts", "_simplexSolve", "_linearProgram",
-                  "_choleskySolve", "_centreProgram")
+                  "_choleskySolve", "_centreProgram", "_above")
 _PARALLEL_HELPERS = ("_applyOperator",)
 
 
@@ -1996,10 +1996,122 @@ def _oppositeLoop(k, px, F, mid, cptr, cfaces, rel, tol, out):
     out[a] = total / sides if sides > 0 else 0.0
 
 
+# the cell corners the shortest path from A[t] to B[t] bends around in place of A[t] - Q[t] - B[t], the
+# triangles in order: hk the triangle and hq the corner, their number returned, -1 where hk is too
+# short; the hull of the corners in a triangle of its cells that are no fill, on the side of Q.
+# C the corners of a cell, ext their largest coordinate, axis and width half of its sides, total the
+# summed area table of the cells that are no fill
+def _hullChainsLoop(A, Q, B, C, ext, axis, width, fill, total, hk, hq):
+  n1, n2 = fill.shape
+  T, nr, reach = np.empty((3, 2)), np.empty((3, 2)), np.empty(3)
+  lo, hi = np.empty(len(axis)), np.empty(len(axis))
+  m = 0
+  for t in range(len(A)):
+    sg = np.sign((B[t, 0] - A[t, 0]) * (Q[t, 1] - A[t, 1]) - (B[t, 1] - A[t, 1]) * (Q[t, 0] - A[t, 0]))
+    if sg == 0:
+      continue
+    T[0], T[1], T[2] = A[t], Q[t], B[t]
+    i0, i1 = int(np.ceil(T[:, 0].min() - ext)), int(np.floor(T[:, 0].max() + ext))
+    j0, j1 = int(np.ceil(T[:, 1].min() - ext)), int(np.floor(T[:, 1].max() + ext))
+    if (i0 >= 0 and j0 >= 0 and i1 < n1 and j1 < n2
+        and total[i1 + 1, j1 + 1] - total[i0, j1 + 1] - total[i1 + 1, j0] + total[i0, j0] <= 0):
+      continue
+    # the outward normals of the triangle and how far a cell reaches along them and along its own
+    for a in range(3):
+      dx, dy = T[(a + 1) % 3, 0] - T[a, 0], T[(a + 1) % 3, 1] - T[a, 1]
+      d = max(np.sqrt(dx * dx + dy * dy), 2.2250738585072014e-308)
+      nr[a, 0], nr[a, 1] = -sg * dy / d, sg * dx / d
+      reach[a] = -np.inf
+      for k in range(len(C)):
+        reach[a] = max(reach[a], nr[a, 0] * C[k, 0] + nr[a, 1] * C[k, 1])
+      reach[a] *= 1 - 2e-7
+    for a in range(len(axis)):
+      lo[a], hi[a] = np.inf, -np.inf
+      for k in range(3):
+        x = T[k, 0] * axis[a, 0] + T[k, 1] * axis[a, 1]
+        lo[a], hi[a] = min(lo[a], x), max(hi[a], x)
+    # the cells that overlap the triangle by more than a touch, by the separating axes of the two
+    cells = np.empty(((i1 - i0 + 1) * (j1 - j0 + 1), 2))
+    nc = 0
+    for j in range(j0, j1 + 1):
+      for i in range(i0, i1 + 1):
+        ok = not (0 <= i < n1 and 0 <= j < n2 and fill[i, j])
+        for a in range(3):
+          ok = ok and (i - T[a, 0]) * nr[a, 0] + (j - T[a, 1]) * nr[a, 1] < reach[a]
+        for a in range(len(axis)):
+          x, h = i * axis[a, 0] + j * axis[a, 1], (1 - 2e-7) * width[a]
+          ok = ok and x + h > lo[a] and x - h < hi[a]
+        if ok:
+          cells[nc, 0], cells[nc, 1] = i, j
+          nc += 1
+    # their corners in the triangle, or just outside where the lattice is distorted
+    pt = np.empty((nc * len(C), 2))
+    n = 0
+    for k in range(len(C)):
+      for i in range(nc):
+        x, y = cells[i, 0] + C[k, 0], cells[i, 1] + C[k, 1]
+        ok = True
+        for a in range(3):
+          ok = ok and (x - T[a, 0]) * nr[a, 0] + (y - T[a, 1]) * nr[a, 1] < 0.05
+        if ok:
+          pt[n, 0], pt[n, 1] = x, y
+          n += 1
+    # quickhull from A to B: an edge with a corner above it is split at the farthest one, the part
+    # towards A first; the second part begins with that corner
+    edge, span, rest = np.empty((n + 2, 4)), np.empty((n + 2, 3), np.int64), np.empty((n, 2))
+    edge[0, 0], edge[0, 1], edge[0, 2], edge[0, 3] = A[t, 0], A[t, 1], B[t, 0], B[t, 1]
+    span[0, 0], span[0, 1], span[0, 2] = 0, n, 0
+    top = 1
+    while top > 0:
+      top -= 1
+      ax, ay, bx, by = edge[top, 0], edge[top, 1], edge[top, 2], edge[top, 3]
+      p0, p1 = span[top, 0], span[top, 1]
+      if span[top, 2]:
+        if m == len(hk):
+          return -1
+        hk[m], hq[m, 0], hq[m, 1] = t, ax, ay
+        m += 1
+      hMax, far = 0.0, -1
+      e = p0
+      for i in range(p0, p1):
+        h = _above(pt[i, 0], pt[i, 1], ax, ay, bx, by, sg)
+        if h > 0:
+          pt[e, 0], pt[e, 1] = pt[i, 0], pt[i, 1]
+          if h > hMax:
+            hMax, far = h, e
+          e += 1
+      if far < 0:
+        continue
+      cx, cy = pt[far, 0], pt[far, 1]
+      q, r = p0, 0
+      for i in range(p0, e):
+        if _above(pt[i, 0], pt[i, 1], cx, cy, bx, by, sg) > 0:
+          rest[r, 0], rest[r, 1] = pt[i, 0], pt[i, 1]
+          r += 1
+        else:
+          pt[q, 0], pt[q, 1] = pt[i, 0], pt[i, 1]
+          q += 1
+      for i in range(r):
+        pt[q + i, 0], pt[q + i, 1] = rest[i, 0], rest[i, 1]
+      edge[top, 0], edge[top, 1], edge[top, 2], edge[top, 3] = cx, cy, bx, by
+      span[top, 0], span[top, 1], span[top, 2] = q, q + r, 1
+      edge[top + 1, 0], edge[top + 1, 1], edge[top + 1, 2], edge[top + 1, 3] = ax, ay, cx, cy
+      span[top + 1, 0], span[top + 1, 1], span[top + 1, 2] = p0, q, 0
+      top += 2
+  return m
+
+
+# how far the point x, y lies above the edge from a to b, on the side sg, less a tolerance
+def _above(x, y, ax, ay, bx, by, sg):
+  dx, dy = bx - ax, by - ay
+  return sg * (dx * (y - ay) - dy * (x - ax)) - 1e-9 * np.sqrt(dx * dx + dy * dy)
+
+
 _GRAIN_LOOPS = {"angleCriterion": (_angleCriterionLoop, True), "toReference": (_toReferenceLoop, True),
                 "firstPixel": (_firstPixelLoop, False), "sumByGrain": (_sumByGrainLoop, False), "relabel": (_relabelLoop, False),
                 "fmcSeeds": (_fmcSeedsLoop, False), "loopSums": (_loopSumsLoop, False), "projectionLength": (_projectionLengthLoop, True),
-                "insideOutlines": (_insideOutlinesLoop, True), "closeSearch": (_closeSearchLoop, False), "opposite": (_oppositeLoop, True), "pairAngle": (_pairAngleLoop, True)}
+                "insideOutlines": (_insideOutlinesLoop, True), "closeSearch": (_closeSearchLoop, False), "opposite": (_oppositeLoop, True), "pairAngle": (_pairAngleLoop, True),
+                "hullChains": (_hullChainsLoop, False)}
 
 
 def grainKernel(name, backend=None):
@@ -2678,74 +2790,160 @@ def expandFloods(cb, S, p, sw0, nbr, ptr, eid, P, w, z, u, R, backend=None):
   return z, u
 
 
-# one expansion move to the member al on the families fam of the pixel step, the families in
-# parallel: the graph of a family from the prices W[edgeType, code[li, lj]] of its edges, its cut,
-# its energy after the move (Enew) and whether it falls (better); moved marks the pixels that take
-# al in the families that fall. The sums run in the order of the edges and pixels, as accumarray
-# takes them
-def _expansionMoveLoop(al, fam, L, unary, u, pixPtr, pix, ePtr, ei, ej, et, W, code, Ecur, Enew, better, moved, loc):
-  for f in prange(fam.shape[0]):
-    Enew[f], better[f] = 0.0, False
-    if not fam[f]:
-      continue
-    p0, e0 = pixPtr[f], ePtr[f]
-    n, m = pixPtr[f + 1] - p0, ePtr[f + 1] - e0
-    first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans, st = _cutBuffers(n, m)
-    q, acc, w = np.zeros(n + 1), np.zeros(n + 1), np.empty(m + 1)
-    ii, jj = np.empty(m + 1, np.int32), np.empty(m + 1, np.int32)
-    move = np.empty(n + 1, np.bool_)
-    # the position of every pixel within its family, the families' pixels apart
-    for k in range(n):
-      loc[pix[p0 + k]] = k
-    for e in range(m):
-      a, b, t = ei[e0 + e], ej[e0 + e], et[e0 + e]
-      A = W[t, code[L[a], L[b]]]
-      B = W[t, code[L[a], al]]
-      C = W[t, code[al, L[b]]]
-      x = B + C - A
-      ii[e], jj[e] = loc[a], loc[b]
-      q[ii[e]] += C - A
-      acc[jj[e]] += C
-      w[e] = x if x > 0 else 0.0
-    for k in range(n):
-      p = pix[p0 + k]
-      q[k] = u[p, al] - unary[p] + q[k] - acc[k]
-    _minCut(n, m, q, ii, jj, w, first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans, st, move)
-    Eu, Eb = 0.0, 0.0
-    for k in range(n):
-      p = pix[p0 + k]
-      Eu += u[p, al if move[k] else L[p]]
-    for e in range(m):
-      a, b, t = ei[e0 + e], ej[e0 + e], et[e0 + e]
-      Eb += W[t, code[al if move[ii[e]] else L[a], al if move[jj[e]] else L[b]]]
-    Enew[f] = Eu + Eb
-    better[f] = Enew[f] < Ecur[f] - 1e-9
-    if better[f]:
+# one expansion move to the member al on the families fam of the pixel step, dealt out to nT threads:
+# the graph of a family from the prices W[edgeType, code[li, lj]] of its edges, its cut, its energy
+# after the move (Enew) and whether it falls (better); moved marks the pixels that take al in the
+# families that fall. The sums run in the order of the edges and pixels, as accumarray takes them
+def _expansionMoveLoop(al, fam, nT, L, unary, u, pixPtr, pix, ePtr, ei, ej, et, W, code, Ecur, Enew, better, moved, loc):
+  for t in prange(nT):
+    nMax, mMax = 0, 0
+    for i in range(t, len(fam), nT):
+      nMax, mMax = max(nMax, pixPtr[fam[i] + 1] - pixPtr[fam[i]]), max(mMax, ePtr[fam[i] + 1] - ePtr[fam[i]])
+    first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans, st = _cutBuffers(nMax, mMax)
+    q, acc, w = np.empty(nMax), np.empty(nMax), np.empty(mMax)
+    ii, jj = np.empty(mMax, np.int32), np.empty(mMax, np.int32)
+    move = np.empty(nMax, np.bool_)
+    for i in range(t, len(fam), nT):
+      f = fam[i]
+      p0, e0 = pixPtr[f], ePtr[f]
+      n, m = pixPtr[f + 1] - p0, ePtr[f + 1] - e0
+      # the position of every pixel within its family, the families' pixels apart
       for k in range(n):
-        if move[k]:
-          moved[pix[p0 + k]] = True
+        loc[pix[p0 + k]] = k
+        q[k], acc[k] = 0.0, 0.0
+      for e in range(m):
+        a, b, tp = ei[e0 + e], ej[e0 + e], et[e0 + e]
+        A = W[tp, code[L[a], L[b]]]
+        B = W[tp, code[L[a], al]]
+        C = W[tp, code[al, L[b]]]
+        x = B + C - A
+        ii[e], jj[e] = loc[a], loc[b]
+        q[ii[e]] += C - A
+        acc[jj[e]] += C
+        w[e] = x if x > 0 else 0.0
+      for k in range(n):
+        p = pix[p0 + k]
+        q[k] = u[p, al] - unary[p] + q[k] - acc[k]
+      _minCut(n, m, q, ii, jj, w, first, deg, head, sister, rcap, tr, parent, nextActive, ts, dist, sink, orphans, st, move)
+      Eu, Eb = 0.0, 0.0
+      for k in range(n):
+        p = pix[p0 + k]
+        Eu += u[p, al if move[k] else L[p]]
+      for e in range(m):
+        a, b, tp = ei[e0 + e], ej[e0 + e], et[e0 + e]
+        Eb += W[tp, code[al if move[ii[e]] else L[a], al if move[jj[e]] else L[b]]]
+      Enew[f] = Eu + Eb
+      better[f] = Enew[f] < Ecur[f] - 1e-9
+      if better[f]:
+        for k in range(n):
+          if move[k]:
+            moved[pix[p0 + k]] = True
 
 
-def familyOrder(rp, re, nR):
-  """the grouping of the pixel step that expansionMove takes, the same for every move: where the
-  pixels and edges of each family start and the pixels by family, from the family rp of every pixel
-  and re of every edge, nondecreasing"""
-  pixPtr = np.concatenate([[0], np.cumsum(np.bincount(rp, minlength=nR))]).astype(np.int64)
-  ePtr = np.concatenate([[0], np.cumsum(np.bincount(re, minlength=nR))]).astype(np.int64)
-  return pixPtr, np.argsort(rp, kind="stable").astype(np.int32), ePtr
+def _groupOrderLoop(key, first, order):
+  for k in key:
+    first[k + 1] += 1
+  for k in range(1, len(first)):
+    first[k] += first[k - 1]
+  at = first[:-1].copy()
+  for i in range(len(key)):
+    order[at[key[i]]] = i
+    at[key[i]] += 1
+
+
+def groupOrder(key, n, backend=None):
+  """the positions of the integers key, 0 to n - 1, by value and among equal ones in their order, and
+  where each value starts among them, n + 1 numbers"""
+  key = np.ascontiguousarray(key, dtype=np.int64)
+  loop = _compiledLoop(_groupOrderLoop, backend=backend)
+  if loop is None:
+    return np.argsort(key, kind="stable"), np.concatenate([[0], np.cumsum(np.bincount(key, minlength=n))])
+  first, order = np.zeros(n + 1, dtype=np.int64), np.empty(len(key), dtype=np.int64)
+  loop(key, first, order)
+  return order, first
+
+
+# the mean of D (y, x, member) over the cells of the same child c at the steps off, (dx, dy), that
+# carry a value; NaN without one
+def _smoothInChildLoop(D, c, off, out):
+  sy, sx, nm = D.shape
+  for y in prange(sy):
+    for x in range(sx):
+      cnt = 0
+      out[y, x] = 0
+      for k in range(len(off)):
+        i, j = y + off[k, 1], x + off[k, 0]
+        if c[y, x] > 0 and 0 <= i < sy and 0 <= j < sx and c[i, j] == c[y, x] and not np.isnan(D[i, j, 0]):
+          cnt += 1
+          for m in range(nm):
+            out[y, x, m] += D[i, j, m]
+      for m in range(nm):
+        out[y, x, m] = out[y, x, m] / cnt if cnt > 0 else np.nan
+
+
+# the edges of the pixel graph, the pixels idg[x, y] a step (dx, dy) of offset apart whose nodes
+# c1, c2 are a pair[k] with c2 = other[k], first[c1] <= k < first[c1 + 1], by family rp and within
+# one step by step. Without fill the numbers of edges per family are added to at[1:] and the pairs in
+# use marked in typeOf[step, pair]; with it at is where each family starts and typeOf the edge types
+def _pixelEdgesLoop(idg, cp, rp, offset, first, other, pair, typeOf, at, ei, ej, et, fill):
+  nx, ny = idg.shape
+  for q in range(len(offset)):
+    dx, dy = offset[q, 0], offset[q, 1]
+    for x in range(nx - dx):
+      for y in range(max(0, -dy), min(ny, ny - dy)):
+        i, j = idg[x, y], idg[x + dx, y + dy]
+        if i < 0 or j < 0:
+          continue
+        k, end = first[cp[i]], first[cp[i] + 1]
+        while k < end and other[k] != cp[j]:
+          k += 1
+        if k == end:
+          continue
+        r = rp[i]
+        if fill:
+          e = at[r]
+          ei[e], ej[e], et[e] = i, j, typeOf[q, pair[k]]
+          at[r] = e + 1
+        else:
+          typeOf[q, pair[k]] = 1
+          at[r + 1] += 1
+
+
+# the price of the edges of every family with the labels L
+def _familyEnergyLoop(L, ePtr, ei, ej, et, W, code, out):
+  for f in prange(len(out)):
+    E = 0.0
+    for e in range(ePtr[f], ePtr[f + 1]):
+      E += W[et[e], code[L[ei[e]], L[ej[e]]]]
+    out[f] = E
+
+
+_ENERGY_LOOPS = {"smoothInChild": (_smoothInChildLoop, True), "pixelEdges": (_pixelEdgesLoop, False),
+                 "familyEnergy": (_familyEnergyLoop, True)}
+
+
+def energyKernel(name, backend=None):
+  """the loop of the pixel step named (smoothInChild, pixelEdges, familyEnergy), compiled where the
+  backend, else the preference 'kernels', is numba, and the same loop in Python otherwise"""
+  f, parallel = _ENERGY_LOOPS[name]
+  return _compiledLoop(f, parallel=parallel, backend=backend) or f
 
 
 def expansionMove(al, fam, L, unary, u, families, ei, ej, edgeType, W, code, Ecur, backend=None):
   """one expansion move of the pixel step to the member al (zero based) on the families fam: the
   pixels that take al, the families whose energy falls and the energy of every family after the
-  move, 0 outside fam; families from familyOrder, the price of an edge W[edgeType, code[li, lj]]"""
+  move, 0 outside fam; families where the pixels of each start among the pixels pix by family, pix,
+  and where its edges start; the price of an edge W[edgeType, code[li, lj]]"""
   nR = len(fam)
-  args = (np.int64(al), np.ascontiguousarray(fam, dtype=np.bool_), np.ascontiguousarray(L, dtype=np.int64),
+  # dealt out to the threads by size, the largest first
+  todo = np.flatnonzero(fam)
+  todo = todo[np.argsort(-np.diff(families[0])[todo], kind="stable")]
+  args = (np.int64(al), todo, np.int64(threads()), np.ascontiguousarray(L, dtype=np.int64),
           np.ascontiguousarray(unary, dtype=np.float64), np.ascontiguousarray(u, dtype=np.float64), *families,
           np.ascontiguousarray(ei, dtype=np.int32), np.ascontiguousarray(ej, dtype=np.int32),
-          np.ascontiguousarray(edgeType, dtype=np.int64), np.ascontiguousarray(W, dtype=np.float64),
+          np.ascontiguousarray(edgeType, dtype=np.int32), np.ascontiguousarray(W, dtype=np.float64),
           np.ascontiguousarray(code, dtype=np.int64), np.ascontiguousarray(Ecur, dtype=np.float64))
-  Enew, better, moved = np.empty(nR), np.empty(nR, dtype=np.bool_), np.zeros(len(L), dtype=np.bool_)
+  Enew, better, moved = np.zeros(nR), np.zeros(nR, dtype=np.bool_), np.zeros(len(L), dtype=np.bool_)
   loc = np.empty(len(L), dtype=np.int32)
   if _useNumba(backend):
     _bindHelpers(_CUT_HELPERS)
@@ -2766,53 +2964,108 @@ def gridKernel(name, backend=None):
 
 
 
-# the largest |<A_u T_m, B_v s>| over the symmetries s of every pair r, candidate u of its first,
-# v of its second grain and twin m (T[0] the identity), X (nr, nT, nv, nv), and the first s that
-# gives it, SX; 0 where a candidate is NaN (the NumPy form in consensus.py gives NaN, which no
-# threshold keeps either)
-def _agreementLoop(A, B, G, T, X, SX):
-  nr, nv, ns, nT = A.shape[0], A.shape[1], G.shape[0], T.shape[0]
-  for r in prange(nr):
-    Bs = np.empty((nv, ns, 4))
-    for v in range(nv):
-      b0, b1, b2, b3 = B[r, v, 0], B[r, v, 1], B[r, v, 2], B[r, v, 3]
-      for s in range(ns):
-        g0, g1, g2, g3 = G[s, 0], G[s, 1], G[s, 2], G[s, 3]
-        Bs[v, s, 0] = b0 * g0 - b1 * g1 - b2 * g2 - b3 * g3
-        Bs[v, s, 1] = b0 * g1 + b1 * g0 + b2 * g3 - b3 * g2
-        Bs[v, s, 2] = b0 * g2 - b1 * g3 + b2 * g0 + b3 * g1
-        Bs[v, s, 3] = b0 * g3 + b1 * g2 - b2 * g1 + b3 * g0
-    for m in range(nT):
+# the entries of a table of unit quaternions within the chord of a cell of every row of M: the table
+# lies with both signs in a grid of nc^4 cells over [-1, 1]^4, tab sorted by cell, id its rows before
+# the sorting, start the first of every cell. With raw empty the entries with a dot above low are
+# counted per row into count, else they are written from first[r] on, sorted by id
+def _closeEntriesLoop(M, tab, id, start, nc, low, first, count, raw):
+  fill = len(raw) > 0
+  for r in prange(M.shape[0]):
+    q0, q1, q2, q3 = M[r, 0], M[r, 1], M[r, 2], M[r, 3]
+    c0, c1, c2, c3 = int((q0 + 1) * nc / 2), int((q1 + 1) * nc / 2), int((q2 + 1) * nc / 2), int((q3 + 1) * nc / 2)
+    lo, hi = min(max(c3 - 1, 0), nc - 1), min(c3 + 1, nc - 1)
+    k = first[r]
+    for i0 in range(max(c0 - 1, 0), min(c0 + 2, nc)):
+      for i1 in range(max(c1 - 1, 0), min(c1 + 2, nc)):
+        for i2 in range(max(c2 - 1, 0), min(c2 + 2, nc)):
+          row = ((i0 * nc + i1) * nc + i2) * nc
+          for j in range(start[row + lo], start[row + hi + 1]):
+            if q0 * tab[j, 0] + q1 * tab[j, 1] + q2 * tab[j, 2] + q3 * tab[j, 3] > low:
+              if fill:
+                raw[k] = id[j]
+              k += 1
+    count[r] = k - first[r]
+    if fill:
+      raw[first[r]:k].sort()
+
+
+# the image of the vector v under the quaternion w
+def _turnVector(w0, w1, w2, w3, v):
+  c0, c1, c2 = w2 * v[2] - w3 * v[1], w3 * v[0] - w1 * v[2], w1 * v[1] - w2 * v[0]
+  return (v[0] + 2 * (w0 * c0 + w2 * c2 - w3 * c1), v[1] + 2 * (w0 * c1 + w3 * c0 - w1 * c2),
+          v[2] + 2 * (w0 * c2 + w1 * c1 - w2 * c0))
+
+
+# the agreement of the entries raw = (m, u, v, s) of the pairs r: X = |<Q_u T_m, Q_v s>| turned into
+# length exp(-w^2 / sigma^2), 0 where it is not above cut, where another s of the same m, u, v gives
+# more or as much before it, and for a twin m > 0 where the boundary leaves the trace of the plane of
+# normal ax[m] by more than traceTol or the plane is inclined by less than the sine flat to the section
+def _agreementLoop(Q, ia, ib, nu, nw, G, T, ax, first, raw, length, direction, cut, sigma, twinWeight, traceTol, flat, row, col, val):
+  nv, ns = Q.shape[1], G.shape[0]
+  for r in prange(len(ia)):
+    at, most = -1, 0.0
+    for k in range(first[r], first[r + 1]):
+      s, v = raw[k] % ns, raw[k] // ns % nw
+      u, m = raw[k] // (ns * nw) % nu, raw[k] // (ns * nw * nu)
+      row[k], col[k], val[k] = ia[r] * nv + u, ib[r] * nv + v, 0
+      p0, p1, p2, p3 = Q[ia[r], u, 0], Q[ia[r], u, 1], Q[ia[r], u, 2], Q[ia[r], u, 3]
       t0, t1, t2, t3 = T[m, 0], T[m, 1], T[m, 2], T[m, 3]
-      for u in range(nv):
-        p0, p1, p2, p3 = A[r, u, 0], A[r, u, 1], A[r, u, 2], A[r, u, 3]
-        a0 = p0 * t0 - p1 * t1 - p2 * t2 - p3 * t3
-        a1 = p0 * t1 + p1 * t0 + p2 * t3 - p3 * t2
-        a2 = p0 * t2 - p1 * t3 + p2 * t0 + p3 * t1
-        a3 = p0 * t3 + p1 * t2 - p2 * t1 + p3 * t0
-        for v in range(nv):
-          best = 0.0
-          at = 0
-          for s in range(ns):
-            d = abs(a0 * Bs[v, s, 0] + a1 * Bs[v, s, 1] + a2 * Bs[v, s, 2] + a3 * Bs[v, s, 3])
-            if d > best:
-              best = d
-              at = s
-          X[r, m, u, v] = best
-          SX[r, m, u, v] = at
+      b0, b1, b2, b3 = Q[ib[r], v, 0], Q[ib[r], v, 1], Q[ib[r], v, 2], Q[ib[r], v, 3]
+      g0, g1, g2, g3 = G[s, 0], G[s, 1], G[s, 2], G[s, 3]
+      q0, q1 = b0 * g0 - b1 * g1 - b2 * g2 - b3 * g3, b0 * g1 + b1 * g0 + b2 * g3 - b3 * g2
+      q2, q3 = b0 * g2 - b1 * g3 + b2 * g0 + b3 * g1, b0 * g3 + b1 * g2 - b2 * g1 + b3 * g0
+      X = abs((p0 * t0 - p1 * t1 - p2 * t2 - p3 * t3) * q0 + (p0 * t1 + p1 * t0 + p2 * t3 - p3 * t2) * q1 +
+              (p0 * t2 - p1 * t3 + p2 * t0 + p3 * t1) * q2 + (p0 * t3 + p1 * t2 - p2 * t1 + p3 * t0) * q3)
+      if not X > cut:
+        continue
+      if at >= 0 and raw[at] // ns == raw[k] // ns:
+        if X <= most:
+          continue
+        val[at] = 0
+      at, most, w = k, X, 1.0
+      if m > 0:
+        w = twinWeight
+        x1, y1, z1 = _turnVector(p0, p1, p2, p3, ax[m])
+        x2, y2, z2 = _turnVector(q0, q1, q2, q3, ax[m])
+        sg = np.sign(x1 * x2 + y1 * y2 + z1 * z2)
+        x, y = (x1 + sg * x2) / 2, (y1 + sg * y2) / 2
+        off = abs((np.arctan2(x, -y) - direction[r] + np.pi / 2) % np.pi - np.pi / 2)
+        if not (off <= traceTol and np.hypot(x, y) >= flat):
+          continue
+      val[k] = w * length[r] * np.exp(-(2 * np.arccos(min(X, 1.0)) / sigma) ** 2)
 
 
-def agreementNumba(A, B, G, T, backend=None):
-  """the largest |<A_u T_m, B_v s>| over the symmetries s for every pair of the rows of A and B,
-  (nr, nT, nv, nv), and the s that gives it; None where the compiled loops do not run"""
-  loop = _compiledLoop(_agreementLoop, parallel=True, backend=backend)
-  if loop is None:
+def agreementEntries(Q, W1, W2, ia, ib, G, T, ax, length, direction, cut, sigma, twinWeight, traceTol, flat, backend=None):
+  """the rows, the columns and the values of the agreement of the candidates of the nodes ia and ib,
+  candidate u of node i in row i nv + u, for the twins T, the identity first, of the plane normals ax;
+  None where the compiled loops do not run. The candidates of ia are the first times W1, those of ib
+  the first times W2, so that the entries within reach of a pair are the neighbours of inv(Q_b0) Q_a0
+  in the table of the products W2 s inv(T) inv(W1)"""
+  near = _compiledLoop(_closeEntriesLoop, parallel=True, backend=backend)
+  if near is None:
     return None
-  f = lambda a: np.ascontiguousarray(a, dtype=np.float64)
-  X = np.empty((A.shape[0], T.shape[0], A.shape[1], A.shape[1]))
-  SX = np.empty(X.shape, dtype=np.int64)
-  loop(f(A), f(B), f(G), f(T), X, SX)
-  return X, SX
+  from ..geometry.kernels import qconj, qmul
+  _bindHelpers(("_turnVector",))
+  tab = qmul(qmul(W2[:, None], G), qmul(qconj(T)[:, None], qconj(W1))[:, :, None, None]).reshape(-1, 4)
+  # a cell is at least as wide as the chord of the cut
+  low = cut - 1e-9
+  nc = int(np.clip(2 / np.sqrt(max(2 - 2 * low, 1e-12)), 1, 24))
+  tab, id = np.concatenate([tab, -tab]), np.tile(np.arange(len(tab)), 2)
+  cell = np.clip(((tab + 1) * nc / 2).astype(np.int64), 0, nc - 1) @ (nc ** np.arange(3, -1, -1))
+  o = np.argsort(cell, kind="stable")
+  tab, id, start = tab[o], id[o], np.searchsorted(cell[o], np.arange(nc ** 4 + 1))
+  M = qmul(qconj(Q[ib, 0]), Q[ia, 0])
+  count, first = np.empty(len(ia), dtype=np.int64), np.zeros(len(ia) + 1, dtype=np.int64)
+  near(M, tab, id, start, nc, low, first, count, np.empty(0, dtype=np.int64))
+  first[1:] = np.cumsum(count)
+  raw = np.empty(first[-1], dtype=np.int64)
+  if len(raw):
+    near(M, tab, id, start, nc, low, first, count, raw)
+  row, col, val = np.empty(len(raw), dtype=np.int64), np.empty(len(raw), dtype=np.int64), np.empty(len(raw))
+  _compiledLoop(_agreementLoop, parallel=True, backend=backend)(
+    Q, ia, ib, len(W1), len(W2), G, T, ax, first, raw, length, direction, cut, sigma, twinWeight, traceTol, flat, row, col, val)
+  on = val > 0
+  return row[on], col[on], val[on]
 
 
 __all__ = []

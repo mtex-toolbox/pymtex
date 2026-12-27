@@ -69,20 +69,26 @@ def test_calcParentFromNeighborEnergy_variantIsACandidateOfTheChild():
 
 
 def test_agreementMatrix_compiledAsNumPy():
-  from mtex.maps.consensus import _agreements
   rng = np.random.default_rng(1)
-  q = rng.normal(size=(2, 30, 24, 4))
-  q /= np.linalg.norm(q, axis=-1, keepdims=True)
+  q = rng.normal(size=(60, 4))
+  q /= np.linalg.norm(q, axis=1, keepdims=True)
   job = cropJob()
   G = job.csParent.sym.properGroup().rotations().data.reshape(-1, 4)
-  T = np.r_[[[1.0, 0, 0, 0]], CSL(3, job.csParent).data.reshape(-1, 4)]
-  compiled = _agreements(q[0], q[1], G, T)
+  T = CSL(3, job.csParent).data.reshape(-1, 4)
+  # 40 nodes with 20 candidates each, every fifth node with a single one
+  Q = qmul(q[:40, None], q[None, 40:])
+  Q[::5, 1:] = np.nan
+  pairs = np.unique(np.sort(rng.integers(0, 40, (300, 2)), axis=1), axis=0)
+  pairs = pairs[pairs[:, 0] < pairs[:, 1]]
+  args = Q, pairs, rng.uniform(1, 5, len(pairs)), rng.uniform(0, np.pi, len(pairs)), G, 8 * degree, T
+  compiled = agreementMatrix(*args)
   old = getMTEXpref("kernels", "numba")
   setMTEXpref("kernels", "numpy")
   try:
-    assert np.allclose(compiled[0], _agreements(q[0], q[1], G, T)[0], atol=1e-12)
+    dense = agreementMatrix(*args)
   finally:
     setMTEXpref("kernels", old)
+  assert compiled.nnz == dense.nnz > 100 and abs(compiled - dense).max() < 1e-10
 
 
 def test_regionMembers_hostTurnedToItsMemberIsTheParent():
