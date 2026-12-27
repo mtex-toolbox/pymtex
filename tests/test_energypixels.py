@@ -31,15 +31,16 @@ def test_expansionMove_compiledEqualsPythonLoop():
   assert all(np.array_equal(x, y) for x, y in zip(a, b)) and a[1].any()
 
 
-def test_latticeGrid_reproducesThePositionsOfAHexagonalGrid():
+def test_latticeGrid_reproducesThePositionsOfAHexagonalGridInSteps():
   from mtex import mtexdata
   from mtex.maps.energypixels import _latticeGrid
   from mtex.maps.gridify import gridify
   e = mtexdata("ferrite", verbose=False)
   eg = gridify(e, "columnMajor")
   lx, lz, B, t0 = _latticeGrid(e, eg)
-  xy = np.asarray(eg.pos.data, float).reshape(-1, 3)[:, :2] / float(e.dPos)
+  xy = np.asarray(eg.pos.data, float).reshape(-1, 3)[:, :2] / e.lattice.dxy
   R = np.array([[np.cos(t0), np.sin(t0)], [-np.sin(t0), np.cos(t0)]])
   # the positions less the lattice vectors are one point, the origin, to the precision of the file
   rest = xy - np.c_[lx, lz] @ B @ R
   assert abs(B[1, 0]) > 0 and np.ptp(rest, axis=0).max() < 1e-3
+  assert np.allclose(np.linalg.norm(B, axis=1), 1, atol=1e-3)
