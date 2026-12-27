@@ -1270,12 +1270,13 @@ class parentGrainReconstructor:
     self.votes = None
     self.graph = None
 
-  def mergeSimilar(self, threshold=None):
+  def mergeSimilar(self, threshold=None, minPixel=0, **options):
     """neighbouring grains of similar orientation merged; MATLAB's
     parentGrainReconstructor.mergeSimilar
 
       job.mergeSimilar()                         # within 5 degree, or the domains of the families
       job.mergeSimilar(threshold=7.5*degree)     # within 7.5 degree
+      job.mergeSimilar(threshold=5*degree, minPixel=25, alpha=12)   # without parent grains below 25 pixels
 
     After calcParentFromRegionEnergy neighbouring grains are similar when they belong to one family
     and to one member of its host, job.familyId and job.grains.twinId, and they merge into the host
@@ -1284,13 +1285,43 @@ class parentGrainReconstructor:
     and job.mergeId follow the merge, job.grains.clusterSize counts the prior grains in each, and a
     merged grain takes familyId and twinId from its constituent of most pixels.
 
+    With minPixel a merged grain of fewer pixels is noise, as in calcGrains: its child grains are
+    removed from the job, their pixels become notIndexed, and the neighbouring grains grow over them
+    before they are merged. A parent grain cut in two by a scratch so becomes one again. This draws
+    the outlines of all grains anew and has to be the first merge.
+
     Input
       job - parentGrainReconstructor
     Keywords
       threshold - the misorientation angle up to which grains are merged
+      minPixel - the minimum number of pixels of a merged grain (0)
+      alpha - with minPixel, half the width of the noise the grains grow over (3.1), as every other
+          option of the calcGrains the grains are from
     See also
       parentGrainReconstructor.mergeInclusions, parentGrainReconstructor.calcParentFromRegionEnergy,
       grain2d.merge"""
+    if minPixel > 0 and self.grains.size != self.grainsPrior.size:
+      raise ValueError("minPixel has to be given with the first merge")
+    merged = self._similar(threshold)
+    while (noise := (np.asarray(merged.numPixel) < minPixel) & merged.isIndexed).any():
+      # the pixels of the grains that stay too small belong to no grain, their neighbours grow over them
+      noise = noise[merged.id2ind(self.grains.parentId)]
+      label = np.nan_to_num(np.asarray(self.ebsdPrior.grainId, dtype=float).reshape(-1)).astype(np.int64)
+      inside = label > 0
+      label[inside] *= ~noise[self.grainsPrior.id2ind(label[inside])]
+      old, _ = redrawGrains(self, label, **options)
+      if self.familyId is not None:
+        self.familyId = np.append(self.familyId, 0)[old]
+      merged = self._similar(threshold)
+
+    prior = self.grains
+    self._followMerge(merged)
+    if self.familyId is not None:
+      self._inheritFamilies(prior, prior.numPixel)
+    self.grains.clusterSize = np.bincount(self._pos(self.mergeId), minlength=self.grains.size)
+
+  # the similar neighbours of the grains merged
+  def _similar(self, threshold):
     prior, family = self.grains, self.familyId
     if family is not None and threshold is None:
       # neighbours of one family on one member of its host
@@ -1299,13 +1330,8 @@ class parentGrainReconstructor:
       at = prior.id2ind(np.maximum(gid, 1))
       twin = prior.twinId
       same = (gid > 0).all(axis=1) & (family[at[:, 0]] > 0) & (family[at[:, 0]] == family[at[:, 1]]) & (twin[at[:, 0]] == twin[at[:, 1]])
-      merged = prior.merge(gid[same])
-    else:
-      merged = prior.merge(threshold=5 * degree if threshold is None else threshold)
-    self._followMerge(merged)
-    if family is not None:
-      self._inheritFamilies(prior, prior.numPixel)
-    self.grains.clusterSize = np.bincount(self._pos(self.mergeId), minlength=self.grains.size)
+      return prior.merge(gid[same])
+    return prior.merge(threshold=5 * degree if threshold is None else threshold)
 
   # the family and the twin of every merged grain from the constituent first in the order of the
   # key, the largest
@@ -1589,3 +1615,50 @@ class parentGrainReconstructor:
 
 
 __all__ = ["parentGrainReconstructor", "voteTable", "majorityVote"]
+
+
+def redrawGrains(job, label, **options):
+  """the child grains of an unmerged job drawn anew from a label for every pixel, 0 for no grain,
+  within one grain of job.grainsPrior; every new grain inherits all properties of the grain it is
+  from. Returns the position of the former grain of every new one, -1 for a notIndexed pocket the
+  new outlines leave open, and one of its pixels, a measured one if it has any; MATLAB's private
+  redrawGrains"""
+  from .calcgrains import calcGrains
+  e = job.ebsdPrior.copy()
+  gid = np.nan_to_num(np.asarray(e.grainId, dtype=float).reshape(-1)).astype(np.int64)
+  inside = label > 0
+  was = np.full(len(gid), -1, dtype=np.int64)
+  was[inside] = job.grainsPrior.id2ind(gid[inside])
+  isMeasured = inside & ~np.isnan(e.rotations.data.reshape(-1, 4)[:, 0])
+  e.grainId = label.reshape(e.shape)
+  pieces = calcGrains(e, grainId=True, **options)
+
+  gid = np.asarray(e.grainId).reshape(-1)
+  px = np.flatnonzero(gid > 0)
+  px = px[np.argsort(~isMeasured[px], kind="stable")]
+  px = px[np.unique(gid[px], return_index=True)[1]]
+  old = was[px]
+  has = old >= 0
+
+  grains = _inherit(pieces, job.grains, old)
+  grains.phaseId[has] = job.grains.phaseId[old[has]]
+  grains.meanRotation.data.reshape(-1, 4)[has] = job.grains.meanRotation.data.reshape(-1, 4)[old[has]]
+  job.ebsdPrior, job.grainsPrior, job.grains = e, _inherit(pieces, job.grainsPrior, old), grains.update()
+  job.mergeId = pieces.id.astype(np.int64).copy()
+
+  # votes, graph and model were of the former grains
+  job.votes = job.graph = job.familyModel = None
+  return old, px
+
+
+# a copy of the grains with every property they do not have themselves from the grain they are from,
+# at the position ind, -1 for none
+def _inherit(grains, source, ind):
+  out = grains.copy()
+  for name, v in source.prop.items():
+    if name not in out.prop:
+      v = np.asarray(v)[ind]
+      if v.dtype.kind == "f":
+        v[ind < 0] = np.nan
+      out.prop[name] = v
+  return out

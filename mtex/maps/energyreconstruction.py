@@ -28,7 +28,7 @@ from .energyfamilies import minimizeFamilies
 from .energymodel import _acc, _angleTo, energyModel, twinMembers
 from .energypixels import minimizePixels
 from .energytwins import minimizeTwins
-from .reconstruction import parentGrainReconstructor
+from .reconstruction import parentGrainReconstructor, redrawGrains
 
 
 # the position of the reference nearest every orientation q of the parent group G, (n, 4) against
@@ -277,35 +277,22 @@ def calcTwinPixels(job, radius=2, penalty=0.5, traceWeight=1 / 8, scale=1, **opt
   pm = minimizePixels(job, model, z, fm.member, S, k, radius=radius, penalty=penalty, traceWeight=traceWeight)[0]
 
   # cut every child grain that became a parent along the members of its pixels
-  from .calcgrains import calcGrains
-  e = job.ebsdPrior.copy()
-  gid = np.nan_to_num(np.asarray(e.grainId, dtype=float).reshape(-1)).astype(np.int64)
+  gid = job.ebsdPrior.grainId
+  gid = np.nan_to_num(np.asarray(gid, dtype=float).reshape(-1)).astype(np.int64)
   inside = gid > 0
-  isMeasured = inside & ~np.isnan(e.rotations.data.reshape(-1, 4)[:, 0])
   old = np.full(len(gid), -1, dtype=np.int64)
   old[inside] = job.grainsPrior.id2ind(gid[inside])
   pm = np.where(inside & job.isTransformed[old], pm, -1)
   label = np.unique(np.stack([old, pm], axis=1), axis=0, return_inverse=True)[1].reshape(-1) + 1
-  e.grainId = np.where(inside, label, 0).reshape(e.shape)
-  pieces = calcGrains(e, grainId=True, **options)
-
-  # the grain and the member every piece is cut from, read at one of its measured pixels, -1 for a
-  # notIndexed pocket the new outlines leave open
-  gid = np.asarray(e.grainId).reshape(-1)
-  px = np.flatnonzero(gid > 0)
-  px = px[np.argsort(~isMeasured[px], kind="stable")]
-  px = px[np.unique(gid[px], return_index=True)[1]]
-  old, pm, has = old[px], pm[px], old[px] >= 0
-
-  # every piece takes the host of its grain, turned to its member, the other grains stay as they are
   node = np.full(job.grains.size + 1, -1, dtype=np.int64)
   node[job.grains.id2ind(model.id)] = np.arange(model.n)
-  node, cut = node[old], pm >= 0
-  grains = _inherit(pieces, job.grains, old)
-  grains.phaseId[has] = job.grains.phaseId[old[has]]
-  rot = grains.meanRotation.data.reshape(-1, 4)
-  rot[has] = job.grains.meanRotation.data.reshape(-1, 4)[old[has]]
-  rot[cut] = qmul(host[node[cut]], model.members[pm[cut]])
+  old, px = redrawGrains(job, np.where(inside, label, 0), **options)
+  pm, node = pm[px], node[old]
+  cut = pm >= 0
+
+  # every piece takes the host of its grain, turned to its member, the other grains stay as they are
+  grains = job.grains
+  grains.meanRotation.data.reshape(-1, 4)[cut] = qmul(host[node[cut]], model.members[pm[cut]])
 
   # the family and the twin of every parent grain
   rest = ~cut & (node >= 0)
@@ -315,24 +302,7 @@ def calcTwinPixels(job, radius=2, penalty=0.5, traceWeight=1 / 8, scale=1, **opt
   familyId[on] = z[node[on]] + 1
   twinId[on] = fm.twinId[z[node[on]], pm[on]]
   grains.twinId = twinId
-  job.ebsdPrior, job.grainsPrior, job.grains = e, _inherit(pieces, job.grainsPrior, old), grains.update()
-  job.mergeId, job.familyId = pieces.id.astype(np.int64).copy(), familyId
-
-  # votes, graph and model were of the grains before the cut
-  job.votes = job.graph = job.familyModel = None
-
-
-# a copy of the grains with every property they do not have themselves from the grain they are cut
-# from, at the position ind, -1 for none
-def _inherit(grains, source, ind):
-  out = grains.copy()
-  for name, v in source.prop.items():
-    if name not in out.prop:
-      v = np.asarray(v)[ind]
-      if v.dtype.kind == "f":
-        v[ind < 0] = np.nan
-      out.prop[name] = v
-  return out
+  job.grains, job.familyId = grains.update(), familyId
 
 
 # step 1, with the scale measured at the minimum and the energy minimised again until it settles,
