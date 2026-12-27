@@ -1,6 +1,5 @@
 # M9: the graphs of a parent grain reconstruction, the variant graph of the Julia R4 and R4b
-# and the grain graph route of MATLAB's GrainGraphBasedReconstruction, on the synthetic map
-# of test_reconstruction
+# and the grain graph route, on the synthetic map of test_reconstruction
 import numpy as np
 import pytest
 from scipy.sparse import csr_matrix

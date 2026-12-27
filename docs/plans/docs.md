@@ -1,6 +1,6 @@
 # Documentation (P7)
 
-Status: D0 to D4 done, all twenty chapters written, 221 of 235 pages checked against MATLAB (`docs/plans/remaining-pages.md`); D5, the site, planned 2026-09-27.
+Status: D0 to D4 done, all twenty chapters written, 224 of 235 pages checked against MATLAB (`docs/plans/remaining-pages.md`); D5, the site, planned 2026-09-27.
 
 The MATLAB documentation, `../frameSymmetry/doc`, is 229 content scripts in twenty
 chapters, publish-style: prose in comment blocks, code between, the output and the figures
@@ -205,7 +205,7 @@ in twelve minutes. Tensors, Elasticity and Plasticity, all 26 checked on 2026-09
 `calcTaylor`, `calcLankford`, `SchmidTensor`; not ported are `plot(C)`,
 `plotSeismicVelocities`, the implicit `doEulerStep`, `calcEaring` and the json and mpod
 tensor files, and `max` of a velocity field and `calcLankford` of an ODF are slow);
-PhaseTransitions (11) done 2026-09-23, all checked, on M9; EBSD3Analysis (4) blocked with Julia.
+PhaseTransitions (13) all checked, the parent grain pages on the neighbour and the region energy 2026-12-27; EBSD3Analysis (4) blocked with Julia.
 
 **D5 - the site.** The Python pages join the MATLAB pages on mtex-toolbox.github.io (the Jekyll
 site, `../web`) as sibling pages, `CrystalShapes_py.html` beside `CrystalShapes.html`, with a

@@ -37,10 +37,10 @@ def _intoCell(q, G):
   return qmul(q, G[k])
 
 
-# the misorientations M of a host to itself and its twins, byId with the twins of these twins as well,
-# so that the member with twinId t of a host h is h byId[t]; the twins are the conjugates s t inv(s) of
-# the twin distinct up to the symmetry of the host, in the order MTEX enumerates the group
 def twinMembers(twin, G):
+  """the misorientations M of a host to itself and its twins, byId with the twins of these twins as well,
+  so that the member with twinId t of a host h is h byId[t]; the twins are the conjugates s t inv(s) of
+  the twin distinct up to the symmetry of the host, in the order MTEX enumerates the group"""
   I = np.array([[1.0, 0, 0, 0]])
   if twin is None:
     return I, I
@@ -139,7 +139,9 @@ class energyModel:
     S = lambda v: (_acc(ic, w * v.real, nP) + 1j * _acc(ic, w * v.imag, nP)) / length
     dPos = float(job.ebsdPrior.dPos)
     self.len = length / dPos
-    self.dir = np.mod(np.angle(S(c ** 2 + d ** 2 / 12) - S(c) ** 2) / 2, np.pi)
+    # a common boundary of length zero has no direction
+    with np.errstate(invalid="ignore"):
+      self.dir = np.mod(np.angle(S(c ** 2 + d ** 2 / 12) - S(c) ** 2) / 2, np.pi)
     cen = np.asarray(g.centroid.data, dtype=float).reshape(-1, 3)[:, :2]
     self.cen = np.concatenate([cen[isChild], cen[isRet]]) / dPos
 

@@ -1,16 +1,15 @@
 # # Phase Transitions
 #
-# During a solid-state phase transition, new crystals do not appear at random orientations.
-# The old lattice remains while the new one forms, so a low-energy change keeps as many
-# atomic planes and directions aligned as possible. The result is the fixed angular relation
-# between parent and child lattices developed in
-# [Fitting the Orientation Relationship](OrientationRelationshipFit.html). The same OR
-# applies wherever that transformation occurs.
+# During a solid-state phase transition, new crystals do not appear at random orientations. The
+# old lattice remains while the new one forms, so a low-energy change keeps as many atomic
+# planes and directions aligned as possible. The result is a fixed angular relation between
+# parent and child lattices, the *orientation relationship* (OR). The same OR applies wherever
+# that transformation occurs.
 #
-# Symmetry turns that one relation into several possible child orientations. A parent
-# lattice with 24 proper rotations can satisfy the same relation in distinct ways. These
-# possibilities are the variants defined on the fitting page, and one parent grain commonly
-# transforms into several variants at once.
+# Symmetry turns that one relation into several possible child orientations. A parent lattice
+# with 24 proper rotations can satisfy the same relation in distinct ways. These possibilities
+# are the *variants*, and one parent grain commonly transforms into several variants at once.
+# [Parent and Child Variants](ParentChildVariants.html) introduces both terms step by step.
 
 # +
 from mtex import *
@@ -21,8 +20,7 @@ plottingConvention.default('y↑→x')
 # ## See the variants from one parent
 #
 # The example uses a Kurdjumov-Sachs (KS) relationship between parent austenite and child
-# ferrite. The pole figure shows the child orientations that one parent orientation can
-# produce.
+# ferrite. The pole figure shows the child orientations that one parent orientation can produce.
 
 # +
 csParent = crystalFrame('m-3m', [3.65, 3.65, 3.65], mineral='Austenite')
@@ -39,18 +37,18 @@ plotPF(oriChild, Miller(0, 0, 1, csChild), markerSize=8, figSize='small')
 # Notice the 24 variants produced from one parent orientation. Each contributes three
 # symmetrically equivalent (001) poles, so the figure carries 72 pole positions. KS gives 24
 # variants, whereas the Nishiyama-Wassermann relationship gives 12. A real steel may follow
-# neither ideal relationship exactly. The measured data must determine which relationship
-# and variants are present.
+# neither ideal relationship exactly. The measured data must determine which relationship and
+# variants are present.
 #
 # ## Read the transformation backwards
 #
-# In many experiments only the child phase survives to be measured. Examples include
-# martensite, ferrite, and alpha titanium. The former parent-grain structure may nevertheless
-# control the material's properties, so the metallurgist wants to recover it.
+# In many experiments only the child phase survives to be measured. Examples include martensite,
+# ferrite, and alpha titanium. The former parent-grain structure may nevertheless control the
+# material's properties, so the metallurgist wants to recover it.
 #
-# Parent grain reconstruction solves this inverse problem. Children from one parent are
-# variants of a common parent orientation. Neighbouring child grains that are mutually
-# consistent with the OR can therefore be traced back to one parent.
+# Parent grain reconstruction solves this inverse problem. Children from one parent are variants
+# of a common parent orientation. Neighbouring child grains that are mutually consistent with
+# the OR can therefore be traced back to one parent.
 #
 # The reconstruction has two steps that must remain distinct. First, each child grain is
 # transformed individually to a candidate parent orientation. Second, neighbouring candidates
@@ -62,9 +60,9 @@ plotPF(oriChild, Miller(0, 0, 1, csChild), markerSize=8, figSize='small')
 # orientations align. Only the final merge removes the internal boundaries and creates the
 # reconstructed parent grain.
 #
-# A single child grain is compatible with several possible parents. Choosing among them
-# requires evidence from neighbouring grains. Reconstruction methods are therefore graph
-# problems rather than independent calculations for each grain.
+# A single child grain is compatible with several possible parents. Choosing among them requires
+# evidence from neighbouring grains. Reconstruction methods are therefore graph problems rather
+# than independent calculations for each grain.
 #
 # ## Relate variants, packets, and Bain groups
 #
@@ -74,46 +72,68 @@ plotPF(oriChild, Miller(0, 0, 1, csChild), markerSize=8, figSize='small')
 # A *Bain group* is a coarse grouping by Bain correspondence. It records which parent {001}
 # cube-axis plane a variant's child lattice aligns to.
 #
-# Packet and Bain group are independent classifications of the same variants. A variant
-# belongs to one packet and one Bain group, but neither grouping is a subdivision of the
-# other.
+# Packet and Bain group are independent classifications of the same variants. A variant belongs
+# to one packet and one Bain group, but neither grouping is a subdivision of the other.
 #
-# ## Follow the chapter
+# ## The recommended workflow
 #
-# Begin with [Parent and Child Variants](ParentChildVariants.html) for the forward and
-# inverse variant calculations. [Martensite Variants](MartensiteVariants.html) then fits a
-# measured OR and assigns variant, packet, and Bain group IDs.
+# A reconstruction takes a map with its child grains and a first guess of the OR. For martensite
+# in steel it reads
 #
-# Two complete reconstructions follow. [Parent Beta Phase Reconstruction](TiBetaReconstruction.html)
-# treats titanium, and [Parent Austenite Reconstruction](MaParentGrainReconstruction.html)
-# treats steel. Start with the material system closest to your own.
+# ```python
+# job = parentGrainReconstructor(ebsd, grains)
+# job.p2c = orientation.KurdjumovSachs(job.csParent, job.csChild)
+# job.calcParent2Child()
+# job.calcParentFromNeighborEnergy(twin=CSL(3, job.csParent))
+# job.calcTwinPixels()
+# job.mergeSimilar(threshold=2.5 * degree, minPixel=25)
+# parentGrains = job.parentGrains
+# ```
 #
-# [Transformation Texture](TransformationTexture.html) asks the forward question: given a
-# parent texture and an OR, what child texture results?
+# The third line fits the OR to the map. The next two are the transformation: they choose the
+# parent orientations and separate annealing twins. `mergeSimilar` is the merge.
 #
-# The remaining pages expose the reconstruction algorithms.
-# [Grain Graph Based Reconstruction](GrainGraphBasedReconstruction.html) uses grain-to-grain
-# compatibility. [Triple Point Based Reconstruction](TriplePointBasedReconstruction.html)
-# uses the stronger constraint where three grains meet.
-# [Low Level Reconstruction](LowLevelParentGrainReconstruction.html) and
-# [Low Level Reconstruction 2](MaParentGrainReconstructionAdvanced.html) show the individual
-# steps for cases the automatic workflow handles poorly.
+# [Parent Austenite Reconstruction](MaParentGrainReconstruction.html) explains every line on a
+# martensite map and is the page to start with.
+# [Parent Beta Reconstruction](TiBetaReconstruction.html) applies the workflow to titanium,
+# where the step for the twins is left out.
+# [Fitting the Orientation Relationship](OrientationRelationshipFit.html) explains how the fit
+# works and when to repeat it.
 #
-# The chapter ends with [Fitting the Orientation Relationship](OrientationRelationshipFit.html),
-# which explains the fitting objective and its local and global solutions. In an applied
-# reconstruction, fit the material's OR before committing parent variants; the worked
-# reconstruction pages demonstrate that sequence first. A measured OR may differ from a
-# textbook relation enough to change the reconstructed result visibly.
+# ## Choose a method
+#
+# The methods differ in how they choose the parent orientations.
+#
+# | method | idea | when to use it |
+# | --- | --- | --- |
+# | [neighbour energy](MaParentGrainReconstructionAdvanced.html) | neighbouring child grains agree on their parent orientation | first choice, also where the orientation changes within a parent grain |
+# | [region energy](MaParentGrainRegion.html) | every parent grain has one orientation, its twins included | uniform parent grains, twin statistics, a probability for every child grain |
+# | [variant graph](MaParentGrainVariant.html) | candidates of neighbouring child grains vote for each other | control over the single steps, choice of a parent orientation by hand |
+#
+# The neighbour energy takes seconds on the maps of this chapter. The region energy takes much
+# longer.
+#
+# ## Before and after the reconstruction
+#
+# [Martensite Variants](MartensiteVariants.html) assigns variants, packets and Bain groups in a
+# map where the parent orientation is still known. It is the easiest place to see what an OR
+# does.
+#
+# [Transformation Texture](TransformationTexture.html) asks the forward question: given a parent
+# texture and an OR, what child texture results?
 #
 # ## Connect to the prerequisite chapters
 #
-# An OR is a [misorientation](Misorientations.html) with the additional parent and child
-# phase symmetries. Reconstructed grains use the segmentation model introduced in
+# An OR is a [misorientation](Misorientations.html) with the additional parent and child phase
+# symmetries. Reconstructed grains use the segmentation model introduced in
 # [Grains](Grains.html). Their measurements and maps come from
 # [EBSD Analysis](EBSDAnalysis.html).
 #
 # ## References
 #
+# * R. Hielscher, Parent grain reconstruction by energy minimisation, *arXiv* (2026), introduces
+#   the neighbour energy and the region energy and compares them with the variant graph on 249
+#   maps with a known reference.
 # * F. Niessen, T. Nyyssönen, A. A. Gazder, and R. Hielscher,
 #   [Parent grain reconstruction from partially or fully transformed microstructures in MTEX](https://doi.org/10.1107/S1600576721011560),
 #   *Journal of Applied Crystallography* 55 (2022), 180-194, defines the generic MTEX
@@ -125,5 +145,7 @@ plotPF(oriChild, Miller(0, 0, 1, csChild), markerSize=8, figSize='small')
 #
 # ## Next
 #
-# Continue with [Parent and Child Variants](ParentChildVariants.html) to compute the child
-# variants of one parent and the candidate parents of one child.
+# [Parent and Child Variants](ParentChildVariants.html) computes the child variants of one
+# parent and the candidate parents of one child. Readers who know these terms continue with
+# [Martensite Variants](MartensiteVariants.html), or go straight to the reconstruction in
+# [Parent Austenite Reconstruction](MaParentGrainReconstruction.html).

@@ -328,7 +328,7 @@ class parentGrainReconstructor:
   See also
     parentGrainReconstructor.calcParent2Child, parentGrainReconstructor.calcGBVotes,
     parentGrainReconstructor.calcParentFromVote, calcParent2Child, MaParentGrainReconstruction,
-    TiBetaReconstruction, GrainGraphBasedReconstruction"""
+    TiBetaReconstruction"""
 
   def __init__(self, ebsd, grains=None, p2c=None, useBoundaryOrientations=False, reportFit=True):
     if grains is None:
@@ -888,8 +888,7 @@ class parentGrainReconstructor:
           normalised curvature, so that curved boundaries count more
     See also
       parentGrainReconstructor.calcParentFromVote, parentGrainReconstructor.calcTPVotes,
-      parentGrainReconstructor.calcGBFit, MaParentGrainReconstruction,
-      TriplePointBasedReconstruction"""
+      parentGrainReconstructor.calcGBFit, MaParentGrainReconstruction"""
     opts = dict(threshold=threshold, tol=tol, minFit=minFit, maxFit=maxFit, bestFit=bestFit, count=count)
     if reconsiderAll and self.grains.size != self.grainsPrior.size:
       raise ValueError("reconsiderAll votes for the grains as measured: call it before mergeSimilar, or after revert")
@@ -1043,8 +1042,7 @@ class parentGrainReconstructor:
           probability
       count - the vote of a grain is the number of fits per variant below the threshold
     See also
-      parentGrainReconstructor.calcParentFromVote, parentGrainReconstructor.calcGBVotes,
-      TriplePointBasedReconstruction"""
+      parentGrainReconstructor.calcParentFromVote, parentGrainReconstructor.calcGBVotes"""
     g = self.grains
     tP = g.triplePoints
     C = self.childPhaseId
@@ -1381,8 +1379,7 @@ class parentGrainReconstructor:
       job - parentGrainReconstructor
       ind - bool mask or positions into job.grains, or grain2d; all grains when omitted
     See also
-      parentGrainReconstructor.calcParentFromVote, GrainGraphBasedReconstruction,
-      MaParentGrainReconstruction"""
+      parentGrainReconstructor.calcParentFromVote, MaParentGrainReconstruction"""
     self.votes = None
     self.graph = None
     self._clearFamilies()
