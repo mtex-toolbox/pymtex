@@ -36,7 +36,9 @@ def consensusPairs(grains, ids):
   w = np.abs(d)
   length = np.bincount(ic, weights=w, minlength=len(pairs))
   mom = lambda v: (np.bincount(ic, w * v.real, len(pairs)) + 1j * np.bincount(ic, w * v.imag, len(pairs))) / length
-  direction = np.mod(np.angle(mom(mid ** 2 + d ** 2 / 12) - mom(mid) ** 2) / 2, np.pi)
+  # a common boundary of length zero has no direction
+  with np.errstate(invalid="ignore"):
+    direction = np.mod(np.angle(mom(mid ** 2 + d ** 2 / 12) - mom(mid) ** 2) / 2, np.pi)
   return pairs, length, direction
 
 

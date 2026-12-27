@@ -87,20 +87,45 @@ print(p2cLocal)
 localToGlobal = angle(p2cLocal, p2cGlobal) / degree
 localToGlobal
 
-# The printed value is the angular separation of the two fitted ORs. The global solution is a
-# good degree away from the KS-started local result and gives the lower objective value. That
-# difference is not negligible when habit planes are computed from the fitted relationship.
+# The printed value is the angular separation of the two fitted ORs. The KS-started fit stops in
+# a basin of higher misfit, 4 degrees from the global one. The local fit started from
+# Nishiyama-Wassermann reaches the global fit and the one from Greninger-Trojano comes within
+# half a degree, those from Pitsch and Bain stop 5 degrees away. That difference is not
+# negligible when habit planes are computed from the fitted relationship.
 #
-# Nishiyama-Wassermann, Pitsch, and Greninger-Trojano starting relationships all reach the
-# better basin on this map; Kurdjumov-Sachs does not. The complete scan is therefore the
-# default. The supplied starting OR remains one candidate, so scanning cannot discard a better
-# local result. It costs about two and a half times one local fit on this data.
+# The supplied starting OR remains one candidate of the scan. On this data the scan costs
+# several times one local fit.
 #
 # The scan is deterministic. Its subsamples stride through an angle-sorted list instead of
 # drawing at random, so repeated fits to the same data return the same result. A local fit
 # reaches a stationary point rather than a guaranteed best fit, so its starting relationship
 # can decide the answer. Use `local` when refining a trusted OR or fitting many small data
 # sets in a loop, where the fixed cost of the scan dominates.
+#
+# ## Refit to a reconstruction
+#
+# The fit so far uses pairs of child grains, some of which have different parents. After a
+# reconstruction the parent of every child grain is known.
+# [`job.calcParent2Child`](parentGrainReconstructor.calcParent2Child.html) then compares the
+# child grains with the parent orientation around them.
+#
+# The reconstruction here starts on purpose from the worse, local fit.
+# [`revert`](parentGrainReconstructor.revert.html) takes back the parent orientations and keeps
+# the refitted OR, so the two steps can be repeated.
+
+job.p2c = p2cLocal
+angleToGlobal = np.zeros(3)
+for k in range(3):
+  angleToGlobal[k] = angle(job.p2c, p2cGlobal) / degree
+  job.calcParentFromNeighborEnergy(twin=CSL(3, csParent))
+  job.calcParent2Child()
+  job.revert()
+angleToGlobal
+
+# One round brings the OR from 4 degrees to 1 degree of the global fit, the second one to 0.2
+# degrees, and further rounds hardly move it. The reconstruction tolerates an OR that is off by
+# a degree or two, and the refit then removes the error. A refit that moves the OR by more than
+# a few tenths of a degree is therefore a reason to repeat the reconstruction.
 #
 # ## The model: child variants determine the observed misorientations
 #
@@ -209,8 +234,8 @@ np.linalg.norm(Aeven, 2)
 # iterations.
 #
 # Removing the identity operation gives `A = -I/23` for even occupancy. Its convergence rate
-# is therefore `1/23` per iteration. On this map the variant occupancies range from 1.5 to 12
-# percent, and the measured local rate is about 0.24 per iteration.
+# is therefore `1/23` per iteration. On this map the variant occupancies range from zero to 16.2
+# percent, and the spectral radius of `A` is 0.26.
 #
 # The iteration stalls only if `A` has an eigenvalue with modulus one. That requires every
 # populated variant to share a common rotation axis. Two populated variants with non-parallel
@@ -241,12 +266,12 @@ np.linalg.norm(Aeven, 2)
 # eigenvalues, and a real shift cannot move that conjugate pair towards zero. Damping treats
 # oscillation along a direction, not rotation between directions.
 #
-# On this map the eigenvalues are `-0.238`, `-0.099`, and `0.021`. Theory predicts that
-# `alpha = 0.11` would roughly halve the asymptotic rate. Measured from several starting
-# points, however, no tested damping shortened the fit. Undamped fits needed 12, 23, and 18
-# iterations. With `alpha = 1/24` they needed 13, 24, and 19 iterations. With `alpha = 1/4`
-# they needed 15, 22, and at least 25 iterations. The middle `alpha = 1/4` fit had not
-# converged at the iteration cap. All runs stopped at the same misfit.
+# On this map the eigenvalues are `-0.260`, `-0.085`, and `0.020`. Theory predicts that
+# `alpha = 0.12` would halve the asymptotic rate. Measured from several starting points, however,
+# no tested damping shortened the fit. Undamped fits from KS, Nishiyama-Wassermann, and
+# Greninger-Trojano needed 28, 11, and 9 iterations. With `alpha = 1/24` they needed 28, 12, and
+# 9 iterations. With `alpha = 1/4` they needed 29, 13, and 11 iterations. Each start reached
+# the same misfit with every damping up to a few tenths of a percent.
 #
 # The asymptotic rate governs only the final digits. Early iterations are dominated by
 # changing variant assignments and changing membership of the trimmed set. Damping merely
@@ -255,12 +280,9 @@ np.linalg.norm(Aeven, 2)
 #
 # ## Technical Details
 #
-# The port's fit is the same objective with its own iteration, and on this map it does better
-# than the text above says: the local fit from Kurdjumov-Sachs already reaches the lower basin,
-# so the local and the global result agree to a few hundredths of a degree, and both have the
-# trimmed misfit 7.948e-4 where MATLAB's global fit has 7.957e-4 and its KS-started local fit
-# 1.068e-3; the two global results lie 0.22 degrees apart. The scan scores its candidates on a
-# subsample, so the start refined on all the data is compared with the winner at the end.
+# The port minimises the same objective as MATLAB with its own iteration. The two global fits lie
+# 0.15 degrees apart. The local fit from KS stops 4.0 degrees from the global one, where
+# MATLAB's stops 1.6 degrees away, so the refit needs one round more to reach the global fit.
 #
 # ## References
 #
@@ -272,3 +294,8 @@ np.linalg.norm(Aeven, 2)
 #   [Crystallography, morphology, and martensite transformation of prior austenite in intercritically annealed high-aluminum steel](https://doi.org/10.1007/s11661-018-4904-9),
 #   *Metallurgical and Materials Transactions A* 49 (2018), 6426-6441, provides the
 #   reconstruction setting used by the example.
+#
+# ## Next
+#
+# [Options of the Neighbour Energy](MaParentGrainReconstructionAdvanced.html) continues with
+# the choice of the parent orientations once the OR is fitted.

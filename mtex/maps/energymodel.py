@@ -139,7 +139,9 @@ class energyModel:
     S = lambda v: (_acc(ic, w * v.real, nP) + 1j * _acc(ic, w * v.imag, nP)) / length
     dPos = float(job.ebsdPrior.dPos)
     self.len = length / dPos
-    self.dir = np.mod(np.angle(S(c ** 2 + d ** 2 / 12) - S(c) ** 2) / 2, np.pi)
+    # a common boundary of length zero has no direction
+    with np.errstate(invalid="ignore"):
+      self.dir = np.mod(np.angle(S(c ** 2 + d ** 2 / 12) - S(c) ** 2) / 2, np.pi)
     cen = np.asarray(g.centroid.data, dtype=float).reshape(-1, 3)[:, :2]
     self.cen = np.concatenate([cen[isChild], cen[isRet]]) / dPos
 

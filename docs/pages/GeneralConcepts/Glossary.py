@@ -120,13 +120,10 @@
 # **Merge** - the second parent-reconstruction step. Neighbouring transformed grains with
 # compatible parent orientations are combined into one grain footprint.
 #
-# **Grain graph** - a reconstruction graph with one node per grain and edges for shared grain
-# boundaries. It reasons directly about grain-to-grain compatibility.
-#
 # **Variant graph** - a reconstruction graph with one node for every grain-and-candidate-
 # variant pair. Its edges describe compatible candidates in neighbouring grains, so it
 # chooses variants before merging. See
-# [Grain Graph Based Reconstruction](GrainGraphBasedReconstruction.html).
+# [Reconstruction by the Variant Graph](MaParentGrainVariant.html).
 #
 # **Fibre** - all orientations that place one fixed crystal direction along one fixed
 # specimen direction. It is a curve in orientation space and a common shape for real

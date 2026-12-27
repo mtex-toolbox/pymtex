@@ -54,7 +54,7 @@ def calcGraph(job, threshold=2 * degree, tol=1.5 * degree, p2c=False, c2c=False)
     c2c - the child to child boundaries only
   See also
     parentGrainReconstructor.clusterGraph, parentGrainReconstructor.calcGBFit,
-    parentGrainReconstructor.calcVariantGraph, GrainGraphBasedReconstruction"""
+    parentGrainReconstructor.calcVariantGraph"""
   fit, pairs = job.calcGBFit(p2c=p2c, c2c=c2c)
   prob = probabilityOf(fit, threshold, tol)
   pos = job.grains._positions()
@@ -138,7 +138,7 @@ def clusterGraph(job, inflationPower=None, **options):
   See also
     mclComponents, parentGrainReconstructor.calcGraph,
     parentGrainReconstructor.calcParentFromGraph, parentGrainReconstructor.mergeByGraph,
-    parentGrainReconstructor.clusterVariantGraph, GrainGraphBasedReconstruction"""
+    parentGrainReconstructor.clusterVariantGraph"""
   if job.hasVariantGraph:
     return job.clusterVariantGraph(inflationPower=1.05 if inflationPower is None else inflationPower, **options)
   job.graph = mclComponents(job.graph, 1.6 if inflationPower is None else inflationPower)
@@ -227,7 +227,7 @@ def mergeByGraph(job, threshold=5 * degree):
     threshold - the largest misfit of a component that is merged
   See also
     parentGrainReconstructor.clusterGraph, parentGrainReconstructor.calcParentFromGraph,
-    calcParent, GrainGraphBasedReconstruction"""
+    calcParent"""
   from scipy.sparse import diags
   if job.graph is None:
     raise ValueError("no graph; compute it with job.calcGraph() and cluster it with job.clusterGraph()")
@@ -370,7 +370,7 @@ def calcVariantGraph(job, threshold=2 * degree, tol=1.5 * degree, p2c=False, p2p
         improved parent grain reconstruction, Materialia 22 (2022) 101399
   See also
     parentGrainReconstructor.clusterVariantGraph, parentGrainReconstructor.calcParentFromVote,
-    parentGrainReconstructor.calcGraph, MaParentGrainReconstruction"""
+    parentGrainReconstructor.calcGraph, MaParentGrainVariant"""
   g = job.grains
   PV = job._PV()
   numV = len(PV)
@@ -464,7 +464,7 @@ def clusterVariantGraph(job, inflationPower=1.05, numIter=10, cutOff=1e-4, minCl
         improved parent grain reconstruction, Materialia 22 (2022) 101399
   See also
     parentGrainReconstructor.calcVariantGraph, parentGrainReconstructor.calcParentFromVote,
-    parentGrainReconstructor.clusterGraph, MaParentGrainReconstruction"""
+    parentGrainReconstructor.clusterGraph, MaParentGrainVariant"""
   if job.graph is None:
     job.calcVariantGraph(**graphOptions)
   A = job.graph.tocsr().astype(float)
