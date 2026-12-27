@@ -40,7 +40,7 @@ def _cutWeights(E, t, epsT):
 
 # the lattice coordinates (lx, lz) of every cell of the grid eg, in its flat order: column and row on
 # a square grid, the axial coordinates of hex2cube on a hexagonal one, counted from 0; the basis B,
-# the rows the steps of lx and lz in units of dPos turned so that the first lies along x, rounded to
+# the rows the steps of lx and lz in steps of the map turned so that the first lies along x, rounded to
 # 1e-9, and t0, the angle of the first step
 def _latticeGrid(ebsd, eg):
   from .hexgrid import hex2cube
@@ -52,7 +52,7 @@ def _latticeGrid(ebsd, eg):
     lx, lz = c, r
   xy = np.asarray(eg.pos.data, dtype=float).reshape(-1, 3)[:, :2]
   X = np.linalg.lstsq(np.c_[lx, lz, np.ones(len(lx))], xy, rcond=None)[0]
-  B = _round(X[:2] / float(eg.dPos) * 1e9) / 1e9
+  B = _round(X[:2] / eg.lattice.dxy * 1e9) / 1e9
   t0 = np.arctan2(B[0, 1], B[0, 0])
   B = _round(B @ np.array([[np.cos(t0), -np.sin(t0)], [np.sin(t0), np.cos(t0)]]) * 1e9) / 1e9
   return lx - lx.min(), lz - lz.min(), B, t0
