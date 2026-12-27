@@ -20,7 +20,7 @@ from __future__ import annotations
 import numpy as np
 
 from .decomposition import cellComplex
-from .kernels import pixelKernel
+from .kernels import grainKernel, pixelKernel
 from .segment import components, segmentation
 
 # the fixed shuffle of the points of a chain, by the golden ratio of their number from 1
@@ -95,11 +95,12 @@ class chainPoints:
     """the indices of k new points"""
     c = self.n + np.arange(k)
     self.n += k
-    grow = 2 * self.n - len(self.X) if self.n > len(self.X) else 0
-    self.X = np.vstack([self.X, np.zeros((grow, 2))])
-    self.nb = np.vstack([self.nb, np.full((grow, 2), -1)])
-    self.dirty = np.concatenate([self.dirty, np.zeros(grow, dtype=bool)])
-    self.jOf = np.concatenate([self.jOf, np.full(grow, -1)])
+    if self.n > len(self.X):
+      grow = 2 * self.n - len(self.X)
+      self.X = np.vstack([self.X, np.zeros((grow, 2))])
+      self.nb = np.vstack([self.nb, np.full((grow, 2), -1)])
+      self.dirty = np.concatenate([self.dirty, np.zeros(grow, dtype=bool)])
+      self.jOf = np.concatenate([self.jOf, np.full(grow, -1)])
     return c
 
 
@@ -131,10 +132,11 @@ def shortestNetwork(V, F, src, segId, isIn, G, dxy):
 
   # lattice coordinates, the nodes on the fill edge exactly on the cell corner next to them
   U = G.toU(V)
+  s = np.flatnonzero(isNode & ~isFree)
   for k in G.C:
-    r = np.round(U - k) + k
-    s = np.all(np.abs(U - r) < 0.1, axis=1) & ~isFree
-    U[s] = r[s]
+    r = np.round(U[s] - k) + k
+    at = np.all(np.abs(U[s] - r) < 0.1, axis=1)
+    U[s[at]] = r[at]
 
   # the two segments of every inner vertex
   ev = np.concatenate([e[:, 0], e[:, 1]])
@@ -377,9 +379,23 @@ def tighten(P, G):
     P.dirty[t[(P.nb[t] >= 0).all(axis=1)]] = True
 
 
-def hullChains(Pp, Q, N, G):
+def hullChains(Pp, Q, N, G, backend=None):
   """the cell corners hq the shortest path from Pp to N bends around in place of Pp - Q - N, in
   order, hk the triangle: the hull of the cells that are no fill inside the triangle, on the side of Q"""
+  loop = grainKernel("hullChains", backend)
+  if loop is None:
+    return _hullChainsNumpy(Pp, Q, N, G)
+  size = 4 * len(Q) + 1024
+  while True:
+    hk, hq = np.empty(size, dtype=np.int64), np.empty((size, 2))
+    m = loop(Pp, Q, N, G.C, G.ext, G.axis, G.width, G.fill, G.sum, hk, hq)
+    if m >= 0:
+      return hk[:m], hq[:m]
+    size *= 4
+
+
+# the same for all triangles at once, the compiled loop's oracle
+def _hullChainsNumpy(Pp, Q, N, G):
   B = N - Pp
   sg = np.sign(B[:, 0] * (Q[:, 1] - Pp[:, 1]) - B[:, 1] * (Q[:, 0] - Pp[:, 0]))
   T = np.stack([Pp, Q, N], axis=2)

@@ -16,7 +16,7 @@ from __future__ import annotations
 import numpy as np
 
 from .criteria import _misorientationAngle
-from .kernels import _closeSearchLoop, grainKernel
+from .kernels import _closeSearchLoop, grainKernel, groupOrder
 from .segment import components, relabel, segmentation
 
 MAX_GAP = 12      # the largest cost of a path, in straight faces without misorientation
@@ -83,9 +83,8 @@ def _closings(V, F, isBnd, isFree, cost, px, n, order, scale, minPixel=1, backen
   # the free faces at every vertex, both ways, with their direction
   k = np.flatnonzero(isFree)
   src, dst, fid = np.concatenate([F[k, 0], F[k, 1]]), np.concatenate([F[k, 1], F[k, 0]]), np.concatenate([k, k])
-  o = np.argsort(src, kind="stable")
+  o, fptr = groupOrder(src, nV, backend)
   src, dst, fid = src[o], dst[o], fid[o]
-  fptr = np.concatenate([[0], np.cumsum(np.bincount(src, minlength=nV))])
   fdir = V[dst] - V[src]
   fdir = _grid(fdir / np.linalg.norm(fdir, axis=1)[:, None], 2.0 ** 20)
 
@@ -103,7 +102,6 @@ def _closings(V, F, isBnd, isFree, cost, px, n, order, scale, minPixel=1, backen
   isClosed = np.zeros(len(F), dtype=bool)
   search = _searcher(nV, deg, fptr, dst, fid, fdir, cost, backend)
   rounds = []
-  part = _parts(n, px[k, 0], px[k, 1], order, backend)
   while len(ends):
     pf, pe, d = search(ends, endDir, own)
     rounds.append((vo[ends], d))
@@ -157,9 +155,8 @@ def _excess(V, F, px, inGrain, isWall, isFree, isBnd, phase, ebsd, n, backend=No
   fc = np.concatenate([np.arange(len(F)), np.arange(len(F))])
   cc = np.concatenate([px[:, 0], px[:, 1]])
   sel = cc >= 0
-  o = np.argsort(cc[sel], kind="stable")
-  fc, cc = fc[sel][o], cc[sel][o]
-  cptr = np.concatenate([[0], np.cumsum(np.bincount(cc, minlength=n))])
+  o, cptr = groupOrder(cc[sel], n, backend)
+  fc = fc[sel][o]
 
   mid = (V[F[:, 0]] + V[F[:, 1]]) / 2
   tol = 1e-9 * (np.median(np.linalg.norm(V[F[k, 0]] - V[F[k, 1]], axis=1)) if len(k) else 1.0)
@@ -224,8 +221,7 @@ def _searcher(nV, deg, fptr, fdst, ffid, fdir, cost, backend=None):
 
   def search(ends, endDir, own):
     a, b = np.concatenate([own[:, 0], own[:, 1]]), np.concatenate([own[:, 1], own[:, 0]])
-    o = np.argsort(a, kind="stable")
-    aptr = np.concatenate([[0], np.cumsum(np.bincount(a, minlength=nV))])
+    o, aptr = groupOrder(a, nV, backend)
     size = 64 * len(ends)
     while True:
       outF, outE, outD = np.zeros(size, dtype=np.int64), np.zeros(size, dtype=np.int64), np.full(len(ends), np.inf)
@@ -249,12 +245,12 @@ def _join(part, px, isWall, isClosed, rel, length, share, minPixel):
   weight = length * np.maximum(isWall, rel)
   root = np.arange(nL)
   while True:
-    ab = np.sort(root[part[px[k]]], axis=1)
-    keep = ab[:, 0] != ab[:, 1]
-    k, ab = k[keep], ab[keep]
+    a, b = root[part[px[k, 0]]], root[part[px[k, 1]]]
+    keep = a != b
+    k, a, b = k[keep], a[keep], b[keep]
     if len(k) == 0:
       break
-    uk, iu = np.unique(ab[:, 0] * nL + ab[:, 1], return_inverse=True)
+    uk, iu = np.unique(np.minimum(a, b) * nL + np.maximum(a, b), return_inverse=True)
     u, iu = np.column_stack([uk // nL, uk % nL]), iu.reshape(-1)
     L = np.bincount(iu, length[k])
     f = np.bincount(iu, weight[k]) / L

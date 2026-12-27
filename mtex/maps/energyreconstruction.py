@@ -283,7 +283,10 @@ def calcTwinPixels(job, radius=2, penalty=0.5, traceWeight=1 / 8, scale=1, **opt
   old = np.full(len(gid), -1, dtype=np.int64)
   old[inside] = job.grainsPrior.id2ind(gid[inside])
   pm = np.where(inside & job.isTransformed[old], pm, -1)
-  label = np.unique(np.stack([old, pm], axis=1), axis=0, return_inverse=True)[1].reshape(-1) + 1
+  key = (old + 1) * (model.nm + 1) + pm + 1
+  has = np.zeros(key.max() + 1, dtype=bool)
+  has[key] = True
+  label = np.cumsum(has)[key]
   node = np.full(job.grains.size + 1, -1, dtype=np.int64)
   node[job.grains.id2ind(model.id)] = np.arange(model.n)
   old, px = redrawGrains(job, np.where(inside, label, 0), **options)

@@ -24,7 +24,7 @@ import numpy as np
 from ..geometry.kernels import qconj, qmul, qrot
 from ..geometry.units import degree
 from .energymodel import _acc, _angleTo
-from .kernels import expansionMove, familyOrder
+from .kernels import energyKernel, expansionMove, groupOrder
 
 
 # the edge weights of the stencil E whose cut prices a boundary of tangent angle phi to t at
@@ -66,27 +66,18 @@ def _round(x):
 # the mean of D (sy, sx, nm) over the pixels of the same child c within rho nearest neighbour steps
 # that carry a value, on the lattice of the basis B
 def _smoothInChild(D, c, rho, B):
-  sy, sx, nm = D.shape
-  acc = np.zeros(D.shape)
-  cnt = np.zeros((sy, sx))
   G = B @ B.T / np.sum(B[0] ** 2)
-  for dy in range(-2 * rho, 2 * rho + 1):
-    for dx in range(-2 * rho, 2 * rho + 1):
-      if np.array([dx, dy]) @ G @ np.array([dx, dy]) > rho * rho + 1e-6:
-        continue
-      ys = slice(max(0, -dy), min(sy, sy - dy))
-      xs = slice(max(0, -dx), min(sx, sx - dx))
-      ys2 = slice(ys.start + dy, ys.stop + dy)
-      xs2 = slice(xs.start + dx, xs.stop + dx)
-      same = (c[ys, xs] == c[ys2, xs2]) & (c[ys, xs] > 0) & ~np.isnan(D[ys2, xs2, 0])
-      acc[ys, xs] += np.where(same[..., None], D[ys2, xs2], 0)
-      cnt[ys, xs] += same
-  with np.errstate(invalid="ignore", divide="ignore"):
-    return acc / cnt[..., None]
+  s = np.arange(-2 * rho, 2 * rho + 1)
+  off = np.stack(np.meshgrid(s, s), axis=-1).reshape(-1, 2)
+  off = off[np.sum(off @ G * off, axis=1) <= rho * rho + 1e-6]
+  out = np.empty(D.shape)
+  energyKernel("smoothInChild")(D, np.ascontiguousarray(c), off, out)
+  return out
 
 
 # the edges of the pixel graph and the prices shared by an edge type, one stencil offset and one
-# ordered pair of children of a family (each child with itself included)
+# ordered pair of children of a family (each child with itself included); the edges by family, ePtr
+# where each starts
 def _pixelEdges(idg, cp, z, model, S, R, epsT, B, t0):
   # the primitive offsets within R lattice steps, the hexagonal distance on a hexagonal lattice
   ox, oy = np.meshgrid(np.arange(R + 1), np.arange(-R, R + 1))
@@ -100,36 +91,23 @@ def _pixelEdges(idg, cp, z, model, S, R, epsT, B, t0):
   n = len(z)
   pairs = model.pairs[S.e]
   children = np.r_[np.c_[np.arange(n), np.arange(n)], pairs, pairs[:, ::-1]]
-  key = children[:, 0] * n + children[:, 1]
-  ko = np.argsort(key)
-  ny, nx = idg.shape
-  edges, types, nTypes = [], [], 0
-  for dx, dy in offset:
-    y0, y1 = max(0, -dy), min(ny, ny - dy)
-    i = idg[y0:y1, 0:nx - dx].ravel(order="F")
-    j = idg[y0 + dy:y1 + dy, dx:nx].ravel(order="F")
-    ok = (i >= 0) & (j >= 0)
-    i, j = i[ok], j[ok]
-    kk = cp[i] * n + cp[j]
-    at = np.minimum(np.searchsorted(key[ko], kk), len(ko) - 1)
-    found = key[ko][at] == kk
-    pair = ko[at][found]
-    tq, t = np.unique(pair, return_inverse=True)
-    edges.append(np.c_[i[found], j[found], nTypes + t.reshape(-1)])
-    types.append(tq)
-    nTypes += len(tq)
-  edges = np.concatenate(edges)
-  ei, ej, edgeType = edges[:, 0], edges[:, 1], edges[:, 2]
-  q = np.repeat(np.arange(len(offset)), [len(t) for t in types])
-  pair = np.concatenate(types)
+  o, first = groupOrder(children[:, 0], n)
+  used, ePtr = np.zeros((len(offset), len(o)), dtype=np.int64), np.zeros(z.max() + 2, dtype=np.int64)
+  args = np.ascontiguousarray(idg.T), cp, z[cp], offset, first, children[o, 1], o, used
+  loop, none = energyKernel("pixelEdges"), np.zeros(0, dtype=np.int32)
+  loop(*args, ePtr, none, none, none, False)
+  q, pair = np.nonzero(used)
+  used[q, pair] = np.arange(len(q))
+  ePtr = np.cumsum(ePtr)
+  ei, ej, edgeType = (np.empty(ePtr[-1], dtype=np.int32) for _ in range(3))
+  loop(*args, ePtr.copy(), ei, ej, edgeType, True)
   prices = SimpleNamespace(children=children[pair])
 
   # match the total pixel edge length between children to their measured boundary
   inside = pair < n
   ne = len(S.e)
   b = np.r_[np.full(n, -1), np.arange(ne), np.arange(ne)][pair]
-  cross = ~inside[edgeType]
-  pixLen = _acc(b[edgeType[cross]], wIso[q[edgeType[cross]]], ne)
+  pixLen = _acc(b[~inside], (np.bincount(edgeType, minlength=len(pair)) * wIso[q])[~inside], ne)
   cal = np.ones(len(pair))
   cal[~inside] = model.len[S.e[b[~inside]]] / np.maximum(pixLen[b[~inside]], np.finfo(float).eps)
 
@@ -143,14 +121,14 @@ def _pixelEdges(idg, cp, z, model, S, R, epsT, B, t0):
     wAn[t] = A * _cutWeights(E, t * degree, epsT)
   host = prices.children[:, 0]
   nt = len(model.planes)
-  prices.hostTwin = np.zeros((nTypes, nt), dtype=np.float32)
+  prices.hostTwin = np.zeros((len(pair), nt), dtype=np.float32)
   for t in range(nt):
     w = wIso[q].copy()
     use = inclined[host, t]
     w[use] = wAn[angleId[host[use], t], q[use]]
     prices.hostTwin[:, t] = w * cal * model.twinCost[1]
   prices.twinTwin = model.twinCost[1] * wIso[q] * cal
-  return ei, ej, edgeType, prices
+  return ei, ej, edgeType, ePtr, prices
 
 
 def minimizePixels(job, model, z, lab, S, k, radius=2, penalty=0.5, traceWeight=1 / 8):
@@ -207,9 +185,7 @@ def minimizePixels(job, model, z, lab, S, k, radius=2, penalty=0.5, traceWeight=
     u0[has] += model.f(D[has], k, cp[has]) - model.f(S.D2[cp[has]], k, cp[has])
 
   # the edges of the pixel graph, by family
-  ei, ej, edgeType, prices = _pixelEdges(idg, cp, z, model, S, R, traceWeight, B, t0)
-  o = np.argsort(rp[ei], kind="stable")
-  re, ei, ej, edgeType = rp[ei][o], ei[o].astype(np.int32), ej[o].astype(np.int32), edgeType[o]
+  ei, ej, edgeType, ePtr, prices = _pixelEdges(idg, cp, z, model, S, R, traceWeight, B, t0)
   i2, j2 = model.pairs[S.e, 0], model.pairs[S.e, 1]
   nt = nm - 1
   code = (2 * nt + 1) * (1 - np.eye(nm, dtype=np.int64))
@@ -219,14 +195,12 @@ def minimizePixels(job, model, z, lab, S, k, radius=2, penalty=0.5, traceWeight=
   hostTwin = prices.hostTwin.astype(float)
   W = np.c_[np.zeros(len(prices.twinTwin)), hostTwin, hostTwin, prices.twinTwin]
 
-  def price(li, lj, t):
-    return W[t, code[li, lj]]
-
   L = lab[cp].copy()
   nR = z.max() + 1
-  families = familyOrder(rp, re, nR)
-  info = SimpleNamespace(u0=u0, P=P)
-  info.Eb0 = _acc(re, price(L[ei], L[ej], edgeType), nR)
+  pix, pixPtr = groupOrder(rp, nR)
+  families = pixPtr, pix.astype(np.int32), ePtr
+  info = SimpleNamespace(u0=u0, P=P, Eb0=np.empty(nR))
+  energyKernel("familyEnergy")(L, ePtr, ei, ej, edgeType, W, code, info.Eb0)
   info.Eu0 = _acc(rp, u0[np.arange(nP), L], nR)
   boundary = info.Eb0
   nonnegative = bool(np.all(model.twinCost >= 0))
@@ -272,13 +246,13 @@ def minimizePixels(job, model, z, lab, S, k, radius=2, penalty=0.5, traceWeight=
     if rd == rounds - 1:
       break
     # the support from the pixel members of each child
-    Wc = np.zeros((n, nm))
-    np.add.at(Wc, (cp, L), 1)
+    Wc = np.bincount(cp * nm + L, minlength=n * nm).reshape(n, nm)
     e0 = Wc.sum(axis=1) == 0
     A0 = Wc >= 0.1 * Wc.sum(axis=1, keepdims=True)
     A0[e0] = False
     A0[np.flatnonzero(e0), lab[e0]] = True
-    boundary = _acc(re, price(L[ei], L[ej], edgeType), nR)
+    boundary = np.empty(nR)
+    energyKernel("familyEnergy")(L, ePtr, ei, ej, edgeType, W, code, boundary)
 
   pmGrid = np.full(sz[0] * sz[1], -1, dtype=np.int64)
   pmGrid[P] = L

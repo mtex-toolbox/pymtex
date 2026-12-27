@@ -15,7 +15,7 @@ from scipy.sparse.csgraph import connected_components
 
 from ..geometry.kernels import bestDot, qconj, qmul, qrot
 from ..geometry.units import degree
-from .kernels import agreementNumba
+from .kernels import agreementEntries
 
 
 def consensusPairs(grains, ids):
@@ -27,8 +27,9 @@ def consensusPairs(grains, ids):
   gid = np.asarray(gB.grainId, dtype=np.int64)
   ind = np.where(gid > 0, loc[np.minimum(gid, len(loc) - 1)], 0)
   keep = (ind > 0).all(axis=1) & (ind[:, 0] != ind[:, 1])
-  pairs, ic = np.unique(np.sort(ind[keep], axis=1) - 1, axis=0, return_inverse=True)
-  ic = ic.reshape(-1)
+  lo, hi = ind[keep].min(axis=1) - 1, ind[keep].max(axis=1) - 1
+  pairs, ic = np.unique(lo * len(ids) + hi, return_inverse=True)
+  pairs = np.column_stack([pairs // len(ids), pairs % len(ids)])
   V = np.asarray(gB.allV.data, dtype=float).reshape(-1, 3)
   V = (V[:, 0] + 1j * V[:, 1])[gB.F[keep]]
   mid, d = V.mean(axis=1), V[:, 0] - V[:, 1]
@@ -58,51 +59,50 @@ def _turned(q, s, p):
   return r * np.sign(np.sum(r * p, axis=1))[:, None]
 
 
-# the largest |<A_u T_m, B_v s>| over the symmetries s, (nr, nT, nv, nv), T[0] the identity, and the
-# first s that gives it; the compiled loop of kernels.py, NaN where a candidate is
-def _agreements(A, B, G, T):
-  out = agreementNumba(A, B, G, T)
-  if out is not None:
-    return out
-  nr, nv, ns = A.shape[0], A.shape[1], len(G)
-  Bt = qmul(B[:, :, None, :], G[None, None, :, :]).reshape(nr, nv * ns, 4).transpose(0, 2, 1)
-  with np.errstate(invalid="ignore"):
-    Y = np.stack([np.abs(qmul(A, t) @ Bt).reshape(nr, nv, nv, ns) for t in T], axis=1)
-  return Y.max(axis=4), np.nan_to_num(Y, nan=0).argmax(axis=4)
-
-
-def agreementMatrix(Q, pairs, length, direction, G, sigma, T=np.zeros((0, 4)), twinWeight=0.25,
-                    traceTolerance=20 * degree, block=2000):
-  """the agreement l exp(-w^2 / sigma^2) of every two candidates Q (n, nv, 4) of neighbouring nodes,
-  kept within 3 sigma, and with the twins T where the boundary runs along the trace of the twin
-  plane inclined by 25 degree or more to the section, by twinWeight; sparse (n nv, n nv)"""
-  n, nv = Q.shape[:2]
-  ax = T[:, 1:] / np.linalg.norm(T[:, 1:], axis=1, keepdims=True) if len(T) else np.zeros((0, 3))
-  TT = np.r_[[[1.0, 0, 0, 0]], np.reshape(T, (-1, 4))]
-  cut = np.cos(1.5 * sigma)
-  I, J, K = [], [], []
+# the entries of the agreement of the pairs by the search over all candidates, symmetries and twins,
+# the NumPy form of agreementEntries
+def _entriesNumpy(Q, pairs, G, T, ax, length, direction, cut, sigma, twinWeight, traceTol, flat, block=2000):
+  nv, out = Q.shape[1], []
   for b in range(0, len(pairs), block):
     r = np.arange(b, min(b + block, len(pairs)))
-    A1, B1 = Q[pairs[r, 0]], Q[pairs[r, 1]]
-    X, SX = _agreements(A1, B1, G, TT)
-    for m in range(len(TT)):
-      with np.errstate(invalid="ignore"):
-        e, u, v = np.nonzero(X[:, m] > cut)
-      factor = 1.0
+    A, B = Q[pairs[r, 0]], Q[pairs[r, 1]]
+    Bs = qmul(B[:, :, None], G).reshape(len(r), -1, 4).transpose(0, 2, 1)
+    for m in range(len(T)):
+      Y = np.nan_to_num(np.abs(qmul(A, T[m]) @ Bs)).reshape(len(r), nv, nv, len(G))
+      X, s = Y.max(axis=3), Y.argmax(axis=3)
+      e, u, v = np.nonzero(X > cut)
+      K = length[r[e]] * np.exp(-(2 * np.arccos(np.minimum(X[e, u, v], 1)) / sigma) ** 2)
       if m > 0:
-        # a candidate and the twin of another, on the trace of the twin plane, its normal the mean of
-        # what the two candidates give
-        n1 = qrot(A1[e, u], ax[m - 1])
-        n2 = qrot(qmul(B1[e, v], G[SX[e, m, u, v]]), ax[m - 1])
+        n1 = qrot(A[e, u], ax[m])
+        n2 = qrot(qmul(B[e, v], G[s[e, u, v]]), ax[m])
         nrm = (n1 + np.sign(np.sum(n1 * n2, axis=1))[:, None] * n2) / 2
-        tr = np.arctan2(nrm[:, 0], -nrm[:, 1])
-        on = (np.abs(np.mod(tr - direction[r[e]] + np.pi / 2, np.pi) - np.pi / 2) <= traceTolerance) & \
-          (np.hypot(nrm[:, 0], nrm[:, 1]) >= np.sin(25 * degree))
-        e, u, v, factor = e[on], u[on], v[on], twinWeight
-      I.append(pairs[r[e], 0] * nv + u)
-      J.append(pairs[r[e], 1] * nv + v)
-      K.append(factor * length[r[e]] * np.exp(-(2 * np.arccos(np.minimum(X[e, m, u, v], 1)) / sigma) ** 2))
-  I, J, K = np.concatenate(I), np.concatenate(J), np.concatenate(K)
+        off = np.abs(np.mod(np.arctan2(nrm[:, 0], -nrm[:, 1]) - direction[r[e]] + np.pi / 2, np.pi) - np.pi / 2)
+        K *= twinWeight * ((off <= traceTol) & (np.hypot(nrm[:, 0], nrm[:, 1]) >= flat))
+      on = K > 0
+      out.append((pairs[r[e[on]], 0] * nv + u[on], pairs[r[e[on]], 1] * nv + v[on], K[on]))
+  return out
+
+
+def agreementMatrix(Q, pairs, length, direction, G, sigma, T=np.zeros((0, 4)), twinWeight=0.25, traceTolerance=20 * degree):
+  """the agreement l exp(-w^2 / sigma^2) of every two candidates Q (n, nv, 4) of neighbouring nodes,
+  kept within 3 sigma, and with the twins T where the boundary runs along the trace of the twin
+  plane inclined by 25 degree or more to the section, by twinWeight; sparse (n nv, n nv). The
+  candidates of a node are its first one times rotations all nodes share; a node with a single
+  candidate has NaN in the others"""
+  n, nv = Q.shape[:2]
+  T = np.r_[[[1.0, 0, 0, 0]], np.reshape(T, (-1, 4))]
+  ax = T[:, 1:] / np.maximum(np.linalg.norm(T[:, 1:], axis=1, keepdims=True), 1e-300)
+  o = (np.cos(1.5 * sigma), sigma, twinWeight, traceTolerance, np.sin(25 * degree))
+  single, out = np.isnan(Q[:, -1, 0]) & (nv > 1), []
+  for a, b in ((False, False), (False, True), (True, False), (True, True)):
+    r = np.flatnonzero((single[pairs[:, 0]] == a) & (single[pairs[:, 1]] == b))
+    if len(r):
+      i, j = pairs[r, 0], pairs[r, 1]
+      W1, W2 = (qmul(qconj(Q[k[0], 0]), Q[k[0], :1 if one else nv]) for k, one in ((i, a), (j, b)))
+      out.append(agreementEntries(Q, W1, W2, i, j, G, T, ax, length[r], direction[r], *o))
+  if not out or out[0] is None:
+    out = _entriesNumpy(Q, pairs, G, T, ax, length, direction, *o)
+  I, J, K = (np.concatenate(x) for x in zip(*out)) if out else (np.zeros(0, dtype=np.int64),) * 3
   return sparse.csr_matrix((np.r_[K, K], (np.r_[I, J], np.r_[J, I])), shape=(n * nv, n * nv))
 
 

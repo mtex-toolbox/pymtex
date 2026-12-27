@@ -569,15 +569,16 @@ def candidateOffsets(A, kmax):
   return offs[p].astype(np.int64), d[p]
 
 
-def candidateLevels(A, alpha, dtype):
+def candidateLevels(A, alpha, dtype, n=3):
   """the three candidate lists of increasing reach: the closing bounds the cell of a site
   with material all round it, and that is what the first covers; a site on the rim of a
-  bay wider than the closing has no such bound, so the search grows for it"""
+  bay wider than the closing has no such bound, so the search grows for it. The lists after
+  the first n are empty"""
   dxy = (np.linalg.norm(A[:, 0]) + np.linalg.norm(A[:, 1])) / 2
   kmax = int(np.ceil(2 * alpha)) + 2
   levels = []
-  for k in (kmax, 4 * kmax, 16 * kmax):
-    offs, d = candidateOffsets(A, k)
+  for i, k in enumerate((kmax, 4 * kmax, 16 * kmax)):
+    offs, d = candidateOffsets(A, k if i < n else 0)
     levels.append((offs, d.astype(dtype), dtype.type(1.5 * k * dxy)))
   return levels
 
@@ -639,9 +640,14 @@ def localVoronoi(sites, A, alpha=3.1, distortTol=0.05, backend=None):
   """the faces of the Voronoi cell of every site, clipped against the lattice neighbours within
   the reach alpha leaves, as (site, neighbour) pairs and their vertices, with how many cells of
   the map stayed open; compiled with a NumPy fallback"""
-  levels = candidateLevels(np.asarray(A, dtype=sites.pos.dtype), alpha, sites.pos.dtype)
-  out = localVoronoiNumba(sites, levels, distortTol, backend=backend)
-  return out if out is not None else localVoronoiNumpy(sites, levels, distortTol)
+  # the longest list only where the shorter ones leave a cell open
+  for n in (2, 3):
+    levels = candidateLevels(np.asarray(A, dtype=sites.pos.dtype), alpha, sites.pos.dtype, n)
+    out = localVoronoiNumba(sites, levels, distortTol, backend=backend)
+    out = localVoronoiNumpy(sites, levels, distortTol) if out is None else out
+    if out[2] == 0:
+      break
+  return out
 
 
 # ------------------------------------------------------------------ the complex
@@ -790,12 +796,12 @@ def defaultAlpha(alpha, delaunay=False):
 def joinHoles(sites, cells):
   """the empty cells of a notIndexed hole join the smallest measured pixel of the hole, the
   cells it shares faces with, so that a hole of absent and measured pixels is one notIndexed
-  grain and a hole without any measured pixel stays empty; returns the faces that remain, the
-  ones between two cells of one pixel go"""
+  grain and a hole without any measured pixel stays empty; returns the index of the faces that
+  remain, the ones between two cells of one pixel go"""
   h = sites.isHole
   empty = h & (sites.pixel < 0)
   if not empty.any():
-    return np.arange(len(cells))
+    return slice(None)
   from .segment import components
   both = h[cells[:, 0]] & h[cells[:, 1]]
   lab = components(len(sites), cells[both, 0], cells[both, 1])
