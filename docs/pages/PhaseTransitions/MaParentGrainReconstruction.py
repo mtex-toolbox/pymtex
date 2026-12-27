@@ -102,7 +102,7 @@ job
 
 # +
 fit, c2cPairs = job.calcGBFit()
-gB, pairId = job.grains.boundary.selectByGrainId(c2cPairs)
+gB, pairId, _ = job.grains.boundary.selectByGrainId(c2cPairs)
 
 plot(ebsd['Iron bcc'], ipfDirection=zvector, figSize='large', faceAlpha=0.5)
 hold(True)

@@ -88,7 +88,7 @@ plt.ylabel('grain-pair count')
 # of its boundary segments.
 
 # +
-gB, pairId = grains.boundary.selectByGrainId(grainPairs)
+gB, pairId, _ = grains.boundary.selectByGrainId(grainPairs)
 
 plot(ebsd['Iron bcc'], ipfDirection=zvector, figSize='large')
 hold(True)
