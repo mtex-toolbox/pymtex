@@ -661,13 +661,14 @@ def localVoronoi(sites, A, alpha=3.1, distortTol=0.05, backend=None):
 
 # ------------------------------------------------------------------ the complex
 
-def meshVertices(cells, verts, tol, backend=None):
+def meshVertices(cells, verts, tol, backend=None, origin=0.0):
   """the vertices of the face list welded: a Voronoi vertex is computed once per cell that
   meets there, three or four on a lattice, and the copies are welded. The copies of one
   vertex differ by rounding, so a fine grid welds them, and the few that lie within
   rounding of a boundary of that grid are welded again on the half-shifted grid, which is
-  where a single grid misses. A face shorter than the tolerance is then dropped and its two
-  vertices are one, however the map is distorted"""
+  where a single grid misses. The vertices sharing a cell of the tolerance grid through origin
+  are then one, and a face shorter than the tolerance is dropped and its two vertices are one,
+  however the map is distorted"""
   n = len(cells)
   xy = verts.reshape(-1, 2)
   # column by column, which NumPy reduces ten times faster than along the first axis
@@ -677,7 +678,7 @@ def meshVertices(cells, verts, tol, backend=None):
     out = weldNumba(xy, lo, tol * 1e-7, 50 * tol, backend=backend)
     if out is not None:
       group, first = out
-      return _weldedMesh(cells, xy, tol, group, first)
+      return _weldedMesh(cells, xy, tol, group, first, origin)
   u = (xy - lo) / (tol * 1e-7)
   _, _, group = np.unique(_gridKey(u), return_index=True, return_inverse=True)
   group = group.reshape(-1)
@@ -694,13 +695,16 @@ def meshVertices(cells, verts, tol, backend=None):
   # the first point of every group, without a sort
   first = np.empty(nG, dtype=np.int64)
   first[group[::-1]] = np.arange(len(group))[::-1]
-  return _weldedMesh(cells, xy, tol, group, first)
+  return _weldedMesh(cells, xy, tol, group, first, origin)
 
 
-# the faces on the welded vertices, those shorter than the tolerance contracted: the ends of the
-# vanishing face of a near four way tie are one vertex. The groups are taken in the order of their
-# first points, so that the vertex is the earliest one whatever the groups were numbered
-def _weldedMesh(cells, xy, tol, group, first):
+# the faces on the merged vertices: the first point of every group that shares a cell of the
+# tolerance grid is one vertex, since cells at a near four way tie disagree on whether the
+# vanishing face between two of them exists, and so are the ends of a face shorter than the
+# tolerance, wherever they lie on that grid. The groups are taken in the order of their first
+# points, so that the vertex is the same however the groups were numbered. The grid is rounded
+# from origin, the first measurement, so its cells are centred on the vertices of a square lattice
+def _weldedMesh(cells, xy, tol, group, first, origin):
   n = len(cells)
   if np.any(np.diff(first) < 0):
     order = np.argsort(first)
@@ -708,15 +712,11 @@ def _weldedMesh(cells, xy, tol, group, first):
     rank[order] = np.arange(len(order))
     first, group = first[order], rank[group]
   from .segment import components
-  F, d = group.reshape(n, 2), xy[::2] - xy[1::2]
+  _, low, inverse = np.unique(_gridKey((xy[first] - origin) / tol + 0.5), return_index=True, return_inverse=True)
+  first, F, d = first[low], inverse.reshape(-1)[group].reshape(n, 2), xy[::2] - xy[1::2]
   short = np.flatnonzero(d[:, 0] ** 2 + d[:, 1] ** 2 <= tol ** 2)
   _, low, inverse = np.unique(components(len(first), *F[short].T), return_index=True, return_inverse=True)
-  V = xy[first[low]]
-  # sorted by position
-  order = np.argsort(_gridKey(V / tol + 0.5), kind="stable")
-  rank = np.empty(len(order), dtype=np.int32)
-  rank[order] = np.arange(len(order))
-  V, F = V[order], rank[inverse.reshape(-1)][F]
+  V, F = xy[first[low]], inverse.reshape(-1).astype(np.int32)[F]
   # the rows kept by index, which NumPy copies several times faster than by a mask
   keep = np.flatnonzero(F[:, 0] != F[:, 1])
   return V, F.take(keep, axis=0), cells.take(keep, axis=0)
@@ -801,7 +801,7 @@ def decompose(ebsd, alpha=None, tol=None, backend=None, alphaPore=np.inf, alphaP
   cells, verts, unbounded = localVoronoi(sites, l.A, max(alpha, sites.reach), backend=backend)
   if unbounded:
     warnings.warn(f"the decomposition left {unbounded} cells of the map open; its sites reach beyond the closing")
-  V, F, cells = meshVertices(cells, verts, tol, backend=backend)
+  V, F, cells = meshVertices(cells, verts, tol, backend=backend, origin=P[0])
   keep = joinHoles(sites, cells)
   return cellComplex(V.astype(ebsd.pos.data.dtype), F[keep], cells[keep], sites, l.A, l.plane, l.shape)
 

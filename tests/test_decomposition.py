@@ -193,6 +193,16 @@ def test_the_ends_of_a_vanishing_face_weld(backend):
     assert len(V) == 3 and [tuple(c) for c in C] == [(0, 1), (2, 3)]
 
 
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_the_vertices_of_a_four_way_tie_weld_without_the_face_between_them(backend):
+  # the cells around the tie disagree on the vanishing face, so its two ends come without it;
+  # they are one vertex wherever the map lies
+  for x in (0.0, 0.005, 116.505):
+    verts = np.array([[x, 0, x + 0.5 - 1e-7, 0.5], [x + 0.5 + 1e-7, 0.5, x + 1, 1]])
+    V, F, C = meshVertices(np.array([[0, 1], [2, 3]], dtype=np.int32), verts, 0.01, backend=backend, origin=np.array([x, 0]))
+    assert len(V) == 3 and len(np.unique(F)) == 3
+
+
 def test_a_gather_fills_where_the_index_is_negative():
   from mtex.maps.decomposition import _gather
   assert np.array_equal(_gather(np.array([10, 20, 30]), np.array([[2, -1], [0, 1]]), -5), [[30, -5], [10, 20]])
