@@ -224,24 +224,17 @@ def test_the_vendor_correction(name, correction):
   assert mtex.angle(a.rotations[k], correction * b.rotations[k]).max() < 1e-12
 
 
-# AZtec writes the specimen orientation in radians: a tilt about x, and the one of AEVJ1_anon's
-# Data Processing header, (30, 45, 20) degree
-@pytest.mark.parametrize("surface", [(0.0, np.pi / 2, 0.0), (0.5235987901687622, 0.7853981852531433, 0.3490658402442932)])
-def test_oxford_tilted_surface_is_undone_with_a_warning(tmp_path, surface):
-  import shutil
-  p = tmp_path / "tilt.h5oina"
+# the Euler angles refer to the surface itself, CS1, whatever sample primary frame CS0 the file states
+# for it, in radians; the one of AEVJ1_anon's Data Processing header
+def test_oxford_surface_is_kept_and_not_applied(tmp_path):
+  p = tmp_path / "surface.h5oina"
   shutil.copy(fixture("oli_cut.h5oina"), p)
-  stated = np.array(surface, dtype=np.float32)
   with h5py.File(p, "r+") as f:
-    f["1/EBSD/Header/Scanning Rotation Angle"][()] = np.pi
-    f["1/EBSD/Header/Specimen Orientation Euler"][()] = stated
-  with pytest.warns(UserWarning, match="acquisition surface"):
-    e = loadEBSD(p, grid=False)
-  raw = loadEBSD(p, eulerCorrection=rotation.id, grid=False)
-  a = stated.astype(float)
-  expected = rotation.byAxisAngle(yvector, np.pi) * rotation.byEuler(0, a[1], a[2]).inv() * raw.rotations[0]
-  assert mtex.angle(e.rotations[0], expected) < 1e-6   # the file holds its angles as float32
-  assert np.allclose(e.meta["surface"], a / degree)
+    f["1/EBSD/Header/Specimen Orientation Euler"][()] = np.array([30, 45, 20]) * degree
+  e = loadEBSD(p, grid=False)
+  plain = loadEBSD(fixture("oli_cut.h5oina"), grid=False)
+  assert np.array_equal(e.rotations.data, plain.rotations.data, equal_nan=True)
+  assert np.allclose(e.meta["surface"], (30, 45, 20))
 
 
 # the Phase column holds the names of the phase groups, which HDF5 lists as 1, 10, 11, 12, 2, ...

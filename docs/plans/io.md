@@ -114,7 +114,7 @@ cell in any of its three shapes and the point group by space group number or EDA
 the Euler angles as one data set or three or a stack, EDAX's table of matrices, positions
 measured or implied, the phase numbering with the negative marker, every per pixel data
 set a property, EDAX's unplaced pixels dropped, the correction as a constant, a scan
-rotation or a row of a table, the tilt of an Oxford surface undone, the header group in
+rotation or a row of a table, an Oxford surface kept and not applied, the header group in
 `ebsd.meta['header']` and the provenance record in `ebsd.meta['h5']` for the export.
 `dataSet` counts from zero, as `columns` does. Fixtures: `bench/cut_h5.py` cuts the first
 rows of a vendor file with its whole tree, so `tests/fixtures/ebsd/h5/` holds one real

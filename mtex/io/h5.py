@@ -20,7 +20,6 @@ import functools
 import json
 import os
 import re
-import warnings
 
 import numpy as np
 
@@ -30,7 +29,6 @@ from ..geometry.units import degree
 from ..geometry.vector3d import vector3d
 from ..maps.phaselist import distinctMinerals, phaseList
 from .ang import eulerCorrectionRotation
-from .ctf import _surfaceTilt
 from .load import CHANNEL_LAUE, _mapFromRotations, ebsdFromColumns, phaseColumn, phaseShift, regularPoly, scanGrid, tslPointGroup, unmeasuredRows
 
 CONFIG_DIR = os.path.join(os.path.dirname(__file__), "hdf5_config")
@@ -635,7 +633,8 @@ class h5Reader:
 
   def surface(self):
     """the surface the map was acquired on, where the config names it: three Euler angles from
-    that surface to the sample primary frame, CS1 to CS0, in degree"""
+    that surface to the sample primary frame, CS1 to CS0, in degree; the angles of the map refer
+    to CS1, so it is kept and not applied"""
     entry = self.ebsd.get("acquisition_surface")
     v = self.value(entry) if isinstance(entry, dict) else None
     if v is None:
@@ -677,19 +676,10 @@ class h5Reader:
     v = self.value(entry)
     return rotation.id if v is None else _bunge(entry, _floats(v))
 
-  def correction(self, warn=False):
-    """the rotation the Euler angles are corrected by: the config's map correction, after the
-    tilt of the acquisition surface where the file refers its angles to CS0, as a .ctf; an EDAX
-    file that states no alignment is read as its .ang files are"""
+  def correction(self):
+    """the rotation the Euler angles are corrected by: the config's map correction; an EDAX file
+    that states no alignment is read as its .ang files are"""
     correction = self.mapCorrection()
-    surface = self.surface()
-    tilt = _surfaceTilt(surface)
-    if tilt is not None:
-      correction = correction * tilt
-      if warn:
-        warnings.warn(f"{self.fname} states an acquisition surface of {surface} degree; its tilt is undone, since the file "
-                      "refers its angles to CS0 and the map lies in CS1. Pass eulerCorrection to state the alignment yourself.",
-                      stacklevel=3)
     if self.name.startswith("EDAX") and correction.angle() < 1e-9:
       correction = eulerCorrectionRotation(2)
     return correction
@@ -785,8 +775,7 @@ def _loadEBSD_h5(fname, *, dataSet=None, eulerCorrection=None, frame=None, scanU
       props = {k: v[keep] for k, v in props.items()}
       grid = None
 
-    surface = r.surface()
-    correction = r.correction(warn=True) if eulerCorrection is None else eulerCorrection
+    correction = r.correction() if eulerCorrection is None else eulerCorrection
     byMatrix = o["rots"] is not None
     record = {"file": os.path.abspath(fname), "rows": keep, "fileLength": n,
               "euler": {"paths": o["paths"], "componentsFirst": o["componentsFirst"], "scale": o["scale"]},
@@ -797,7 +786,7 @@ def _loadEBSD_h5(fname, *, dataSet=None, eulerCorrection=None, frame=None, scanU
                                                        "phaseField": loadedField(ebsd["phase"]) if phaseInTable else None,
                                                        "propFields": tableFields}}
     meta = {"vendor": r.name, "dataSet": r.chosen, "dataSets": r.sets, "unplaced": 0 if keep is None else n - len(keep),
-            "header": r.header(), "surface": surface, "images": h5ImageIndex(f, r.paths, r.groups, n), "h5": record}
+            "header": r.header(), "surface": r.surface(), "images": h5ImageIndex(f, r.paths, r.groups, n), "h5": record}
     # the matrices are rotations already: the map is built from their quaternions
     if byMatrix:
       ph[np.asarray(o["noRotation"], dtype=bool)] = 0

@@ -99,7 +99,8 @@ orientations of the pixels in the mask.
 - Oxford `.h5oina` phases stored without a valid space group take their stored Laue class
 - Oxford `.h5oina` files with ten or more phases give every pixel its own phase; the phases from
   the second on were interchanged
-- a tilted acquisition surface stated in an Oxford `.h5oina` file is read in radians
+- the acquisition surface stated in an Oxford `.h5oina` file no longer turns the orientations,
+  since the Euler angles of the file refer to that surface; `ebsd.meta['surface']` holds it in degree
 - EDAX HDF5 maps on a hexagonal grid load as hexagonal maps
 - EMSphInx phases without a name are named after their master pattern file, and DREAM.3D
   phases take their names and lattice constants from the file
