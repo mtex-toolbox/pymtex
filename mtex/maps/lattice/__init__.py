@@ -12,8 +12,6 @@ edges of the Voronoi cell, and the index is one checked rounding, grown over the
 neighbour graph only where the check fails."""
 from __future__ import annotations
 
-import itertools
-
 import numpy as np
 
 from ...geometry.kernels import columnMax, columnMin
@@ -425,44 +423,41 @@ def runaway(ij):
 
 
 def growIndex(P, A):
-  """the index of every position grown over the graph of nearest neighbours, level by level
+  """the index of every position accumulated from the first one over the shortest tree of links
 
   A single cell step never carries more than a fraction of a smooth distortion, so
-  rounding inv(A) dp is exact for it however far the map drifts overall"""
-  from scipy.spatial import cKDTree
-  n = len(P)
-  Ainv = np.linalg.inv(A)
-  tree = cKDTree(P)
+  rounding inv(A) dp is exact for it however far the map drifts overall. The parts of a map
+  with gaps are linked across the shortest gaps, found between the points at their rims"""
+  from scipy.sparse import coo_matrix
+  from scipy.sparse.csgraph import breadth_first_order, connected_components, minimum_spanning_tree
+  from scipy.spatial import Delaunay, cKDTree
+  n, Ainv = len(P), np.linalg.inv(A)
   r = 1.4 * max(np.linalg.norm(A[:, 0]), np.linalg.norm(A[:, 1]))
-  ij = np.zeros((n, 2), dtype=np.int64)
-  seen = np.zeros(n, dtype=bool)
-  nComp = 0
-  for s in range(n):
-    if seen[s]:
-      continue
-    nComp += 1
-    # a further component has no path to the first: its seed is placed by the affine map
-    if nComp > 1:
-      ij[s] = np.rint(Ainv @ (P[s] - P[0]))
-    seen[s] = True
-    frontier = np.array([s])
-    while len(frontier):
-      # every unseen neighbour of the front, a duplicate position left where it is, is placed
-      # by the first point of the front that reaches it
-      hits = tree.query_ball_point(P[frontier], r)
-      count = np.fromiter(map(len, hits), dtype=np.int64, count=len(hits))
-      k = np.repeat(frontier, count)
-      js = np.fromiter(itertools.chain.from_iterable(hits), dtype=np.int64, count=int(count.sum()))
-      unseen = ~seen[js]
-      k, js = k[unseen], js[unseen]
-      step = np.rint((P[js] - P[k]) @ Ainv.T).astype(np.int64)
-      moved = np.any(step != 0, axis=1)
-      k, js, step = k[moved], js[moved], step[moved]
-      first = np.sort(np.unique(js, return_index=True)[1])
-      k, js, step = k[first], js[first], step[first]
-      seen[js] = True
-      ij[js] = ij[k] + step
-      frontier = js
+
+  # the links as a sparse matrix of their lengths, plus one, as it takes a zero for no link
+  def graph(links):
+    d = P[links[:, 1]] - P[links[:, 0]]
+    return coo_matrix((1 + np.hypot(d[:, 0], d[:, 1]) / r, links.T), shape=(n, n)).tocsr()
+
+  links = cKDTree(P).query_pairs(r, output_type="ndarray")
+  G = graph(links)
+  if connected_components(G, directed=False)[0] > 1:
+    # the points without all four neighbours along the two directions of the lattice
+    along = np.abs(np.rint((P[links[:, 1]] - P[links[:, 0]]) @ Ainv.T)).sum(axis=1) == 1
+    rim = np.flatnonzero(np.bincount(links[along].reshape(-1), minlength=n) < 4)
+    # three points far around the map, so that a single line has triangles too
+    far = P[0] + 10 * np.ptp(P, axis=0).max() * np.array([[0, 1], [-1, -1], [1, -1]])
+    e = np.sort(Delaunay(np.concatenate([P[rim], far])).simplices[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1)
+    e = rim[e[e[:, 1] < len(rim)]]
+    G = G + graph(np.unique(e[np.linalg.norm(P[e[:, 1]] - P[e[:, 0]], axis=1) > r], axis=0))
+  T = minimum_spanning_tree(G)
+  up = breadth_first_order(T, 0, directed=False)[1]
+  up[0] = 0
+  ij = np.rint((P - P[up]) @ Ainv.T).astype(np.int64)
+  # the steps up to the first position summed, twice as many in every pass
+  while up.any():
+    ij += ij[up]
+    up = up[up]
   return ij
 
 

@@ -447,6 +447,24 @@ def test_the_cells_around_the_holes_of_a_stretched_map_close():
   assert len(calcGrains(stretched(e, 0.005, "x"), angle=5 * degree)) == 1
 
 
+def test_the_islands_of_a_stretched_map_keep_their_place():
+  from mtex.maps.decomposition import decompose
+  # only the indexed pixels, two islands behind gaps of three pixels, at the far corner and on a line
+  # with it: every pixel has its lattice cell, the map its grains, and no face vanishes
+  n = 40
+  r, c = np.divmod(np.arange(n * n), n)
+  k = ~((c > 25) & (c < 29) | (r > 25) & (r < 29) & (c > 28))
+  e = EBSD(np.stack([c, r, 0 * r], axis=-1)[k].astype(float), rotation.byAxisAngle(zvector, (c // 10 * 20 * degree)[k]), np.ones(k.sum(), dtype=int),
+           phaseList(CS1))
+  g = calcGrains(e, angle=5 * degree)
+  for along in "xy":
+    t = stretched(e, 0.1, along)
+    assert np.array_equal(t.lattice.ij, np.stack([c, r], axis=-1)[k])
+    d = decompose(t)
+    assert np.linalg.norm(d.V[d.F[:, 0]] - d.V[d.F[:, 1]], axis=1).min() > t.lattice.dxy / 100
+    assert len(calcGrains(t, angle=5 * degree)) == len(g)
+
+
 def test_a_map_without_an_indexed_pixel_left_is_refused():
   with pytest.raises(ValueError, match="no indexed pixel"):
     calcGrains(blockMap(SQ3, 2, 3), angle=5 * degree, minPixel=20)
