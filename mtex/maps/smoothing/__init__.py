@@ -54,6 +54,12 @@ def _onHull(P):
   return on
 
 
+# whether the pixel edges of length L are those of a hexagonal grid: on a square one an edge is as
+# long as the step, on a hexagonal one sqrt(3) shorter
+def _isHexagonal(pixelDist, L):
+  return len(L) > 0 and np.median(pixelDist / L) > 1.5
+
+
 class boundaryNetwork:
   """the network the smoothing runs on: only the vertices the boundaries use, their neighbours
   in compressed form, and which of them may not move. The pool of vertices a boundary
@@ -63,11 +69,12 @@ class boundaryNetwork:
   Input
     gBs - grainBoundary networks to smooth together
     moveOuterBoundary - let the junctions of the outer boundary and the vertices on the convex
-        hull of the network move; default False"""
+        hull of the network, on a hexagonal grid its corners, move; default False"""
 
   # the network of one or more boundaries over their shared pool of vertices: a loose end stays
   # where it is, and so do the junctions of the outer boundary and the vertices on the convex
-  # hull, so that the map keeps its extent while a ragged outer boundary is smoothed
+  # hull, so that the map keeps its extent while a ragged outer boundary is smoothed; the border
+  # of a hexagonal grid touches the hull with its teeth, so there only the corners are held
   def __init__(self, *gBs, moveOuterBoundary=False):
     nV = len(gBs[0].V)
     F = np.concatenate([gB.F for gB in gBs]).reshape(-1, 2)
@@ -80,7 +87,9 @@ class boundaryNetwork:
       for gB in gBs:
         rim = gB.F[(gB.grainId == 0).any(axis=1)].reshape(-1)
         fixed[at[rim[deg[rim] != 2]]] = True
-      fixed |= _onHull(np.asarray(gBs[0].V, dtype=float)[used, :2])
+      P = np.asarray(gBs[0].V, dtype=float)[used, :2]
+      pd, L = (np.concatenate([getattr(gB, a) for gB in gBs]) for a in ("pixelDist", "segLength"))
+      fixed[convexHull(P) if _isHexagonal(pd[pd > 0], L[pd > 0]) else _onHull(P)] = True
     self.ptr, self.nbr = _adjacency(at[F], len(used))
     self.fixed, self.used = fixed, used
 
@@ -353,8 +362,7 @@ class pixelCells:
   def __init__(self, V, E, pixelDist, junctions, d, margin):
     t = V[E[:, 1]] - V[E[:, 0]]
     L = np.linalg.norm(t, axis=1)
-    # a pixel edge of a square grid is as long as the step, of a hexagonal one sqrt(3) shorter
-    self.K = 3 if len(E) and np.median(pixelDist / L) > 1.5 else 4
+    self.K = 3 if _isHexagonal(pixelDist, L) else 4
     ids, first = np.unique(np.concatenate([E[:, 0], E[:, 1]]), return_index=True)
     phi = np.arctan2(t[:, 1], t[:, 0])
     j = np.setdiff1d(junctions, ids)
@@ -449,8 +457,9 @@ def smoothBoundary(grains, iter=20, simplify=None, moveOuterBoundary=False):
 
   The pixel edges are those with a nonzero gB.pixelDist, which calcGrains records. Grains built
   otherwise have none; then only the junctions are held within half a step. The outer boundary
-  is smoothed as well, its junctions and the vertices on the convex hull of the map staying
-  fixed unless moveOuterBoundary=True, so that the map keeps its extent.
+  is smoothed as well, its junctions and the vertices on the convex hull of the map, on a
+  hexagonal grid its corners, staying fixed unless moveOuterBoundary=True, so that the map
+  keeps its extent.
 
   The simplification changes the number of boundary segments, and a merged segment no longer
   lies between one pair of pixels: where gB.ebsdId is read per segment, as calcGBND does,
@@ -467,7 +476,7 @@ def smoothBoundary(grains, iter=20, simplify=None, moveOuterBoundary=False):
     simplify - the tolerance of the simplification in the units of the map, by default d/10
         for the pixel spacing d; False leaves it out, MATLAB's 'noSimplify'
     moveOuterBoundary - let the junctions of the outer boundary and the vertices on the convex
-        hull of the map move as well
+        hull of the map, on a hexagonal grid its corners, move as well
 
   Example
   Compare reconstructed and smoothed boundaries on the small Forsterite sample.
