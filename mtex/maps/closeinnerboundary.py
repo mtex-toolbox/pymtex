@@ -17,7 +17,7 @@ from __future__ import annotations
 import numpy as np
 
 from .criteria import _misorientationAngle
-from .kernels import _innerPathsLoop, grainKernel
+from .kernels import _innerPathsLoop, _ridgeLoop, grainKernel
 from .segment import components, matlabRank, relabel, segmentation
 
 MAX_GAP = 12      # the largest cost of a path, in straight faces without misorientation
@@ -64,8 +64,10 @@ def closeInnerBoundary(c, seg, ebsd, share=0.4, minPixel=1, backend=None):
   rel = _relativeMisorientation(ebsd, c1, c2, inGrain, isWall, phase)
   rel = np.minimum(rel, 1.0)
   rel[isBnd] = 1.0
-  rel = _ridge(c, c1, c2, isFree, rel, ebsd.size)
   V, F = c.V, c.F
+  # a free face counts by what its misorientation has above the faces opposite to it in its two cells
+  walls, rel = rel, rel.copy()
+  (grainKernel("ridge", backend) or _ridgeLoop)(c1, c2, isFree, F, (V[F[:, 0]] + V[F[:, 1]]) / 2, float(c.dxy), walls, np.zeros(ebsd.size + 1, dtype=np.int64), rel)
 
   # the lengths to 1e-9 of a pixel, so that faces of the lattice tie as they do on it
   length = np.linalg.norm(c.V[c.F[:, 0]] - c.V[c.F[:, 1]], axis=1)
@@ -171,46 +173,6 @@ def _relativeMisorientation(ebsd, c1, c2, inGrain, isWall, phase):
   return rel
 
 
-# a free face counts by what its misorientation has above the faces opposite to it in its two cells,
-# the farthest ones without a common vertex, the first of those a cell is the first cell of on a tie
-def _ridge(c, c1, c2, isFree, rel, nPixel):
-  V, F = c.V, c.F
-  k = np.flatnonzero(isFree)
-  if len(k) == 0:
-    return rel
-  use = np.zeros(nPixel, dtype=bool)
-  use[c1[k]] = use[c2[k]] = True
-  slot = np.cumsum(use) - 1
-  nF = len(F)
-  cells = np.concatenate([c1, c2])
-  faces = np.concatenate([np.arange(nF), np.arange(nF)])
-  sel = (cells >= 0) & use[np.maximum(cells, 0)]
-  cells, faces = slot[cells[sel]], faces[sel]
-  o = np.argsort(cells, kind="stable")
-  cells, faces = cells[o], faces[o]
-  n = np.bincount(cells)
-  start = np.concatenate([[0], np.cumsum(n)])
-  CF = np.full((len(n), int(n.max())), -1, dtype=np.int64)
-  CF[cells, np.arange(len(cells)) - start[cells]] = faces
-  mid = (V[F[:, 0]] + V[F[:, 1]]) / 2
-  opp = np.full((len(k), 2), np.nan)
-  for j, side in enumerate((c1, c2)):
-    cand = CF[slot[side[k]]]
-    Fc = F[np.maximum(cand, 0)]
-    # the distances to 1e-9 of a pixel, so that the faces of the lattice tie as they do on it
-    d = np.round(np.linalg.norm(mid[np.maximum(cand, 0)] - mid[k][:, None, :], axis=2) / c.dxy, 9)
-    shares = (Fc == F[k, 0][:, None, None]).any(axis=2) | (Fc == F[k, 1][:, None, None]).any(axis=2)
-    d[(cand < 0) | shares] = -1
-    i = np.argmax(d, axis=1)
-    far = d[np.arange(len(k)), i] > 0
-    opp[far, j] = rel[cand[np.arange(len(k)), i][far]]
-  n = np.sum(~np.isnan(opp), axis=1)
-  mean = np.where(n > 0, np.nansum(opp, axis=1) / np.maximum(n, 1), 0.0)
-  out = rel.copy()
-  out[k] = np.maximum(rel[k] - mean, 0)
-  return out
-
-
 # the direction in which every end leaves its boundary, back to the next junction at most
 def _endDirections(V, bnd, deg, ends):
   nV = len(V)
@@ -250,8 +212,8 @@ def _join(part, c1, c2, k, length, weight, share, minPixel):
     k, ab = k[differ], ab[differ]
     if len(k) == 0:
       break
-    u, iu = np.unique(ab, axis=0, return_inverse=True)
-    iu = iu.reshape(-1)
+    u, iu = np.unique(ab[:, 0] * nP + ab[:, 1], return_inverse=True)
+    u = np.column_stack(np.divmod(u, nP))
     L = np.bincount(iu, length[k])
     f = np.bincount(iu, length[k] * weight[k]) / L
     sel = np.bincount(root[part], minlength=nP) < minPixel

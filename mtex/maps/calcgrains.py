@@ -33,7 +33,7 @@ from .kernels import absorbNumba, grainKernel
 from .kinds import INDEXED, KINDS, SPECK, VOID, kindCodes
 from .lattice import STENCIL, cellCorners
 from .quadruple import splitQuadruplePoints
-from .segment import segment
+from .segment import matlabRank, segment
 from .straighten import straightenInFill
 
 
@@ -351,23 +351,23 @@ def grainTable(seg, ebsd, boundary=None, innerBoundary=None, backend=None):
   """the grain table: phase, size, mean orientation and orientation spread
 
   The mean is the quaternion mean of the pixels of a grain, each first brought to the
-  equivalent closest to the first one so that the symmetry does not tear the average
-  apart; the spread is the mean angle to that mean. Both run as compiled passes over all
+  equivalent closest to the last one in MATLAB's order so that the symmetry does not tear the
+  average apart; the spread is the mean angle to that mean. Both run as compiled passes over all
   the pixels, the NumPy form phase by phase their fallback and oracle."""
   n = seg.nGrains
   gid = seg.grainId
   ph = ebsd.phaseId.reshape(-1)
   rot = ebsd.rotations.data.reshape(-1, 4)
   numPixel = np.bincount(gid, minlength=n + 1)[1:].astype(np.int32)
-  phaseId, meanRot, gos = _grainTable(gid, ph, rot, n, numPixel, ebsd.CSList, backend)
+  phaseId, meanRot, gos = _grainTable(gid, ph, rot, n, numPixel, ebsd.CSList, matlabRank(ebsd), backend)
   return grain2d(np.arange(1, n + 1), phaseId, ebsd.CSList, numPixel, meanRot, gos, ebsd.frame, boundary=boundary, innerBoundary=innerBoundary, phaseMap=ebsd.phaseMap)
 
 
 # the phase, the mean rotation and the spread of every grain of the pixels' grain ids, numbered
 # from 1: the compiled passes, or their NumPy form without them
-def _grainTable(gid, ph, rot, n, numPixel, CSList, backend=None):
-  table = _grainTableNumba(gid, ph, rot, n, numPixel, CSList, backend)
-  return table if table is not None else _grainTableNumpy(gid, ph, rot, n, numPixel, CSList)
+def _grainTable(gid, ph, rot, n, numPixel, CSList, rank, backend=None):
+  table = _grainTableNumba(gid, ph, rot, n, numPixel, CSList, rank, backend)
+  return table if table is not None else _grainTableNumpy(gid, ph, rot, n, numPixel, CSList, rank)
 
 
 # the rows scaled to unit length, a zero row kept
@@ -376,23 +376,23 @@ def _normalizeRows(m):
   return np.where(norm > 0, m / np.where(norm > 0, norm, 1), m)
 
 
-# the grain table in compiled passes over all pixels at once: the images at the first pixel
+# the grain table in compiled passes over all pixels at once: the images at the last pixel
 # of every grain, their sums per grain in the order of the pixels, the normalised mean, and
 # the chord angles to it; None without the compiled loops
-def _grainTableNumba(gid, ph, rot, n, numPixel, CSList, backend=None):
+def _grainTableNumba(gid, ph, rot, n, numPixel, CSList, rank, backend=None):
   from .criteria import phaseGroups
-  loops = [grainKernel(k, backend) for k in ("firstPixel", "toReference", "sumByGrain")]
+  loops = [grainKernel(k, backend) for k in ("lastPixel", "toReference", "sumByGrain")]
   if any(f is None for f in loops):
     return None
-  firstPixel, toReference, sumByGrain = loops
+  lastPixel, toReference, sumByGrain = loops
   T = rot.dtype
   gid64, ph64 = np.ascontiguousarray(gid, dtype=np.int64), np.ascontiguousarray(ph, dtype=np.int64)
-  first = np.full(n + 1, -1, dtype=np.int64)
-  firstPixel(gid64, first)
-  phaseId = ph[first[1:]].astype(np.int8)
+  last = np.full(n + 1, -1, dtype=np.int64)
+  lastPixel(gid64, rank, last)
+  phaseId = ph[last[1:]].astype(np.int8)
   Gall, nG, indexed = phaseGroups(CSList)
   r64 = np.ascontiguousarray(rot, dtype=np.float64)
-  refs = r64[np.maximum(first, 0)]
+  refs = r64[np.maximum(last, 0)]
   q = np.zeros((len(gid), 4))
   dev = np.zeros(len(gid))
   toReference(r64, ph64, gid64, refs, Gall, nG, indexed, False, q, dev)
@@ -411,13 +411,12 @@ def _grainTableNumba(gid, ph, rot, n, numPixel, CSList, backend=None):
   return phaseId, meanRot, gos
 
 
-def _grainTableNumpy(gid, ph, rot, n, numPixel, CSList):
+def _grainTableNumpy(gid, ph, rot, n, numPixel, CSList, rank):
   T = rot.dtype
-  first = np.full(n + 1, -1, dtype=np.int64)
-  order = np.argsort(gid, kind="stable")
-  ids, at = np.unique(gid[order], return_index=True)
-  first[ids] = order[at]
-  phaseId = ph[first[1:]].astype(np.int8)
+  order = np.argsort(rank)
+  last = np.full(n + 1, -1, dtype=np.int64)
+  last[gid[order]] = order
+  phaseId = ph[last[1:]].astype(np.int8)
   meanRot = np.full((n, 4), np.nan, dtype=T)
   gos = np.zeros(n, dtype=T)
   L = np.array([[1.0, 0, 0, 0]], dtype=T)
@@ -426,7 +425,7 @@ def _grainTableNumpy(gid, ph, rot, n, numPixel, CSList):
     if not fr.isIndexed or len(pix) == 0:
       continue
     G = fr.sym.properGroup().rotations().data.reshape(-1, 4).astype(T)
-    ref = rot[first[gid[pix]]]
+    ref = rot[last[gid[pix]]]
     q = closestImage(ref, rot[pix], L, G, False)[1]
     q = np.where(np.sum(q * ref, axis=1)[:, None] < 0, -q, q)
     acc = np.zeros((n + 1, 4), dtype=T)

@@ -21,7 +21,7 @@ from ...geometry.kernels import qconj, qmul, qrot
 from ...geometry.units import degree
 from ...geometry.display import aligned
 from . import _misorientationAngle, grainBoundaryCriterion
-from ..kernels import grainKernel, minCut
+from ..kernels import grainKernel, groupOrder, minCuts
 
 
 class gbcVariational(grainBoundaryCriterion):
@@ -521,7 +521,7 @@ def splitRegions(L, a, b, c, i, j, s, J, gain, minPixel):
     seeded[L[src]] = True
     inn = np.flatnonzero((L[a] == L[b]) & seeded[L[a]])
     cap = np.maximum(c[inn], 1e-3)
-    side = sourceSide(N, a[inn], b[inn], cap, np.bincount(src, pull, minlength=N), np.bincount(snk, pull, minlength=N))
+    side = sourceSide(L, a[inn], b[inn], cap, np.bincount(src, pull, minlength=N), np.bincount(snk, pull, minlength=N))
 
     # the pieces as regions
     Ln = L + side * nR
@@ -540,14 +540,14 @@ def splitRegions(L, a, b, c, i, j, s, J, gain, minPixel):
   return L, nSplit
 
 
-def sourceSide(n, u, v, cap, source, sink):
-  """the nodes on the source side of the minimal cut of the network of n nodes joined by the edges
-  u - v of capacity cap both ways, source[x] the capacity of the arc from the source to node x and
-  sink[x] that of the arc from x to the sink"""
+def sourceSide(L, u, v, cap, source, sink):
+  """the nodes on the source side of the minimal cuts of the networks of the nodes with the same
+  region L, joined by the edges u - v of capacity cap both ways, source[x] the capacity of the arc
+  from the source to node x and sink[x] that of the arc from x to the sink"""
   # whole multiples of 2^-40 of the largest capacity, which the flow adds and subtracts exactly
   q = source - sink
   scale = 2.0 ** (40 - np.ceil(np.log2(max(np.abs(q).max(), cap.max(initial=0)))))
-  return ~minCut(np.rint(q * scale), u, v, np.rint(cap * scale), both=True)
+  return ~minCuts(np.rint(q * scale), u, v, np.rint(cap * scale), L, both=True)
 
 
 def moveParts(L, a, b, c, i, j, s, delta, minPixel):
@@ -615,7 +615,7 @@ def closeWalls(L, a, b, c, wc, i, j, raw, sigma, xy, h, e, d, k, delta, share, m
   core = np.flatnonzero(reg & (L[i] == L[j]) & (raw > max(2 * delta, 6 * sigma)))
   if len(core) < 5 or K not in (2, 3) or abs(abs(np.linalg.det(e[:2])) / h**2 - np.sin(np.pi / K)) > 0.05:
     return L
-  L = L.copy()
+  L0, L = L, L.copy()
   xy = (xy - xy[0]) / h
   basis = e[:2] / h
 
@@ -634,18 +634,26 @@ def closeWalls(L, a, b, c, wc, i, j, raw, sigma, xy, h, e, d, k, delta, share, m
   ids = ids[np.argsort(-cnt[ids], kind="stable")]
   last = L.max()
 
+  # the pairs of both kinds by the region they lie in, in which the pieces of its splits stay
+  byRegion = lambda x, y: groupOrder(np.where(L0[x] == L0[y], L0[x], last + 1), int(last) + 2)
+  bondsOf, sidesOf = byRegion(i, j), byRegion(a, b)
+
+  def within(of, x, y, r, r0):
+    k = of[0][of[1][r0]:of[1][r0 + 1]]
+    return k[(L[x[k]] == r) & (L[y[k]] == r)]
+
   for gid in ids:
     chain = core[group == gid]
-    r = L[i[chain[0]]]
+    r, r0 = L[i[chain[0]]], L0[i[chain[0]]]
     if np.any((L[i[chain]] != r) | (L[j[chain]] != r)):
       continue
-    bonds = np.flatnonzero((L[i] == r) & (L[j] == r))
+    bonds = within(bondsOf, i, j, r, r0)
     nodes, uv = np.unique(np.concatenate([i[bonds], j[bonds]]), return_inverse=True)
     n, N = len(bonds), len(nodes)
     u, v = uv[:n], uv[n:]
     ind = np.full(len(L), -1)
     ind[nodes] = np.arange(N)
-    z = np.flatnonzero((L[a] == r) & (L[b] == r))
+    z = within(sidesOf, a, b, r, r0)
     f, t, cost, weight = ind[a[z]], ind[b[z]], c[z], wc[z]
 
     # local mean misorientation, twice averaged over the pairs of a pixel
