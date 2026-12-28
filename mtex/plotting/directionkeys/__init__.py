@@ -12,14 +12,13 @@ from functools import lru_cache
 
 import numpy as np
 
-from ...geometry.frames import referenceFrame
+from ...geometry.frames import crystalFrame, referenceFrame
 from ...geometry.kernels import qrot
 from ...geometry.sphericalregion import conventionalSector, projectIntoRegion, sphericalRegion
 from ...geometry.units import degree
 from ...geometry.vector3d import vector3d, xvector, asVector3d
 from ...geometry.representations import unitRows
 from .sectorfold import _angle, azimuthAbout, polarCoordinates, regionCenter, sectorFolds, tangentAt, uniqueNormals
-from ..spherical import _conventionOf
 from ...geometry.display import aligned
 
 # ------------------------------------------------------------------ colour arithmetic
@@ -355,7 +354,8 @@ class HSVDirectionKey(directionColorKey):
     self.reduced = sphericalRegion(np.array(N + self.folds).reshape(-1, 3), np.zeros(len(N) + len(self.folds)), frame=sector.frame)
     center = regionCenter(self.reduced) if whiteCenter is None else unitRows(_asDirections(whiteCenter)[0][0])
     self.whiteCenter = vector3d(center, isNormalized=True)
-    self.reference = _conventionOf(CS if isinstance(CS, referenceFrame) else None).east
+    # red points east in a crystal and along x in the specimen
+    self.reference = CS.how2plot.east if isinstance(CS, crystalFrame) else xvector
     self.maxAngle = float(maxAngle)
     self.colorStretching, self.grayValue, self.grayGradient = colorStretching, grayValue, grayGradient
     self.perceptual, self.hueLightness = bool(perceptual), float(hueLightness)

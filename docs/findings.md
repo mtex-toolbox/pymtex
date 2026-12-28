@@ -189,6 +189,7 @@ has to know.
 | MaParentGrainReconstruction | `smoothBoundary` leaves `gB.pixelDist` on the smoothed segments, where MATLAB sets it to 0 because they are no pixel edges any more; no number of the pages depends on it | open |
 | OrientationRelationshipFit | `calcParentFromNeighborEnergy` on grains that were not smoothed warned of an invalid value for a common boundary of length zero | fixed 2026-12-27: such a boundary has no direction, silently as in MATLAB |
 | GND | `fitDislocationSystems` took the known components of the curvature from the first pixel; on a map starting with a notIndexed pixel no equation was left, so every density and the whole map of `calcGND` were zero | fixed 2026-12-28: the components measured at any pixel; the fitted tensors of the page are MATLAB's to the digit |
+| WBV, GND, EBSDSharpPlot | the key of specimen directions (`HSVDirectionKey()`, and `axisAngleColorKey` through it) turned with the plotting convention, white towards the viewer and red to the east, where MATLAB's belongs to the specimen axes: under `y↓→x` light and dark and the hues of y were exchanged, under `y←↑x` every hue was a quarter turn off | fixed 2026-12-28: white at z and red along x, as MATLAB; under a convention that looks along another axis than z the axis out of the screen is red, in MATLAB too |
 
 ## Gaps beside MTEX
 
