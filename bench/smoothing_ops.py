@@ -42,11 +42,7 @@ ALGORITHM = [
    "cases": {"smooth": "smoothBoundary(grains): 20 Taubin pairs in the pixel cells, the areas restored, simplified at d/10 with the margin d/20",
              "smooth_noSimplify": "smoothBoundary(grains, 'noSimplify'): the Taubin pairs in the cells and the areas restored",
              "simplify_staircase": "simplifyBoundary(grains) of the staircase at d/sqrt(2), decided by ties"},
-   # every vertex kept by both at the same place up to rounding, but for the area restoration: MATLAB's
-   # convhull holds only the corners and junctions of the map rim, so its area step moves the rim's
-   # plain vertices by up to 0.02 px where the port holds them, and the simplification then keeps a
-   # vertex or two differently (develop-fixes.md)
-   "tolerance": {"smooth": None, "smooth_noSimplify": 0.02, "simplify_staircase": 1e-9}},
+   "tolerance": 1e-9},
 ]
 OPS = ["staircase", "smooth", "smooth_noSimplify", "simplify_staircase"]
 

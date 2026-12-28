@@ -74,8 +74,8 @@ print(f'{len(grains.boundary):>23d}{len(grains.innerBoundary):>23d}{len(subGB):>
 
 # ## Draw the subgrain-boundary network
 #
-# The table reports 8,515 boundary segments between grains and 19,869 inner boundary
-# segments. Of the latter, 19,630 satisfy the strict low-angle selection and 239 exceed 10
+# The table reports 7,838 boundary segments between grains and 19,851 inner boundary
+# segments. Of the latter, 19,612 satisfy the strict low-angle selection and 239 exceed 10
 # degrees for the topological reason above. Default boundary smoothing merges the
 # segments of the network, so these are post-smoothing segment counts rather than physical
 # lengths.
@@ -185,8 +185,8 @@ hold(False)
 # at both ends. Red marks short components. Many are likely orientation noise crossing the
 # 1 degree threshold, although a short component is not proof of noise.
 #
-# The strict selection puts 22.2 percent of its segments in components above 50. Counting
-# every inner boundary, without the explicit angle filter, gives 23.6 percent. Both
+# The strict selection puts 21.9 percent of its segments in components above 50. Counting
+# every inner boundary, without the explicit angle filter, gives 23.4 percent. Both
 # populations are counted by the density maps above, and that is worth remembering before
 # reading much into a small difference between two grains. The 50-segment cutoff itself
 # changes with smoothing and step size, so choose it again for a new map.

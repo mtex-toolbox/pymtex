@@ -7,7 +7,7 @@ from mtex import boundaryNetwork, laplaceFilter, taubinFilter, curvatureFilter, 
 from mtex.maps.smoothing import restoreArea
 from mtex.maps.polygon import signedArea2
 from conftest import close
-from test_boundary import boundaryMap, SQ4
+from test_boundary import boundaryMap, SQ4, HEX4
 
 
 # a closed ring of n vertices, which is the network a filter's gain is stated on
@@ -41,6 +41,18 @@ def test_SM1_the_network_is_what_may_move_and_what_may_not():
   L = net.laplacian()
   assert close(L.sum(axis=1), 0) and close(L.diagonal(), -1)
   assert "vertices" in repr(net)
+
+
+def test_the_border_of_a_square_map_is_held_and_the_teeth_of_a_hexagonal_one_are_smoothed():
+  rim = lambda gr: np.count_nonzero((gr.boundary.grainId == 0).any(axis=1))
+  for A, held in ((SQ4, True), (HEX4, False)):
+    g = calcGrains(boundaryMap(A, 2, 10), angle=5 * degree)
+    net, h = boundaryNetwork(g.boundary, g.innerBoundary), g.smoothBoundary()
+    onRim = np.isin(net.used, g.boundary.F[(g.boundary.grainId == 0).any(axis=1)])
+    assert net.fixed[onRim].all() == held
+    # what a straight border keeps is its corners and junctions
+    assert rim(h) == 8 if held else rim(h) < rim(g) / 4
+    assert abs(h.area.sum() / g.area.sum() - 1) < 0.01
 
 
 def test_SM2_the_smoothing_leaves_a_straight_boundary_where_it_is():
