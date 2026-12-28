@@ -101,6 +101,29 @@ def test_a_download_is_checked_against_its_digest(monkeypatch, tmp_path):
   assert os.path.exists(tmp_path / "EBSD" / "ferrite.ang")
 
 
+# a busy server is asked again, a missing file is an error at once
+@pytest.mark.parametrize("code, failures, calls", [(503, 2, 3), (503, 9, 4), (404, 9, 1)])
+def test_a_download_is_repeated_after_a_server_error(monkeypatch, tmp_path, code, failures, calls):
+  import mtex.io.sampledata as sd
+  asked = []
+
+  def fake(url, path):
+    asked.append(url)
+    if len(asked) <= failures:
+      raise sd.urllib.error.HTTPError(url, code, "refused", None, None)
+    shutil.copy(os.path.join(FIXTURES, "ferrite_cut.ang"), path)
+
+  monkeypatch.setattr(sd.urllib.request, "urlretrieve", fake)
+  monkeypatch.setattr(sd.time, "sleep", lambda s: None)
+  monkeypatch.setitem(SOURCES["ferrite"][0], "sha256", sd._sha256(os.path.join(FIXTURES, "ferrite_cut.ang")))
+  if failures < calls:
+    assert os.path.exists(mtexdatafile("ferrite", root=tmp_path))
+  else:
+    with pytest.raises(sd.urllib.error.HTTPError):
+      mtexdatafile("ferrite", root=tmp_path)
+  assert len(asked) == calls
+
+
 def test_testgrains_needs_no_file():
   e = grainsMap()
   assert e.shape == (120, 160) and int((e.phaseId == 0).sum()) > 0

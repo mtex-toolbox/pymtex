@@ -15,6 +15,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import time
+import urllib.error
 import urllib.request
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, overload
@@ -89,7 +91,15 @@ def _resolve(source, root, download, verbose=True):
   os.makedirs(os.path.dirname(full), exist_ok=True)
   if verbose:
     print(f"  downloading {source['url']}\n  to {full}")
-  urllib.request.urlretrieve(source["url"], full)
+  # a server too busy to answer is asked again after a while
+  for wait in (2, 10, 30, None):
+    try:
+      urllib.request.urlretrieve(source["url"], full)
+      break
+    except urllib.error.HTTPError as e:
+      if e.code < 500 or wait is None:
+        raise
+      time.sleep(wait)
   if _sha256(full) != source["sha256"]:
     os.remove(full)
     raise OSError(f"the download of {source['path']} does not match its digest")
