@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from mtex import (HKLDirectionKey, HSVDirectionKey, Miller, S2DeLaValleePoussinKernel, TSLDirectionKey, crystalFrame, degree,
-                  rotation, specimenFrame, spotDirectionKey, vector3d, xvector, yvector, zvector)
+                  plottingConvention, rotation, specimenFrame, spotDirectionKey, vector3d, xvector, yvector, zvector)
 from mtex.plotting.directionkeys import hsl2hsv, hsv2rgb, oklab2rgb, rgb2hsv, rgb2oklab, sphereColor
 
 rng = np.random.default_rng(2)
@@ -118,14 +118,18 @@ def test_spotDirectionKey_refusesSeveralCentres():
     spotDirectionKey(cs, center=Miller([1, 1], [1, 0], [1, 0], cs), color=(1, 0, 0))
 
 
-def test_HSVDirectionKey_ofSpecimenFoldsAtTheEquatorWithTheViewerPoleWhite():
-  # the whole sphere folds at the equator of the convention: the pole towards the viewer,
-  # the centre of the chart that is drawn, is the white centre
-  ss = specimenFrame("1")
-  key = HSVDirectionKey(ss)
-  pole = ss.how2plot.outOfScreen.data
-  assert len(key.folds) == 1 and abs(key.folds[0] @ zvector.data) > 1 - 1e-9
-  assert key.whiteCenter.data @ pole > 1 - 1e-9
+# MATLAB's colours of the specimen axes x, y, z and of -z: they belong to the axes, and only a
+# convention that looks along another axis than z turns the hues, the axis out of the screen red
+SPECIMEN = {
+  ("y↑→x", "y↓→x", "y←↑x"): [(1, 0.0103, 0), (0.6681, 1, 0), (0.9, 0.9, 0.9), (0.25, 0.25, 0.25)],
+  ("x↑→z",): [(0.6734, 0, 1), (1, 0.0103, 0), (0.9, 0.9, 0.9), (0.25, 0.25, 0.25)]}
+
+
+@pytest.mark.parametrize("convention, want", [(c, want) for cs, want in SPECIMEN.items() for c in cs])
+def test_HSVDirectionKey_ofTheSpecimenColoursTheAxesAsMTEX(convention, want):
+  plottingConvention.default(convention)
+  v = vector3d([[1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, -1]])
+  assert np.allclose(HSVDirectionKey().direction2color(v), want, atol=2e-3)
 
 
 @pytest.mark.parametrize("group", ["1", "-1"])

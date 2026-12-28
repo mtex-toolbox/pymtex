@@ -14,13 +14,14 @@ from __future__ import annotations
 
 import numpy as np
 
+from ...geometry.frames import crystalFrame
 from ...geometry.representations import unitRows
 from ...geometry.grids.s2grid import equispacedS2Grid
 from ...geometry.quaternion import orthogonalTransform, reflection, rotation
 from ...geometry.sphericalregion import conventionalSector, sphericalRegion
 from ...geometry.symmetry import _isin, closure
 from ...geometry.units import degree
-from ...geometry.vector3d import asVector3d, vector3d
+from ...geometry.vector3d import asVector3d, vector3d, zvector
 from ..spherical import _conventionOf
 
 
@@ -151,11 +152,10 @@ def sectorFolds(pg, sR=None, tol=1e-6):
   See also
     hasSmoothKey, regionCenter, HSVDirectionKey"""
   sR = conventionalSector(pg) if sR is None else sR
-  # the whole sphere, the sector of the trivial group, has no boundary to read a fold off:
-  # it folds at the equator of the plotting convention, the pole white and its antipode
-  # black, which is the key of a pole figure over a specimen without symmetry
+  # the whole sphere, the sector of the trivial group, has no boundary to read a fold off: it
+  # folds at the equator, white at z in the specimen and towards the viewer in a crystal
   if len(sR.N) == 0:
-    return [_conventionOf(sR.frame).outOfScreen.data.reshape(3).copy()]
+    return [(sR.frame.how2plot.outOfScreen if isinstance(sR.frame, crystalFrame) else zvector).data.reshape(3).copy()]
   els = pg.rot.flatten()
   region = sR
   folds = []
@@ -229,9 +229,9 @@ def polarCoordinates(sR, v, center, ref=None, equalise=True):
     r, rho = polarCoordinates(sR, h, regionCenter(sR), ref=xvector)     # the reference direction for rho = 0
 
   The azimuth starts at the pole of the plotting convention seen from the centre; only where
-  the centre is that pole does the reference direction take over. A centre at a vertex or
-  on the boundary of the region spreads the part of the turn the region covers over the
-  whole turn.
+  the centre is that pole or its antipode does the reference direction take over. A centre at
+  a vertex or on the boundary of the region spreads the part of the turn the region covers
+  over the whole turn.
 
   Input
     sR - sphericalRegion
@@ -250,10 +250,9 @@ def polarCoordinates(sR, v, center, ref=None, equalise=True):
   ref = np.array([1.0, 0.0, 0.0]) if ref is None else asVector3d(ref).data.reshape(3)
   N = [unitRows(n) for n in sR.N]
   r = polarRadius(N, xyz, c)
-  # rho = 0 is taken from the pole of the drawing, and only where the centre is that pole
+  # rho = 0 is taken from the pole of the drawing, and only where the centre lies on its axis
   # does the reference direction take over
-  pole = _conventionOf(sR.frame).outOfScreen.data.reshape(3)
-  rx = tangentAt(c, ref) if _angle(c, pole) < 1e-8 else tangentAt(c, pole)
+  rx = tangentAt(c, _conventionOf(sR.frame).outOfScreen.data.reshape(3), ref)
   rho = azimuthAbout(c, rx, xyz)
   if equalise and N:
     rho = equaliseAzimuth(sR, c, rx, rho)
@@ -269,10 +268,14 @@ def polarRadius(N, xyz, c):
   return radiusKernel(N, xyz, c)
 
 
-def tangentAt(c, ref):
-  """the component of a direction perpendicular to the centre, the reference for rho = 0"""
-  t = ref - (ref @ c) * c
-  return unitRows(t) if np.linalg.norm(t) > 1e-10 else vector3d(c).orth().data.reshape(3)
+def tangentAt(c, *refs):
+  """the component perpendicular to the centre of the first direction that has one, the
+  reference for rho = 0"""
+  for ref in refs:
+    t = ref - (ref @ c) * c
+    if np.linalg.norm(t) > 1e-10:
+      return unitRows(t)
+  return vector3d(c).orth().data.reshape(3)
 
 
 def azimuthAbout(c, rx, xyz):

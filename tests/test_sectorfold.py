@@ -80,11 +80,8 @@ def test_hasSmoothKey_isFalseWhereTheKeyJumps():
   assert hasSmoothKey(crystalFrame("432").sym)
 
 
-def test_sectorFolds_ofTheWholeSphereIsTheEquatorOfTheConvention():
-  # the whole sphere folds at the equator of the frame's plotting convention
-  ss = specimenFrame("1")
-  folds = sectorFolds(ss.sym, conventionalSector(ss))
-  assert len(folds) == 1 and abs(folds[0] @ ss.how2plot.outOfScreen.data) > 1 - 1e-9
+def test_sectorFolds_ofTheWholeSpecimenSphereIsTheEquatorAboutZ():
+  assert np.allclose(sectorFolds(specimenFrame("1").sym), [[0, 0, 1]])
 
 
 def test_regionCenter_ofATriangleIsItsBarycentre():
