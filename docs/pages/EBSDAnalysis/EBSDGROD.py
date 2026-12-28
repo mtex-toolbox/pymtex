@@ -38,11 +38,11 @@ grains = calcGrains(ebsd, angle=[highAngle, lowAngle], minPixel=3)
 grains = smoothBoundary(grains)
 
 # denoise the orientations
-F = halfQuadraticFilter()
+F = l1TVFilter()
+F.alpha = 0.83
 ebsd = smooth(ebsd, F, grains)
 
-ipfKey = ipfColorKey(ebsd.CS)
-plot(ebsd, ipfKey.orientation2color(ebsd.orientations))
+plot(ebsd, ipfDirection=zvector)
 hold(True)
 plot(grains.boundary, lineWidth=2)
 hold(False)
@@ -80,7 +80,7 @@ grodAngle = angle(grod) / degree
 print(f'GROD angle: median {np.nanmedian(grodAngle):.2f} degree; maximum {np.nanmax(grodAngle):.1f} degree')
 # -
 
-# Half the measurements are within 1.71° of their grain mean and the worst reach 23.8°.
+# Half the measurements are within 1.50° of their grain mean and the worst reach 18.9°.
 # The large values are not scattered. They fill extended parts of grains and often end at
 # the inner boundaries.
 #
@@ -105,8 +105,8 @@ mtexColorbar(title='GOS in degree')
 print(f'GOS for {len(grains)} grains: median {np.nanmedian(GOS / degree):.2f} degree; maximum {np.nanmax(GOS / degree):.1f} degree')
 # -
 
-# Of the 375 grains the median spread is 0.85° and the largest 6.9°. The map is
-# not uniform. Some grains have much more internal orientation variation than their
+# Of the 375 grains the median spread is 0.57° and the largest 6.4°. The map is not
+# uniform. Some grains have much more internal orientation variation than their
 # neighbours, producing an order-of-magnitude spread.
 #
 # GOS depends on segmentation, denoising, reference orientation, and grain size.
@@ -128,9 +128,9 @@ crystalDensityRange = h[0].get_clim()
 print(f'Crystal-frame axis density: {crystalDensityRange[0]:.2f} to {crystalDensityRange[1]:.2f} mrd')
 # -
 
-# The range is close to uniform, 0.86 to 1.21 times. In crystal coordinates the axes
-# are therefore close to evenly distributed, with a slight preference for $[101]$. A
-# colour key shows where those directions occur in the map.
+# The range is 0.82 to 1.24 times uniform. In crystal coordinates the axes are therefore
+# close to evenly distributed, with a slight preference for $[101]$. A colour key shows
+# where those directions occur in the map.
 
 # +
 colorKey = HSVDirectionKey(ebsd.CS, antipodal=True)
@@ -201,7 +201,7 @@ specimenDensityRange = h[0].get_clim()
 print(f'Specimen-frame axis density: {specimenDensityRange[0]:.2f} to {specimenDensityRange[1]:.2f} mrd')
 # -
 
-# This distribution runs from 0.25 to 6.41 times uniform. The same axes that
+# This distribution runs from 0.13 to 7.04 times uniform. The same axes that
 # were spread evenly over the crystal are strongly clustered in the specimen frame.
 # Loading is defined in this frame, which makes the clustering useful. Texture and a few
 # highly deformed grains can also produce maxima; the map below distinguishes those
@@ -232,6 +232,13 @@ plot(grains.boundary, lineWidth=2)
 plot(grains.innerBoundary, edgeAlpha=np.minimum(grains.innerBoundary.misorientation.angle() / (5 * degree), 1))
 hold(False)
 # -
+
+# Each deformed grain carries a single colour over large parts of itself, and neighbouring
+# grains rarely share it. The maxima of the distribution above therefore come from
+# individual grains, not from a pattern running across the map.
+#
+# Only some of the 375 grains are strongly deformed. A larger map would be needed to read
+# the loading geometry from this figure.
 
 # ## Choosing another reference orientation
 #
@@ -274,3 +281,9 @@ hold(False)
 # Continue with [Line Profiles](EBSDProfile.html) to turn a colour gradient into a curve
 # along a chosen path. The broader family of grain-scale statistics is described in
 # [Grain Orientation Parameters](GrainOrientationParameters.html).
+
+# ## Technical Details
+#
+# The GROD angles and the GOS are MATLAB's to the printed digits. The two axis densities
+# differ slightly: MATLAB's run from 0.81 to 1.24 in the crystal frame and from 0.21 to 6.91
+# in the specimen frame.

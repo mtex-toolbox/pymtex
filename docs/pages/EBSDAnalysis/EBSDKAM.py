@@ -38,10 +38,7 @@ grains = calcGrains(ebsd, minPixel=8)
 grains = smoothBoundary(grains)
 
 # plot the indexed orientations and reconstructed grain boundaries
-ebsdIndexed = ebsd['indexed']
-ipfKey = ipfColorKey(ebsdIndexed.CS)
-ipfColor = ipfKey.orientation2color(ebsdIndexed.orientations)
-plot(ebsdIndexed, ipfColor)
+plot(ebsd['indexed'], ipfDirection=zvector)
 hold(True)
 plot(grains.boundary, lineWidth=1.5)
 hold(False)
@@ -71,11 +68,11 @@ plot(grains.boundary, lineWidth=1.5)
 hold(False)
 # -
 
-# The median is 0.60°. The colour range makes the network of large values inside the
-# grains stand out as red lines. These are abrupt internal orientation changes associated
-# with subgrain boundaries and other local dislocation structures. They are more than an
-# order of magnitude above the background, so the weaker variation receives little colour
-# contrast.
+# The median is 0.60° and the maximum is 24.6°. The colour range makes the network of
+# large values inside the grains stand out as red lines. These are abrupt internal
+# orientation changes associated with subgrain boundaries and other local dislocation
+# structures. They are more than an order of magnitude above the background, so the
+# weaker variation receives little colour contrast.
 #
 # Measurements whose phase is `notIndexed` have no usable orientation and therefore no
 # KAM. MTEX also excludes a neighbour in a different phase.
@@ -148,8 +145,8 @@ hold(False)
 
 # +
 # choose a total variation filter
-F = halfQuadraticFilter()
-F.alpha = 0.5
+F = l1TVFilter()
+F.alpha = 0.42
 
 # denoise within the reconstructed grains and fill missing lattice sites
 ebsdS = smooth(ebsd, F, grains)
@@ -169,7 +166,7 @@ hold(False)
 # -
 
 # For this example, this is the map to use when examining weak continuous structure. Its
-# median is 0.21°, less than half the 0.59° obtained with thresholding alone. The surviving
+# median is 0.26°, less than half the 0.59° obtained with thresholding alone. The surviving
 # features run continuously through the grains rather than appearing as isolated pixels,
 # which is consistent with local deformation structures.
 #

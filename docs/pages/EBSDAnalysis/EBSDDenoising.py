@@ -99,20 +99,21 @@ print(f'Raw mean deviation from the grain mean: {np.nanmean(rawDeviation) / degr
 
 # ## The total variation filter
 #
-# The `halfQuadraticFilter` balances fidelity to the measured orientations against
-# first-order smoothness over the map. Its default total variation model permits jumps,
-# so it can preserve a subgrain boundary instead of averaging across it. This method for
+# The `l1TVFilter` balances fidelity to the measured orientations against first-order
+# smoothness over the map. Its default total variation model permits jumps, so it can
+# preserve a subgrain boundary instead of averaging across it. This method for
 # rotation-valued images is described by
 # [Bergmann et al. (2016)](https://doi.org/10.3934/ipi.2016001) and builds on the total
 # variation model of [Rudin et al. (1992)](https://doi.org/10.1016/0167-2789(92)90242-F).
 #
-# The property `F.alpha` controls the trade-off; larger values smooth more. The property
-# `F.threshold` prevents smoothing across neighbour differences above its value. The
-# default settings are used here. Their price is a tendency towards cartoon-like patches
-# and staircases.
+# The smoothing is stated as a length, `l1TVFilter(L)`: the wavelength damped to half its
+# amplitude, four pixel distances by default. The property `F.alpha` sets the trade-off
+# directly instead; larger values smooth more. The property `F.threshold` prevents
+# smoothing across neighbour differences above its value. The default settings are used
+# here. Their price is a tendency towards cartoon-like patches and staircases.
 
 # +
-F = halfQuadraticFilter()
+F = l1TVFilter()
 
 # smooth the data
 ebsdS = smooth(ebsd, F)
@@ -136,17 +137,10 @@ print(f'Total variation mean deviation: {np.nanmean(hqDeviation) / degree:.2f} d
 
 # ## The smoothing spline filter
 #
-# The `splineFilter` is the filter MATLAB's `smooth` uses when none is supplied; here the
-# default is the total variation filter `l1TVFilter`. The spline penalizes curvature
-# rather than first-order variation. The result is rounder than the
-# total variation result, but fine subgrain boundaries are smoothed with the noise.
-#
-# In MATLAB it is the only filter on this page that selects its own regularization
-# parameter, by generalized cross-validation with robust smoothing by default, following
-# [Garcia (2010)](https://doi.org/10.1016/j.csda.2009.09.020); that automatic mode is not
-# fully supported on hexagonal grids there. Here every variational filter takes a
-# smoothing length, four lattice steps by default, and the spline is applied with that
-# length.
+# The `splineFilter` penalizes curvature rather than first-order variation. The result is
+# rounder than the total variation result, but fine subgrain boundaries are smoothed with
+# the noise. It takes a smoothing length as the total variation filter does, four pixel
+# distances by default.
 
 # +
 F = splineFilter()
@@ -178,8 +172,7 @@ print(f'Spline mean deviation: {np.nanmean(splineDeviation) / degree:.2f} degree
 # quarter of the pixels with the lowest mean angular deviation (MAD) of the band fit,
 # the most reliable indexing, is kept as measured. Only pixels with an orientation are
 # chosen: the notIndexed pixels `calcGrains` absorbed into a grain count as indexed but
-# carry none, and a fixed pixel without one keeps what filling gives it. This option has
-# no MATLAB counterpart.
+# carry none, and a fixed pixel without one keeps what filling gives it.
 
 # +
 measured = ebsd.isIndexed & ~ebsd.rotations.isnan()
@@ -323,7 +316,7 @@ hold(False)
 # [Bergmann et al. (2017)](https://doi.org/10.1007/978-3-319-58771-4_36). This
 # implementation is still under development and is not recommended for routine use. Its
 # two weights, `alpha` for the first-order and `beta` for the second-order penalty, are
-# derived from the smoothing length; MATLAB names them `lambda` and `mu`.
+# derived from the smoothing length.
 
 # +
 F = infimalConvolutionFilter()
@@ -347,12 +340,21 @@ hold(False)
 
 # ## Choosing a filter
 #
-# Use the `halfQuadraticFilter` when preserving subgrain boundaries matters. Use the
-# `splineFilter` on a square grid when smooth gradients matter more. In either case, vary
-# the smoothing strength and check that persistent spatial features remain; a lower mean
-# deviation alone does not prove that the result is better.
+# Use the `l1TVFilter` when preserving subgrain boundaries matters. Use the `splineFilter`
+# when smooth gradients matter more. In either case, vary the smoothing strength and check
+# that persistent spatial features remain; a lower mean deviation alone does not prove
+# that the result is better.
 #
 # Denoising is usually preparation for a noise-sensitive calculation.
 # [Kernel Average Misorientation](EBSDKAM.html) and
 # [Grain Reference Orientation Deviation](EBSDGROD.html) continue with the same
 # distinction between point-to-point scatter and real lattice bending.
+
+# ## Technical Details
+#
+# Without a filter `smooth` takes the `l1TVFilter`, where MATLAB takes the `splineFilter`.
+# MATLAB's spline selects its parameter by generalized cross-validation
+# ([Garcia, 2010](https://doi.org/10.1016/j.csda.2009.09.020)), 4.61 on this map, and
+# smooths more: its mean deviation is 0.59°. The weights of MATLAB's infimal convolution
+# filter are called `lambda` and `mu` and are set by hand. The option `fixed` has no MATLAB
+# counterpart.

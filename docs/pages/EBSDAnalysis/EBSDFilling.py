@@ -31,8 +31,7 @@ from mtex import *
 # ## A complete map for comparison
 #
 # The first example is an orientation map of ferrite. The object summary reports the
-# indexed ferrite measurements and the sites whose phase is `notIndexed`: one measurement
-# the indexing rejected, and the 135 sites of the hexagonal lattice the file leaves empty.
+# indexed ferrite measurements and the measurements whose phase is `notIndexed`.
 
 # +
 # import the data in its measurement frame
@@ -42,8 +41,8 @@ ebsd
 # -
 
 # +
-# reconstruct the grain structure
-grains = calcGrains(ebsd, angle=10 * degree, minPixel=5)
+# reconstruct the grain structure from a copy, the map keeps every measurement
+grains = calcGrains(ebsd.copy(), angle=12 * degree, minPixel=10)
 
 # smooth the pixel staircase of the grain boundaries
 grains = smoothBoundary(grains)
@@ -55,8 +54,8 @@ plot(grains.boundary, lineWidth=1.5)
 hold(False)
 # -
 
-# The boundary overlay supplies the geometric constraint used below. It separates missing
-# positions in grain interiors from unresolved corridors along grain boundaries.
+# These boundaries come from the complete map. They are the reference for the boundaries
+# reconstructed from sparse data below.
 
 # ## A very sparse measured data set
 #
@@ -92,15 +91,23 @@ grainsSub = calcGrains(ebsdSub, angle=9 * degree, minPixel=2, alpha=15)
 grainsSub = smoothBoundary(grainsSub)
 
 hold(True)
-plot(grainsSub.boundary, lineWidth=1.5)
+# full data grain boundaries
+plot(grains.boundary, lineWidth=1.5, lineColor='gray')
+
+# sparse data grain boundaries
+plot(grainsSub.boundary, lineWidth=2.5)
 hold(False)
 # -
 
-# The boundaries recover the main grain outlines despite the sparse input. They also
-# divide the map into interiors that may be filled and boundary corridors that should
-# remain unresolved.
+# The black boundaries come from the sparse data, the grey ones from the complete map.
+# Almost everywhere the black line covers the grey one, so the sparse data recover the
+# grain outlines. The sparse reconstruction also produces small extra grains, most visibly
+# in the fine-grained region at the lower left.
+#
+# The boundaries also divide the map into interiors that may be filled and boundary
+# corridors that should remain unresolved.
 
-# ## Filling within the grains
+# ## Filling by nearest-neighbour interpolation
 #
 # [fill](EBSD.fill.html) repeats the orientation of the nearest measured pixel. It fills
 # every `notIndexed` pixel and every missing lattice site inside the convex hull of the
@@ -135,8 +142,8 @@ hold(False)
 #
 # A denoising filter can estimate the missing orientations while smoothing the
 # orientation field. [smooth](EBSD.smooth.html) fills the same positions as `fill` before
-# it filters, so pass it the grains as well. The `halfQuadraticFilter` used here is a
-# total-variation method for rotation-valued data; its mathematical basis is described by
+# it filters, so pass it the grains as well. The `l1TVFilter` used here is a total-variation
+# method for rotation-valued data; its mathematical basis is described by
 # [Bergmann et al. (2016)](https://doi.org/10.3934/ipi.2016001).
 #
 # In contrast to nearest-neighbour interpolation, the filter can create a smooth
@@ -145,10 +152,9 @@ hold(False)
 # grains again. The supplied boundaries remain the segmentation model for the filled map.
 
 # +
-F = halfQuadraticFilter()
-F.alpha = 0.25
-
 # interpolate and smooth the missing orientations
+F = l1TVFilter()
+F.alpha = 0.21
 ebsdSub_smoothed = smooth(ebsdSub, F, grainsSub)
 
 plot(ebsdSub_smoothed['indexed'], ipfDirection=zvector)
@@ -173,7 +179,7 @@ list(ebsdSub_filled.prop)
 # The properties `ci`, `fit`, and `iq` describe the recorded pattern or its indexing
 # solution. The property `sem_signal` is the simultaneously recorded SEM signal. A pixel
 # marked `notIndexed` keeps the values recorded with it. A lattice site that was never
-# measured has none, so MTEX leaves each of them as `NaN` there.
+# measured has none, and each of them is zero there.
 
 plot(ebsdSub_filled, ebsdSub_filled.ci)
 mtexColorbar(title='confidence index')
@@ -186,9 +192,6 @@ mtexColorbar(title='confidence index')
 noOrientation = ~ebsdSub.isIndexed | ebsdSub.rotations.isnan()
 isFilled = noOrientation & ebsdSub_filled.isIndexed & ~ebsdSub_filled.rotations.isnan()
 print(f'{np.sum(isFilled)} of {ebsdSub_filled.size} positions have a filled orientation')
-
-# MATLAB's `smooth` provides a second marker, a per-pixel property named `quality` set to
-# zero at every position that had no orientation before filtering; it is not ported.
 
 # ## Filling is not resampling
 #
@@ -247,8 +250,8 @@ hold(False)
 # the large patch is a `notIndexed` grain; both remain `notIndexed`.
 
 # +
-F = halfQuadraticFilter()
-F.alpha = 10
+F = l1TVFilter()
+F.alpha = 1.25
 
 ebsdS = smooth(ebsd, F, grains)
 
@@ -378,3 +381,12 @@ hold(False)
 #   grain-size measurements for fully recrystallized materials and requires a high
 #   proportion of reliably indexed patterns. It is a reminder that filled orientations do
 #   not increase the measured indexing rate.
+
+# ## Technical Details
+#
+# `calcGrains` writes the segmentation into the map it is given, so the complete map is
+# segmented from a copy. The properties of a lattice site that was never measured are zero,
+# where MATLAB has `NaN`. MATLAB's `smooth` marks the positions that had no orientation
+# before filtering by a property `quality` of zero, which the port does not write. The
+# retained quarter of the measurements is random, so its counts differ from MATLAB's: there
+# 41406 of the 63180 positions have a filled orientation.

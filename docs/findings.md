@@ -256,7 +256,7 @@ has to know.
 | Page | MATLAB | Python |
 |---|---|---|
 | EBSDImport (an .osc of a scan stopped early) | the records the file announces, the unmeasured ones at (0, 0) with the Euler angles 4π, kept as measurements on the first pixel | the trailing placeholders dropped (`oscTrim`), so the map is gridded; a 1.2 M point Rohrer scan reads in 2.5 s where the collision at the origin cost 17 s and left a list |
-| EBSD2ODF | `calcKernel(ebsd.orientations)` scores the pixels as independent draws and selects 2.7° | `ebsd.orientations` carries `notIID`, kept through indexing and products, and every `calcKernel` method refuses it; `'conservative'` and `'UCV'` take the map (or `groups=` the grain ids) and fold by grains (docs/plans/halfwidth.md, section 10); the page clears the mark on a copy to show the 2.7° |
+| EBSD2ODF | `calcKernel(ori, 'method', 'UCV')` of a map's orientations scores the pixels as independent draws and selects 2.0° | `ebsd.orientations` carries `notIID`, kept through indexing and products, and every `calcKernel` method refuses it; `'conservative'` and `'UCV'` take the map (or `groups=` the grain ids) and fold by grains (docs/plans/halfwidth.md, section 10); the page clears the mark on a copy to show the 2.0° |
 | VectorDefinition | `vector3d(M)` with a 3 x 3 matrix warns and reads by columns | reads by rows, one vector per row of three, as `byXYZ` and the `(..., 3)` layout do; no warning |
 | VectorDefinition | `size(v)` is `1 5` for five vectors, `v(2)` the second | `v.shape` is `(5,)`, `v[1]` the second, zero based |
 | VectorDefinition | the grid of a spherical plot follows the frame's Z axis, so under `'z←↑y'` the meridians run between the poles at the rim | the grid is drawn about the screen centre whatever the layout |
@@ -269,9 +269,8 @@ has to know.
 | VectorsDensityEstimation | `max(sF)` with one output is the value | `max(sF)` is the pair `(value, position)`, as `find` returns MATLAB's pair; `min(pdf2)[0]` for the value |
 | EBSDGrid | an empty site of a gridded subset has phaseId NaN | phaseId 0 with a NaN rotation and an id beyond the parent map's |
 | EBSDGrid | the eclogite file warns that 92 of 613 measurements share a lattice cell | warns that the measurements span 15040 cells for 617 of them; both keep the list |
-| EBSDFilling | `fill` leaves the measured properties NaN at a filled site | the floating point properties are solved on the same graph, so a filled site carries interpolated properties; the ids tell the measured sites apart |
+| EBSDFilling | the properties of a lattice site never measured are NaN, before and after `fill` | they are zero, `ebsd.isPadding` marks the sites; `fill` leaves the properties of every position as they were |
 | EBSDFilling | `length(ebsd)` is the number of measurements | `len(ebsd)` is the first dimension of a gridded map; `ebsd.size` counts the measurements |
-| EBSDFilling | a gridded hexagonal map counts the measurements of the file | the sites of the lattice, the 135 empty ones of the ferrite file among the notIndexed |
 | EBSDAdvancedMaps | `mean(ori, 'robust')` of the forsterite orientations puts 12.1 percent of them within 20 degrees | 13.8 percent: the robust means differ, the port trimming at 2.5 times the 80th percentile |
 | EBSDSharpPlot | the padding of a gridded map has the phase NaN, `isnan(ebsd.phaseId)` finds it | the padding is notIndexed, phase 0, and marked in `ebsd.isPadding`, since a phase id indexes the phase list |
 | EBSDSharpPlot | `h.rho` in (-180, 180] degrees | in [0, 360); the page maps it back for MATLAB's numbers |
@@ -279,7 +278,7 @@ has to know.
 | EBSDIPFMap | `'MarkerSize', 0.05*area` scales the marker area | a marker size is a diameter in points, `s = size**2`, so a page takes the square root of MATLAB's number |
 | EBSDIPFMap | `ebsd('olivine').CS = cs` assigns the frame of the variable | `ebsd['olivine'].CS = cs` replaces it in the phase list every map of the session shares, as with the colour |
 | EBSDDenoising | `grains(ebsd.grainId)` indexes the grains by id, ids being positions | `grains.selectByGrainId(ebsd.grainId)`, the ids counting from one and the positions from zero |
-| EBSDDenoising | `splineFilter` selects its parameter by cross validation, 4.61 on the twins map, and `[ebsdS, F] = smooth(ebsd, F)` returns it; `infimalConvolutionFilter` has `lambda` and `mu` | every variational filter takes a smoothing length, four steps by default, as the Julia port has it; `alpha` and `beta` derive from it; the mean deviations after smoothing differ accordingly (0.63 for 0.58) |
+| EBSDDenoising | `splineFilter` selects its parameter by cross validation, 4.61 on the twins map, and `[ebsdS, F] = smooth(ebsd, F)` returns it; `infimalConvolutionFilter` has `lambda` and `mu` | every variational filter takes a smoothing length, four steps by default, as the Julia port has it; `alpha` and `beta` derive from it; the mean deviations after smoothing differ accordingly (0.64 for 0.59 by the spline) |
 | EBSDDenoising | `axisAngleColorKey` without an argument | `axisAngleColorKey(ebsd)` names the phase |
 | EBSDIndex | a crop of a gridded map is ordered column-major, `ebsd(16:18)` one-based | row-major and zero-based, `ebsd[15:18]`; `ebsd.id` is the zero-based position in the parent map |
 | EBSDPlotting | a colour assigned to a phase belongs to the EBSD variable | frames are interned handles, so `ebsd['Diopside'].color = ...` colours Diopside for every map of the session; the builder runs every page in its own process for that reason |
@@ -288,7 +287,6 @@ has to know.
 | EBSDImport | `ebsd.opt.header`, `ebsd.opt.dataSet` | `ebsd.meta['header']`, `ebsd.meta['dataSet']`; the properties are lower case, `iq`, `metric` |
 | EBSDImport | the import wizard | not ported; the page keeps the section and says so |
 | EBSDPlotting | `colormap gray`, `legend off` | `mtexColorMap('gray')`, `legend=False` on the plot |
-| EBSDDenoising, EBSDFilling, EBSDGROD, EBSDKAM, EBSDSharpPlot | the pages denoise by `l1TVFilter`: GROD median 1.50 and maximum 18.9 degrees, denoised KAM median 0.26 | the pages denoise by `halfQuadraticFilter`, 1.71, 23.8 and 0.21; the port has `l1TVFilter` too |
 | GrainSpatialPlots | the aspect ratio and the long axis are those of the ellipse with the same second area moments, MATLAB's fit to the boundary vertices differs on ribbon grains (18.3 for 13.4 at the extreme) and on the characteristic shapes of EllipseBasedParameters (1.34 and 1.35 for 1.26, on shapes of the same area and caliper ratio) | design of P3, see docs/plans/maps.md section 9 |
 | GrainReconstruction | `calcGrains` writes the grain ids into the map it is given and rewrites the phase of the measurements `minPixel` culls; a sweep over `minPixel` passes `ebsd.copy()`; the pixels the closing absorbs keep their phase where MATLAB's returned map gives them the host phase | design of P3 |
 | GrainNeighbours | `numNeighbors` is a property, the shape parameters MATLAB implements as methods (`aspectRatio`, `shapeFactor`, `paris`, `caliper`, `fitEllipse`, `longAxis`) are methods with parentheses; `area`, `perimeter`, `diameter`, `equivalentRadius` properties | |
