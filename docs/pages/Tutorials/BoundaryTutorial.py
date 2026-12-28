@@ -196,7 +196,4 @@ plt.title('Magnesium to magnesium boundaries')
 
 # ## Technical Details
 #
-# `smoothBoundary` leaves 1415 segments for MATLAB's 1412, 1368 for 1365 between two
-# magnesium grains; the median angle is 85.49 degrees for 85.50 and the fraction above 80
-# degrees 0.6360 for 0.6366. The trace length per bin is one `np.histogram` with
-# `weights=segLength`.
+# The trace length per bin is one `np.histogram` with `weights=segLength`.
