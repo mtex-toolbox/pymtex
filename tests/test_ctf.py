@@ -1,4 +1,5 @@
 import os
+import warnings
 
 import numpy as np
 import pytest
@@ -84,6 +85,45 @@ def test_a_tilted_surface_is_undone_with_a_warning(tmp_path):
   assert mtex.angle(e.rotations[0], expected) < 1e-12
   assert mtex.angle(e.rotations[0], loadEBSD(FORSTERITE, grid=False).rotations[0]) > 1e-3
   assert e.meta["surface"] == (0.0, 90.0, 0.0)
+
+
+# the Forsterite cut with a surface turned about its normal
+def turnedSurface(tmp_path, tilt=0):
+  with open(FORSTERITE, "rb") as f:
+    data = f.read()
+  p = tmp_path / "turned.ctf"
+  p.write_bytes(data.replace(b"AcqE1\t0", b"AcqE1\t-90").replace(b"AcqE2\t0", b"AcqE2\t%d" % tilt))
+  return p
+
+
+def test_a_surface_turned_about_its_normal_is_reported_and_not_undone(tmp_path):
+  with pytest.warns(UserWarning, match="turned by -90 degree about its normal"):
+    e = loadEBSD(turnedSurface(tmp_path), grid=False)
+  assert e.meta["surface"] == (-90.0, 0.0, 0.0)
+  assert mtex.angle(e.rotations[0], loadEBSD(FORSTERITE, grid=False).rotations[0]) < 1e-12
+
+
+def test_a_turned_and_tilted_surface_reports_both_and_undoes_the_tilt_alone(tmp_path):
+  with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    e = loadEBSD(turnedSurface(tmp_path, tilt=40), grid=False)
+  said = [str(w.message) for w in caught]
+  assert len(said) == 2 and "its tilt is undone" in said[0] and "turned by -90 degree about its normal" in said[1]
+  raw = loadEBSD(FORSTERITE, eulerCorrection=rotation.id, grid=False)
+  assert mtex.angle(e.rotations[0], oxfordCorrection((0.0, 40.0, 0.0)) * raw.rotations[0]) < 1e-12
+
+
+def test_a_stated_alignment_silences_the_report_of_a_turned_surface(tmp_path):
+  with warnings.catch_warnings():
+    warnings.simplefilter("error")
+    e = loadEBSD(turnedSurface(tmp_path), eulerCorrection=rotation.id, grid=False)
+  assert np.allclose(firstEuler(e), [84.675, 137.65, 113.67], atol=1e-3)
+
+
+def test_a_file_with_a_zero_surface_is_read_without_a_warning():
+  with warnings.catch_warnings():
+    warnings.simplefilter("error")
+    loadEBSD(FORSTERITE, grid=False)
 
 
 def test_oxfordCorrection_isHalfATurnAboutY_whateverTheFirstSurfaceAngle():
