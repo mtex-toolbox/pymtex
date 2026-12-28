@@ -1,6 +1,6 @@
 # Documentation (P7)
 
-Status: D0 to D4 done, all twenty chapters written, 225 of 236 pages checked against MATLAB (`docs/plans/remaining-pages.md`); D5, the site, planned 2026-09-27.
+Status: D0 to D4 done, all twenty chapters written, 226 of 236 pages checked against MATLAB (`docs/plans/remaining-pages.md`); D5, the site, planned 2026-09-27.
 
 The MATLAB documentation, `../frameSymmetry/doc`, is 229 content scripts in twenty
 chapters, publish-style: prose in comment blocks, code between, the output and the figures

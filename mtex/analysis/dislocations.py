@@ -63,7 +63,7 @@ def fitDislocationSystems(kappa, dS):
   b = np.ascontiguousarray(dS.b.data.reshape(-1, ns, 3), dtype=float)
   l = np.ascontiguousarray(unitRows(dS.l.data).reshape(-1, ns, 3))
   u = np.ascontiguousarray(np.broadcast_to(dS.u, dS.shape).reshape(-1, ns), dtype=float)
-  known = np.flatnonzero(~np.isnan(K[0])) if len(K) else np.zeros(0, dtype=int)
+  known = np.flatnonzero(~np.all(np.isnan(K), axis=0))  # the components measured at any pixel
   rho = np.full((len(K), ns), np.nan)
   loop = None
   if backend() == "numba":
