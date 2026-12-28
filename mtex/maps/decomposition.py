@@ -666,8 +666,8 @@ def meshVertices(cells, verts, tol, backend=None):
   meets there, three or four on a lattice, and the copies are welded. The copies of one
   vertex differ by rounding, so a fine grid welds them, and the few that lie within
   rounding of a boundary of that grid are welded again on the half-shifted grid, which is
-  where a single grid misses. The tolerance grid then merges what lies within a hundredth
-  of the spacing, and a face whose two vertices welded together is dropped"""
+  where a single grid misses. A face shorter than the tolerance is then dropped and its two
+  vertices are one, however the map is distorted"""
   n = len(cells)
   xy = verts.reshape(-1, 2)
   # column by column, which NumPy reduces ten times faster than along the first axis
@@ -697,13 +697,9 @@ def meshVertices(cells, verts, tol, backend=None):
   return _weldedMesh(cells, xy, tol, group, first)
 
 
-# the tolerance grid over the first point of every group, and the faces on the merged vertices;
-# the groups taken in the order of their first points, so that where two share a cell of the
-# tolerance grid the vertex is the earlier one whatever the groups were numbered. The grid is
-# rounded from the origin of the map, whose measurements lie at multiples of the spacing from
-# it, so its cells are centred on the vertices of a square lattice: a grid floored from the
-# lowest vertex puts the vertices on cell edges wherever that vertex falls on the lattice, and
-# two vertices a rounding apart - the ends of the vanishing face of a near four way tie - part
+# the faces on the welded vertices, those shorter than the tolerance contracted: the ends of the
+# vanishing face of a near four way tie are one vertex. The groups are taken in the order of their
+# first points, so that the vertex is the earliest one whatever the groups were numbered
 def _weldedMesh(cells, xy, tol, group, first):
   n = len(cells)
   if np.any(np.diff(first) < 0):
@@ -711,10 +707,16 @@ def _weldedMesh(cells, xy, tol, group, first):
     rank = np.empty_like(order)
     rank[order] = np.arange(len(order))
     first, group = first[order], rank[group]
-  reps = xy[first]
-  _, firstV, inverse = np.unique(_gridKey(reps / tol + 0.5), return_index=True, return_inverse=True)
-  V = reps[firstV]
-  F = inverse.reshape(-1).astype(np.int32)[group].reshape(n, 2)
+  from .segment import components
+  F, d = group.reshape(n, 2), xy[::2] - xy[1::2]
+  short = np.flatnonzero(d[:, 0] ** 2 + d[:, 1] ** 2 <= tol ** 2)
+  _, low, inverse = np.unique(components(len(first), *F[short].T), return_index=True, return_inverse=True)
+  V = xy[first[low]]
+  # sorted by position
+  order = np.argsort(_gridKey(V / tol + 0.5), kind="stable")
+  rank = np.empty(len(order), dtype=np.int32)
+  rank[order] = np.arange(len(order))
+  V, F = V[order], rank[inverse.reshape(-1)][F]
   # the rows kept by index, which NumPy copies several times faster than by a mask
   keep = np.flatnonzero(F[:, 0] != F[:, 1])
   return V, F.take(keep, axis=0), cells.take(keep, axis=0)
@@ -747,7 +749,7 @@ def decompose(ebsd, alpha=None, tol=None, backend=None, alphaPore=np.inf, alphaP
   radius of its own in place of alpha: by default a pore is filled whole and a crack left open.
 
   The vertices that the cells of neighbouring pixels compute each for themselves are welded
-  into one when they lie within tol.
+  into one, and so are the two ends of a face shorter than tol, which is dropped.
 
   Input
     ebsd - EBSD on a square or hexagonal lattice
@@ -768,8 +770,8 @@ def decompose(ebsd, alpha=None, tol=None, backend=None, alphaPore=np.inf, alphaP
     kinds - the kind of every pixel, from classifyNotIndexed, edited or not
     criterion - the grainBoundaryCriterion the kinds are read with, by default the angle
         criterion with its default angle
-    tol - the distance within which two vertices are welded into one, by default a
-        hundredth of the pixel spacing
+    tol - the length below which a face between two cells is dropped and its ends are one
+        vertex, by default a hundredth of the pixel spacing
     backend - 'numba' or 'numpy', the loops of the clipping and the welding; by default the
         preference 'kernels'
   See also
@@ -778,7 +780,8 @@ def decompose(ebsd, alpha=None, tol=None, backend=None, alphaPore=np.inf, alphaP
   if l is None:
     raise ValueError("the map is not on a lattice, so it cannot be decomposed")
   alpha = defaultAlpha(alpha, delaunay)
-  P = l.plane.to2d(ebsd.pos.data.reshape(-1, 3))
+  # in double precision, so that the copies of a vertex agree to rounding
+  P = l.plane.to2d(ebsd.pos.data.reshape(-1, 3)).astype(float)
   present = ebsd.isIndexed.reshape(-1)
   if not present.any():
     raise ValueError("no indexed pixel is left to segment, e.g. every grain was below minPixel")
@@ -800,7 +803,7 @@ def decompose(ebsd, alpha=None, tol=None, backend=None, alphaPore=np.inf, alphaP
     warnings.warn(f"the decomposition left {unbounded} cells of the map open; its sites reach beyond the closing")
   V, F, cells = meshVertices(cells, verts, tol, backend=backend)
   keep = joinHoles(sites, cells)
-  return cellComplex(V, F[keep], cells[keep], sites, l.A, l.plane, l.shape)
+  return cellComplex(V.astype(ebsd.pos.data.dtype), F[keep], cells[keep], sites, l.A, l.plane, l.shape)
 
 
 def defaultAlpha(alpha, delaunay=False):

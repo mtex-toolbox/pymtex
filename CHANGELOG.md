@@ -135,6 +135,9 @@ Version 1.0.0 keeps version 2 of the license.
 - `volume` and `fibreVolume` count every orientation once, also where the symmetric copies of
   the ball or the fibre overlap
 - `findByLocation` searches by a tree instead of scanning the map for every position
+- `calcGrains` on a slightly distorted map: a map given without its notIndexed pixels no longer
+  stops with "the boundary of grain N does not close", and two pixels that touch only at a corner
+  are joined as in MATLAB.
 
 ## 1.0.0 (13 October 2026)
 
