@@ -1,5 +1,6 @@
 # the energy model of calcParentFromRegionEnergy: the compiled misfit against its NumPy form
 import numpy as np
+import pytest
 
 from mtex.maps.energymodel import _fitNumpy
 from mtex.maps.kernels import fitNumba
@@ -7,6 +8,7 @@ from test_energyreconstruction import cropJob
 
 
 def test_fit_compiledEqualsNumpy():
+  pytest.importorskip("numba")
   from mtex import CSL, degree
   from mtex.maps.energymodel import energyModel
   job = cropJob()

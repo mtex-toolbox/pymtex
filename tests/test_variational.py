@@ -67,6 +67,7 @@ def randomGraphField(seed=3, n=60, d=3):
 
 @pytest.mark.parametrize("order", [1, 2])
 def test_the_compiled_energy_is_the_numpy_energy(order):
+  pytest.importorskip("numba")
   from mtex.analysis.filters.variational import _energyOf, _componentEnergy
   G, f, x, isData, comp = randomGraphField()
   active = comp != 2
