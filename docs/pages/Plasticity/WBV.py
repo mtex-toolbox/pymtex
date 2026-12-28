@@ -39,7 +39,8 @@ grains = calcGrains(ebsd, angle=2.5 * degree, minPixel=6)
 ebsdNoisy = ebsd.copy()
 
 # denoise without smoothing across grain boundaries
-F = halfQuadraticFilter()
+F = l1TVFilter()
+F.alpha = 1.25
 ebsd = smooth(ebsd, F, grains)
 # -
 
@@ -255,11 +256,10 @@ for s, wbvK in zip(stencils, wbvGradient):
   print(f'{s:<9}  defined at {np.count_nonzero(isDefined)} of {n.size} pixels,  '
         f'mean |W| = {n[isDefined].mean():.4f},  max |W| = {n[isDefined].max():.4f}')
 
-# `'oneSided'` is defined at 10,198 of the 10,201 pixels and the other two at
-# 10,200. The mean changes only from 0.0288 to 0.0271, while the maximum
-# falls from 0.4340 to 0.2169, almost exactly by half. The stencil therefore
-# acts most strongly on the sharpest gradients and leaves the bulk of this
-# map comparatively stable.
+# All three stencils are defined at every one of the 10,201 pixels. The mean
+# changes only from 0.0276 to 0.0260, while the maximum falls from 0.4277 to
+# 0.2154, almost exactly by half. The stencil therefore acts most strongly on
+# the sharpest gradients and leaves the bulk of this map comparatively stable.
 #
 # Whether that change removes noise or erases structure is a question about
 # the data. `'oneSided'` preserves the most local features, `'full'` is the
