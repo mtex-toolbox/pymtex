@@ -188,6 +188,7 @@ has to know.
 | SubGrainBoundaries | `smoothBoundary` with its simplification leaves 8515 of the 13777 boundary segments of the hexagonal ferrite map, MATLAB's 7931 of 13776; on the square maps of the other boundary pages the counts agree within three segments | open |
 | MaParentGrainReconstruction | `smoothBoundary` leaves `gB.pixelDist` on the smoothed segments, where MATLAB sets it to 0 because they are no pixel edges any more; no number of the pages depends on it | open |
 | OrientationRelationshipFit | `calcParentFromNeighborEnergy` on grains that were not smoothed warned of an invalid value for a common boundary of length zero | fixed 2026-12-27: such a boundary has no direction, silently as in MATLAB |
+| GND | `fitDislocationSystems` took the known components of the curvature from the first pixel; on a map starting with a notIndexed pixel no equation was left, so every density and the whole map of `calcGND` were zero | fixed 2026-12-28: the components measured at any pixel; the fitted tensors of the page are MATLAB's to the digit |
 
 ## Gaps beside MTEX
 

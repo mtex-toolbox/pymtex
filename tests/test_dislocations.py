@@ -69,6 +69,15 @@ def test_calcGND_ofALinearFieldReproducesItsCurvature():
     assert np.max(np.abs(M2[known] - kap[k][known])) < 1e-9
 
 
+def test_fitDislocationSystems_ofAMapStartingWithAnUnknownPixel():
+  # a pixel without a curvature gets no densities and leaves those of the others as they are
+  dS, _, kappa1, rho0 = oneSystemCurvature()
+  K = np.stack([np.full((3, 3), np.nan), rho0 * kappa1])
+  K[:, :, 2] = np.nan
+  rho = fitDislocationSystems(K, dS)[0]
+  assert np.all(np.isnan(rho[0])) and close(rho[1], fitDislocationSystems(K[1], dS)[0]) and np.any(rho[1] != 0)
+
+
 def test_fitDislocationSystems_withRotatedSystemsIsCalcGND():
   # the worked route of MATLAB's page: the systems rotated into every pixel, the densities in
   # 1/(um au) and the factor 1e16 to 1/m^2, the content exactly calcGND's
