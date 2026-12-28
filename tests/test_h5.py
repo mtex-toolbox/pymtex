@@ -224,19 +224,45 @@ def test_the_vendor_correction(name, correction):
   assert mtex.angle(a.rotations[k], correction * b.rotations[k]).max() < 1e-12
 
 
-def test_oxford_tilted_surface_is_undone_with_a_warning(tmp_path):
+# AZtec writes the specimen orientation in radians: a tilt about x, and the one of AEVJ1_anon's
+# Data Processing header, (30, 45, 20) degree
+@pytest.mark.parametrize("surface", [(0.0, np.pi / 2, 0.0), (0.5235987901687622, 0.7853981852531433, 0.3490658402442932)])
+def test_oxford_tilted_surface_is_undone_with_a_warning(tmp_path, surface):
   import shutil
   p = tmp_path / "tilt.h5oina"
   shutil.copy(fixture("oli_cut.h5oina"), p)
+  stated = np.array(surface, dtype=np.float32)
   with h5py.File(p, "r+") as f:
     f["1/EBSD/Header/Scanning Rotation Angle"][()] = np.pi
-    f["1/EBSD/Header/Specimen Orientation Euler"][()] = np.array([0, 90, 0], dtype=np.float32)
+    f["1/EBSD/Header/Specimen Orientation Euler"][()] = stated
   with pytest.warns(UserWarning, match="acquisition surface"):
     e = loadEBSD(p, grid=False)
   raw = loadEBSD(p, eulerCorrection=rotation.id, grid=False)
-  expected = rotation.byAxisAngle(yvector, np.pi) * rotation.byEuler(0, 90 * degree, 0).inv() * raw.rotations[0]
-  assert mtex.angle(e.rotations[0], expected) < 1e-6   # the file holds its angle as float32
-  assert e.meta["surface"] == (0.0, 90.0, 0.0)
+  a = stated.astype(float)
+  expected = rotation.byAxisAngle(yvector, np.pi) * rotation.byEuler(0, a[1], a[2]).inv() * raw.rotations[0]
+  assert mtex.angle(e.rotations[0], expected) < 1e-6   # the file holds its angles as float32
+  assert np.allclose(e.meta["surface"], a / degree)
+
+
+# the Phase column holds the names of the phase groups, which HDF5 lists as 1, 10, 11, 12, 2, ...
+def test_twelve_oxford_phases_keep_their_numbers(tmp_path):
+  import shutil
+  p = tmp_path / "phases.h5oina"
+  shutil.copy(fixture("oli_cut.h5oina"), p)
+  with h5py.File(p, "r+") as f:
+    phases = f["1/EBSD/Header/Phases"]
+    for k in range(2, 13):
+      phases.copy("1", str(k))
+      phases[f"{k}/Phase Name"][()] = f"phase{k}".encode()
+      phases[f"{k}/Lattice Dimensions"][()] = [[4 + k, 10, 6]]
+    del phases["1/Phase Name"]
+    f["1/EBSD/Data/Phase"][:12] = np.arange(1, 13)
+  e = loadEBSD(p, dataSet=1, grid=False)
+  for k in range(2, 13):
+    cs = e.CSList[e.phaseId[k - 1]]
+    assert cs.mineral == f"phase{k}"
+    assert np.isclose(cs.axes[0].norm(), 4 + k)
+  assert "phase" not in e.CSList[e.phaseId[0]].mineral   # not the name of phase 10
 
 
 def test_oxford_scan_rotation_the_file_states_is_applied():

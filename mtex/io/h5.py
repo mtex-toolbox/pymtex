@@ -75,8 +75,8 @@ def h5Resolve(paths, entry, scope):
     return [p for p in paths if p == value]
   under, relative = {"search_free": (scope.free, False), "search_set": (scope.set, True)}.get(mode, (scope.root, False))
   rx = re.compile(value, re.IGNORECASE)
-  prefix = "" if under == "/" else under
-  return [p for p in paths if p.startswith(prefix) and rx.search(relativeTo(p, under) if relative else p)]
+  prefix = under.rstrip("/") + "/"
+  return [p for p in paths if (p + "/").startswith(prefix) and rx.search(relativeTo(p, under) if relative else p)]
 
 
 def h5Read(f, path):
@@ -561,7 +561,10 @@ class h5Reader:
     d = cs["default"]
     masters = self.value(self.ebsd.get("master_files"))
     masters = [] if masters is None else [masters] if isinstance(masters, str) else list(masters)
-    for i, g in enumerate(p for p in self.paths if p.startswith(root + "/") and p.count("/") == depth and p in self.groups):
+    # HDF5 lists the numbered groups by name, 10 before 2
+    groups = sorted((p for p in self.paths if p.startswith(root + "/") and p.count("/") == depth and p in self.groups),
+                    key=lambda p: int(k) if (k := p.rsplit("/", 1)[1]).isdigit() else 0)
+    for i, g in enumerate(groups):
       inner = H5Scope(g, self.scope.set, self.scope.free)
       name = self.value(d.get("name"), inner)
       lat = d.get("lattice", {})
