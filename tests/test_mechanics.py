@@ -78,12 +78,12 @@ def test_SchmidFactor_asAFunctionIsAPolynomialOfDegreeTwo():
   _, sS, r = fcc()
   m = sS.SchmidFactor(r)
   F = sS.SchmidFactor()
-  assert F.shape == () and F.bandwidth == 2 and np.isclose(np.real(F(r)), m, atol=1e-10)
+  assert F.shape == () and F.bandwidth == 2 and np.isclose(np.real(F.eval(r)), m, atol=1e-10)
   assert F.frame.numSym() == 1
   # several systems give one vector valued function
   sSall = sS.symmetrise(antipodal=True)
   Fall = sSall.SchmidFactor()
-  assert Fall.shape == (len(sSall),) and np.allclose(np.real(Fall(r)).ravel(), sSall.SchmidFactor(r), atol=1e-10)
+  assert Fall.shape == (len(sSall),) and np.allclose(np.real(Fall.eval(r)).ravel(), sSall.SchmidFactor(r), atol=1e-10)
 
 
 def test_SchmidFactor_ofTheTurnedSystemIsThatOfTheTurnedStress():
@@ -167,4 +167,4 @@ def test_SchmidFactor_relativeDividesEveryFormByTheCRSS():
   sigma = stressTensor.uniaxial(rc)
   assert np.allclose(SchmidFactor(sS, rc, relative=True), SchmidFactor(sS, rc) / 2.5)
   assert np.allclose(SchmidFactor(sS, sigma, relative=True), SchmidFactor(sS, sigma) / 2.5)
-  assert np.allclose(np.real(SchmidFactor(sS, relative=True)(rc)), np.real(SchmidFactor(sS)(rc)) / 2.5, atol=1e-10)
+  assert np.allclose(np.real(SchmidFactor(sS, relative=True).eval(rc)), np.real(SchmidFactor(sS).eval(rc)) / 2.5, atol=1e-10)

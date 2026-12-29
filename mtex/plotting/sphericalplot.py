@@ -416,7 +416,7 @@ def _nameOf(w):
 # a function's values on the chart grid, the frame of the function put on the directions
 def _valuesOn(f, V):
   framed = vector3d(V.data, frame=getattr(f, "frame", None), isNormalized=True)
-  return np.real(np.asarray(f(framed), dtype=complex)).reshape(V.shape)
+  return np.real(np.asarray(f.eval(framed), dtype=complex)).reshape(V.shape)
 
 
 # the columns of the grid between its blank ones
@@ -567,7 +567,7 @@ def _arrows(sP, v, w, resolution=10 * degree, arrowSize=0.5, normalize=False, co
 
 # what kind of thing a plot command was given
 def _isFunction(f):
-  return callable(f) and not isinstance(f, vector3d) and hasattr(f, "frame") and not _isField(f)
+  return hasattr(f, "eval") and hasattr(f, "frame") and not _isField(f)
 
 
 def _isField(f):
@@ -1388,7 +1388,7 @@ def quiver(v, w=None, resolution=10 * degree, **kw: Unpack[PlotKeywords]):
     for sP in sPs:
       V = g[sP.sR.checkInside(g)]
       framed = vector3d(V.data, frame=getattr(f, "frame", None), isNormalized=True)
-      W = f(framed)
+      W = f.eval(framed)
       hs.append(_arrows(sP, V.flatten(), vector3d(W.data.reshape(-1, 3)), resolution=resolution, axisField=isinstance(f, S2AxisField), **kw))
     return hs
   v = asVector3d(v)

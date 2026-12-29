@@ -23,6 +23,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 import numpy as np
 
+from ..geometry.arguments import asFunction
 from ..geometry._array import MtexArray
 from ..geometry.display import frameLabel, sizeString
 from ..geometry.frames import crystalFrame, referenceFrame, specimenFrame
@@ -579,7 +580,7 @@ class EBSD:
 
   def transform(self, f):
     """any map of the positions; the lattice is inferred again from where they land"""
-    out = f(self.pos)
+    out = asFunction(f)(self.pos)
     pos = out.data if isinstance(out, vector3d) else np.asarray(out, dtype=float)
     return self._moved(pos, self.rotations.data)
 

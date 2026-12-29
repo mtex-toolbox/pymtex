@@ -28,6 +28,11 @@ The Python port of MTEX, the crystallographic texture analysis toolbox. The plan
 - What MATLAB declares as a property, and every `is*` predicate, is a Python property
   (`v.antipodal`, `ori.CS`, `cs.isLaue`). What MATLAB implements as a method is a method
   with parentheses (`rot.angle()`, `cs.numSym()`) and also a module function (`angle(r)`).
+- Nothing a script keeps in a variable is callable, since variable explorers such as Spyder's hide
+  callables (mtex-toolbox/mtex#2661): `odf.eval(ori)`, `psi.eval(t)`, `T * pos`, `grains[x, y]`,
+  `specimenFrame.rolling.withSymmetry('mmm')`. A command that takes a function calls
+  `asFunction(f)` (`geometry/arguments.py`), which accepts a Python function as well. Only the
+  density of real numbers, `f = calcDensity(x)`, keeps the call beside its `eval`.
 - Boolean flags are keywords named positively (`thinning=False`, not MATLAB's `'nothinning'`);
   a positional string names something (`'uvw'`, `'ZYZ'`, `'X||a'`, `'{111}'`). The keywords
   are camelCase (`markerSize`, `displayName`, `lineWidth`), a tolerance is `tol`, an iteration

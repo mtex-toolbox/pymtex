@@ -29,7 +29,7 @@ def test_the_transforms_move_x_and_y_and_keep_the_rest():
   with pytest.raises(ValueError):
     spatialTransformShift([[1, 0, 0], [0, 1, 0], [0.1, 0, 1]])
   # a transform is a function of the positions
-  assert np.allclose(R(p).data, (R * p).data)
+  assert np.allclose(R.eval(p).data, (R * p).data)
 
 
 def test_products_absorb_matrices_and_sums_chain_stages():

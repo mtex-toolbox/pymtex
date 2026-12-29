@@ -8,7 +8,7 @@
 #
 #   psi = SO3DeLaValleePoussinKernel(20), SO3DeLaValleePoussinKernel(halfwidth=10*degree)
 #   psi.A, psi.bandwidth, psi.calcFourier(L), psi.halfwidth()
-#   psi(t), psi(rot), psi(rot1, rot2), psi.eval(t), psi.grad(t), psi.grad()
+#   psi.eval(t), psi.eval(rot), psi.eval(rot1, rot2), psi.grad(t), psi.grad()
 #   radon(psi), conv(psi1, psi2), 2*psi + psi2, norm(psi), mean(psi)
 #
 # A kernel is called on the cosine argument t (the angle x on S1) in the precision of the
@@ -23,6 +23,7 @@ from functools import cached_property
 
 import numpy as np
 
+from ..geometry.arguments import asFunction
 from ..geometry.display import numString
 from ..geometry.quaternion import quaternion
 from ..geometry.session import getMTEXpref
@@ -91,15 +92,11 @@ class _Kernel:
 
   # ---- evaluation
 
-  def __call__(self, t, other=None):
-    return self.eval(t, other)
-
   def eval(self, t, other=None):
     """the kernel at the cosine argument t (the angle on S1), or at a rotation or direction, or
     between two of them; MATLAB's eval
 
       v = psi.eval(t)               # at the cosines t, cos(omega/2) on SO(3), cos(theta) on S2
-      v = psi(t)                    # the same
       v = psi.eval(rot)             # at the angles of rotations, or the polar angles of directions
       v = psi.eval(rot1, rot2)      # at the angles between two rotations or two directions
 
@@ -214,7 +211,7 @@ class SO3Kernel(_Kernel):
   """a rotationally symmetric kernel represented by Chebyshev coefficients.
 
     psi = SO3Kernel(A)
-    values = psi(np.cos(omega/2))
+    values = psi.eval(np.cos(omega/2))
 
   The series is `sum(A[n]*U_(2*n)(t))`, where t=cos(omega/2) and U is the Chebyshev
   polynomial of the second kind. A[0] is the mean with respect to uniform probability
@@ -906,7 +903,7 @@ class SO3KernelHandle(SO3Kernel):
     SO3Kernel, calcDensity"""
 
   def __init__(self, fun, *, bandwidth=None):
-    self.fun = fun
+    self.fun = asFunction(fun)
     self.N = int(getMTEXpref("maxS1Bandwidth") if bandwidth is None else bandwidth)
 
   def _rule(self, L):
@@ -931,7 +928,7 @@ class S2Kernel(_Kernel):
   """a radially symmetric spherical kernel represented by Legendre coefficients.
 
     psi = S2Kernel(A)
-    values = psi(np.cos(theta))
+    values = psi.eval(np.cos(theta))
 
   The series is `sum(A[n]*P_n(t))`, with t=cos(theta) and P_n the Legendre polynomial.
   A[0] is the mean over the sphere under uniform probability. Arbitrary coefficients
@@ -1054,13 +1051,13 @@ class S2Kernel(_Kernel):
     return self._gradT(t) if polynomial else self._grad(t)
 
   def _grad(self, t):
-    return -np.sqrt(np.maximum(1 - t * t, 0)) * self._derivativeSeries()(t)
+    return -np.sqrt(np.maximum(1 - t * t, 0)) * self._derivativeSeries().eval(t)
 
   # dpsi/dt from the angular derivative where a closed form exists, the series at the poles
   def _gradT(self, t):
     inner = np.abs(t) < 1 - 1e-8
     safe = np.where(inner, t, 0.0)
-    return np.where(inner, -self._grad(safe) / np.sqrt(1 - safe * safe), self._derivativeSeries()(t))
+    return np.where(inner, -self._grad(safe) / np.sqrt(1 - safe * safe), self._derivativeSeries().eval(t))
 
   def _derivativeSeries(self):
     A = self._coefficients
@@ -1290,7 +1287,7 @@ class S2KernelHandle(S2Kernel):
     S2Kernel, calcDensity"""
 
   def __init__(self, fun, *, bandwidth=None):
-    self.fun = fun
+    self.fun = asFunction(fun)
     self.N = int(getMTEXpref("maxS2Bandwidth") if bandwidth is None else bandwidth)
 
   def _rule(self, L):
@@ -1335,7 +1332,7 @@ class S1Kernel(_Kernel):
   """an even kernel on the circle represented by a finite Fourier series.
 
     psi = S1Kernel(fhat)
-    values = psi(angles)
+    values = psi.eval(angles)
 
   Input coefficients are ordered from mode -N to N and are expected to be real and
   even: c[-k]=c[k]. The constructor stores the nonnegative half and mirrors it on
@@ -1716,7 +1713,7 @@ class S1KernelHandle(S1Kernel):
     S1Kernel, calcDensity"""
 
   def __init__(self, fun, *, bandwidth=None):
-    self.fun = fun
+    self.fun = asFunction(fun)
     self.N = int(getMTEXpref("maxS1Bandwidth") if bandwidth is None else bandwidth)
 
   def _rule(self, L):

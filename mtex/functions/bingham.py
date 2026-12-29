@@ -465,7 +465,7 @@ class S2FunBingham(S2Fun):
         None selects the Cartesian axes; a referenceFrame can be supplied here instead
     frame - referenceFrame of the directions and their symmetry, by default that of a
   Output
-    f - S2FunBingham; evaluate by f(v) or f.eval(v)
+    f - S2FunBingham; evaluate by f.eval(v)
   Properties
     Z - concentration along each principal axis
     a - three principal axes as vector3d
@@ -518,9 +518,6 @@ class S2FunBingham(S2Fun):
       return self._A[None]
     els = self.frame.sym.rot.flatten().rot
     return np.stack([(els[i].inv() * vector3d(self._A.T)).data.T for i in range(els.size)])
-
-  def __call__(self, x):
-    return self.eval(x)
 
   def eval(self, x):
     """the values of the density at directions, the mean over the symmetric copies of its axes"""

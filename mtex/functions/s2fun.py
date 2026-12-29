@@ -4,11 +4,11 @@
 #   sF = S2FunHarmonic(fhat), S2FunHarmonic(fhat, cs), S2FunHarmonic(psi), S2FunHarmonic(fun, bandwidth=L)
 #   sF = S2FunHarmonic.quadrature(nodes, values, bandwidth=L, weights=w)
 #   sF._fhat, sF.frame, sF.bandwidth, sF.isReal, sF.antipodal
-#   sF(v), sF.eval(v), sF.symmetrise(), sF.conj(), sF.mean(), sF.norm(), sF.dot(t), the linear algebra
+#   sF.eval(v), sF.symmetrise(), sF.conj(), sF.mean(), sF.norm(), sF.dot(t), the linear algebra
 #
 # A list of functions is one container, as in MATLAB: the coefficients sit on the last axis
 # of fhat and the leading axes are the shape of the list, S2FunHarmonic(np.eye(10)) being
-# ten functions; sF[1:3], sF.reshape(3, -1), sF.T and cat index and arrange them, sF(v) is
+# ten functions; sF[1:3], sF.reshape(3, -1), sF.T and cat index and arrange them, sF.eval(v) is
 # v.shape + sF.shape, and the moments are one per function.
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from numpy.lib.array_utils import normalize_axis_index
 
 from .harmonicarithmetic import _catParts, harmonicArithmetic
 from .s2funclass import S2Fun
+from ..geometry.arguments import asFunction
 from ..geometry.frames import referenceFrame
 from ..geometry.session import SESSION, getMTEXpref
 from ..geometry.vector3d import vector3d, asVector3d
@@ -137,8 +138,8 @@ class S2FunHarmonic(S2Fun, harmonicArithmetic):
     elif isinstance(fhat, S2Kernel):
       fhat = _kernelCoefficients(fhat, bandwidth)
       real, bandwidth, fromUser = True, None, False
-    elif callable(fhat) and not isinstance(fhat, np.ndarray):
-      fhat, real = _byQuadrature(fhat, frame, bandwidth, real)
+    elif callable(asFunction(fhat)):
+      fhat, real = _byQuadrature(asFunction(fhat), frame, bandwidth, real)
       bandwidth, fromUser = None, False
     fhat = np.array(fhat, dtype=_complexType(np.result_type(np.asarray(fhat).dtype, np.float64) if dtype is None else dtype))
     fhat = fhat.reshape(1) if fhat.ndim == 0 else fhat
@@ -203,7 +204,7 @@ class S2FunHarmonic(S2Fun, harmonicArithmetic):
     See also
       S2FunHarmonic, S2FunHarmonic.interpolate, quadratureS2Grid, S2FunHarmonicRepresentation"""
     # quadrature(fun, cs): a callable takes the frame second
-    if callable(nodes) and not isinstance(nodes, vector3d) and (values is None or isinstance(values, referenceFrame)):
+    if callable(asFunction(nodes)) and (values is None or isinstance(values, referenceFrame)):
       return cls(nodes, values if frame is None else frame, bandwidth=bandwidth, real=real, antipodal=bool(antipodal))
     values = np.asarray(values)
     if isinstance(nodes, quadratureS2Grid):
@@ -414,9 +415,6 @@ class S2FunHarmonic(S2Fun, harmonicArithmetic):
       except ValueError:
         raise ValueError("the directions live in another frame than the function") from None
     return v
-
-  def __call__(self, x):
-    return self.eval(x)
 
   def eval(self, x):
     """the function at directions, or at the nodes of a quadrature grid; a list of functions

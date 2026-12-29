@@ -110,7 +110,7 @@ def test_calcQuadratureWeights_areExactOnARegularHalfGrid():
   w = calcQuadratureWeights(r)
   assert np.isclose(np.sum(w), 1) and np.all(w > 0) and w.shape == r.shape
   f = _antipodalFunction()
-  assert abs(np.sum(w * np.real(f(r))) - mean(f)) < 1e-7
+  assert abs(np.sum(w * np.real(f.eval(r))) - mean(f)) < 1e-7
   assert r.calcQuadratureWeights().shape == r.shape
 
 
@@ -119,7 +119,7 @@ def test_calcQuadratureWeights_areExactOnARegularFullGrid():
   wd = calcQuadratureWeights(d)
   g = S2FunHarmonic(rng.standard_normal(49) + 1j * rng.standard_normal(49), real=True)
   assert np.isclose(np.sum(wd), 1)
-  assert abs(np.sum(wd * np.real(g(d))) - mean(g)) < 1e-7
+  assert abs(np.sum(wd * np.real(g.eval(d))) - mean(g)) < 1e-7
 
 
 def test_calcQuadratureWeights_voronoiWeightsOfScatteredPointsArePositiveAndClose():
@@ -127,7 +127,7 @@ def test_calcQuadratureWeights_voronoiWeightsOfScatteredPointsArePositiveAndClos
   v = vector3d.rand(400, antipodal=True, rng=rng)
   wv = calcQuadratureWeights(v)
   assert np.isclose(np.sum(wv), 1) and np.all(wv > 0)
-  assert abs(np.sum(wv * np.real(f(v))) - mean(f)) < 1e-2
+  assert abs(np.sum(wv * np.real(f.eval(v))) - mean(f)) < 1e-2
 
 
 def test_calcQuadratureWeights_leastNormWeightsOfScatteredPointsAreExact():
@@ -135,9 +135,9 @@ def test_calcQuadratureWeights_leastNormWeightsOfScatteredPointsAreExact():
   v = vector3d.rand(400, antipodal=True, rng=rng)
   wh = calcQuadratureWeights(v, method="harmonic")
   assert np.isclose(np.sum(wh), 1)
-  assert abs(np.sum(wh * np.real(f(v))) - mean(f)) < 1e-8
+  assert abs(np.sum(wh * np.real(f.eval(v))) - mean(f)) < 1e-8
   # equal weights would not do it
-  assert abs(np.sum(np.real(f(v))) / v.size - mean(f)) > 1e-3
+  assert abs(np.sum(np.real(f.eval(v))) / v.size - mean(f)) > 1e-3
 
 
 # a group without an element sending h to -h, so the pole figure is direction valued
@@ -183,7 +183,7 @@ def test_calcPoleFigure_measurementSeesTheEvenPart(trigonal):
   P = radon(t.odf, t.h[0])
   vs = vector3d.rand(20, rng=rng)
   assert not P.antipodal
-  assert np.allclose(_poleDensity(t.odf, t.h[0], vector3d(vs, antipodal=True)), np.real(P(vs) + P(-vs)) / 2)
+  assert np.allclose(_poleDensity(t.odf, t.h[0], vector3d(vs, antipodal=True)), np.real(P.eval(vs) + P.eval(-vs)) / 2)
 
 
 def test_calcPoleFigure_poleDensitiesHaveMeanOne(trigonal):
@@ -409,14 +409,14 @@ def _schulz():
 def test_SchulzDefocusingKernel_isOneAtThePoleGrowsWithTheTiltAndDivergesAt90():
   _, psi = _schulz()
   assert psi.eval(1.0) == 1 and psi.eval(0.0) == np.inf
-  curve = psi(np.cos(np.linspace(0, 80 * degree, 9)))
+  curve = psi.eval(np.cos(np.linspace(0, 80 * degree, 9)))
   assert np.all(np.diff(curve) >= -1e-9) and curve[-1] > 1.5
 
 
 def test_SchulzDefocusingKernel_matchesMATLAB():
   # pinned against MATLAB's SchulzDefocusingKernel
   _, psi = _schulz()
-  assert np.allclose(psi(np.cos(np.array([30, 50, 70]) * degree)), [1.0, 1.685394, 3.885520], atol=1e-5)
+  assert np.allclose(psi.eval(np.cos(np.array([30, 50, 70]) * degree)), [1.0, 1.685394, 3.885520], atol=1e-5)
 
 
 def test_SchulzDefocusingKernel_defocusingIsFiniteAndOneAtThePole():
@@ -454,7 +454,7 @@ def test_S2FunHarmonic_ofAPoleFigureTakesItsFrameAndTheBandwidthOfItsGrid(fine):
 def test_S2FunHarmonic_ofAPoleFigureGivesTheIntensitiesBack(fine):
   # up to what the bandwidth drops
   pf = fine.pf
-  vals = np.real(S2FunHarmonic(pf)(fine.r))
+  vals = np.real(S2FunHarmonic(pf).eval(fine.r))
   assert np.sqrt(np.mean((vals - pf.allI[0]) ** 2)) < 0.05 * np.max(pf.allI[0])
 
 

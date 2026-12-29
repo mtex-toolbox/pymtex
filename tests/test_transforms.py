@@ -386,7 +386,7 @@ def test_fourierSeries_ofConjugateSymmetricCoefficientsIsReal():
 def test_fourierSeries_ofAKernelIsTheKernel():
   for L, chat, xs in circleCases():
     psi = S1FejerKernel(L)
-    assert relerr(fourierSeries(psi.fhat, xs), psi(xs)) < 1e-6
+    assert relerr(fourierSeries(psi.fhat, xs), psi.eval(xs)) < 1e-6
 
 
 def test_wignerdDegrees_agreeWithTheHalfPiTable():

@@ -16,7 +16,7 @@ def test_smiley_evenIsAnAntipodalFunction():
   v = vector3d.rand(20)
   for even in (False, True):
     for f in (S2Fun.smiley(even=even, bandwidth=32), S2Fun.smiley(even=even, exact=True)):
-      assert f.antipodal == even == bool(np.allclose(f(v), f(-v), atol=1e-12))
+      assert f.antipodal == even == bool(np.allclose(f.eval(v), f.eval(-v), atol=1e-12))
 
 
 
@@ -28,5 +28,5 @@ def test_unimodal_isTheKernelGivenAboutTheDirectionGiven(halfwidth):
   v, w = vector3d.rand(1, rng=rng), vector3d.rand(30, rng=rng)
   psi = S2DeLaValleePoussinKernel(halfwidth=halfwidth * degree)
   t = np.clip(w.data @ v.data.reshape(3), -1, 1)
-  assert np.allclose(np.real(S2Fun.unimodal(v, psi)(w)), psi(t), atol=1e-4 * psi(1.0))
-  assert np.allclose(np.real(S2Fun.unimodal(v, halfwidth=halfwidth * degree)(w)), psi(t), atol=1e-4 * psi(1.0))
+  assert np.allclose(np.real(S2Fun.unimodal(v, psi).eval(w)), psi.eval(t), atol=1e-4 * psi.eval(1.0))
+  assert np.allclose(np.real(S2Fun.unimodal(v, halfwidth=halfwidth * degree).eval(w)), psi.eval(t), atol=1e-4 * psi.eval(1.0))

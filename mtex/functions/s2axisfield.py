@@ -2,7 +2,7 @@
 # of a a^T (MATLAB @S2AxisFieldHarmonic; docs/plans/functions.md F7)
 #
 #   aF = S2AxisFieldHarmonic(fhat, cs), S2AxisFieldHarmonic(fun, bandwidth=), S2AxisFieldHarmonic(v, axes), S2AxisFieldHarmonic(vF)
-#   aF(v)  the axes at the directions, the leading eigenvector of the reconstructed matrix
+#   aF.eval(v)  the axes at the directions, the leading eigenvector of the reconstructed matrix
 #   dot(aF, x), dot(aF, bF), angle(aF, x)
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import math
 
 import numpy as np
 
+from ..geometry.arguments import asFunction
 from ..geometry.frames import referenceFrame
 from ..geometry.session import getMTEXpref
 from ..geometry.vector3d import vector3d, asVector3d
@@ -64,9 +65,6 @@ class S2AxisField:
     """the frame of the directions the field lives on, MATLAB's aF.CS"""
     return self.frame
 
-  def __call__(self, x):
-    return self.eval(x)
-
   def _framed(self, v):
     return _inFrame(v, self.frame)
 
@@ -88,7 +86,7 @@ class S2AxisFieldHandle(S2AxisField):
     bandwidth - harmonic degree used when approximating the callable; default defaultS2Bandwidth preference"""
 
   def __init__(self, fun, frame=None, *, bandwidth=None):
-    self.fun, self.frame = fun, frame
+    self.fun, self.frame = asFunction(fun), frame
     self.bandwidth = getMTEXpref("defaultS2Bandwidth") if bandwidth is None else int(bandwidth)
 
   def eval(self, x):
@@ -148,7 +146,7 @@ class S2AxisFieldHarmonic(S2AxisField):
       frame = v.frame
       L = v.bandwidth if bandwidth is None else int(bandwidth)
       g = quadratureS2Grid(L)
-      values = _values(v(v._framed(g.nodes())))
+      values = _values(v.eval(v._framed(g.nodes())))
       fhat = _adjointColumns(g, outerComponents(values), L, g.weights)
       fromUser = False
     elif isinstance(fhat, vector3d) and args and not isinstance(args[0], referenceFrame):
@@ -159,10 +157,10 @@ class S2AxisFieldHarmonic(S2AxisField):
       w = np.full(d.size, 4 * np.pi / max(d.size, 1)) if weights is None else np.asarray(weights, dtype=float).ravel()
       fhat = _adjointColumns(d, outerComponents(_values(values)), L, w)
       fromUser = False
-    elif callable(fhat) and not isinstance(fhat, np.ndarray):
+    elif callable(asFunction(fhat)):
       L = getMTEXpref("defaultS2Bandwidth") if bandwidth is None else int(bandwidth)
       g = quadratureS2Grid(L)
-      values = _values(fhat(_inFrame(g.nodes(), frame)))
+      values = _values(asFunction(fhat)(_inFrame(g.nodes(), frame)))
       fhat = _adjointColumns(g, outerComponents(values), L, g.weights)
       fromUser = False
     fhat = np.array(fhat, dtype=complex)
@@ -272,7 +270,7 @@ class S2AxisFieldHarmonic(S2AxisField):
       L = min(smoothBandwidth(self, x), getMTEXpref("maxS2Bandwidth"))
       g = quadratureS2Grid(L)
       xs = self._framed(g.nodes())
-      values = np.abs(np.sum(_values(self(xs)) * _values(x(xs)), axis=-1))
+      values = np.abs(np.sum(_values(self.eval(xs)) * _values(x.eval(xs)), axis=-1))
       return S2FunHarmonic(sphericalSeriesAdjoint(g, values, L), self.frame, real=True, symmetrise=False, _internal=True)
     x = asVector3d(x)
     if x.frame is not None and self.frame is not None and x.frame is not self.frame:

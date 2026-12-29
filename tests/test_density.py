@@ -22,7 +22,7 @@ def test_calcDensity_ofEmptyOrNaNOrientationsIsUniformInTheirFrames():
     for harmonic in (None, True):
       odf = calcDensity(o, harmonic=harmonic)
       assert abs(mean(odf) - 1) < 1e-10 and odf.CS is o.CS and odf.SS is o.SS
-      assert np.all(np.abs(odf(rotation.rand(5, rng=rng)) - 1) < 1e-6)
+      assert np.all(np.abs(odf.eval(rotation.rand(5, rng=rng)) - 1) < 1e-6)
 
 
 def test_calcDensity_dropsNaNsKeepsMeanOneAndPeaks():
@@ -30,7 +30,7 @@ def test_calcDensity_dropsNaNsKeepsMeanOneAndPeaks():
   o = mixedList()
   odf = calcDensity(o, halfwidth=10 * degree)
   assert isinstance(odf, SO3FunRBF) and odf.center.size == 50 and abs(mean(odf) - 1) < 1e-10
-  assert np.max(odf(o[3:])) > 2
+  assert np.max(odf.eval(o[3:])) > 2
 
 
 def test_calcDensity_ofFewUniformOrientationsSelectsAWideKernel():
@@ -74,12 +74,12 @@ def test_calcDensity_onTheSphereIsTheMeanOfTheKernel():
   assert np.isclose(mean(s), 1) and s.isReal and not s.antipodal and s.frame is None
   psi = S2DeLaValleePoussinKernel(halfwidth=15 * degree)
   for v in vector3d.rand(5, rng=rng):
-    assert np.isclose(s(v), np.mean(psi(vs.dot(v))), rtol=1e-3)
+    assert np.isclose(s.eval(v), np.mean(psi.eval(vs.dot(v))), rtol=1e-3)
 
 
 def test_calcDensity_ofASingleDirectionIsTheKernel():
   one1 = calcDensity(zvector)
-  assert np.isclose(one1(vector3d(np.sin(0.3), 0, np.cos(0.3))), S2DeLaValleePoussinKernel(halfwidth=10 * degree)(np.cos(0.3)), rtol=1e-3)
+  assert np.isclose(one1.eval(vector3d(np.sin(0.3), 0, np.cos(0.3))), S2DeLaValleePoussinKernel(halfwidth=10 * degree).eval(np.cos(0.3)), rtol=1e-3)
 
 
 def test_calcDensity_ofAxesIsEven():
@@ -95,7 +95,7 @@ def test_calcDensity_ofMillerIsSymmetric():
   m = vector3d(Miller(1, 2, 3, cs).data)
   E = cs.sym.rot.flatten()
   for i in range(E.size):
-    assert np.isclose(sf(E[i] * m), sf(m), rtol=1e-8)
+    assert np.isclose(sf.eval(E[i] * m), sf.eval(m), rtol=1e-8)
 
 
 def test_calcDensity_ofEmptyWeightedOrAngleDataHasMeanOne():
@@ -117,15 +117,15 @@ def mmmSamples():
 
 def test_interpolate_ofExactSamplesRecoversTheFunction():
   cs, ss, f, o = mmmSamples()
-  g = interpolate(o, f(o), bandwidth=5, lambda_=0, tol=1e-10)
+  g = interpolate(o, f.eval(o), bandwidth=5, lambda_=0, tol=1e-10)
   assert g.isclose(f, 1e-4)
   rs = rotation.rand(20, rng=rng)
-  assert np.allclose(g(rs), f(rs), rtol=1e-4, atol=1e-4 * np.max(np.abs(f(rs))))
+  assert np.allclose(g.eval(rs), f.eval(rs), rtol=1e-4, atol=1e-4 * np.max(np.abs(f.eval(rs))))
 
 
 def test_interpolate_ofSeveralColumnsGivesEachColumnsFitAndParameters():
   cs, ss, f, o = mmmSamples()
-  y = np.stack([f(o), -2 * f(o)], axis=1)
+  y = np.stack([f.eval(o), -2 * f.eval(o)], axis=1)
   g, (flag, res, it) = interpolate(o, y, bandwidth=5, withParameters=True)
   g1, p1 = interpolate(o, y[:, 1], bandwidth=5, withParameters=True)
   assert g.shape == (2,) and g[1].isclose(g1, 1e-10) and (flag[1], res[1], it[1]) == p1
@@ -135,7 +135,7 @@ def test_interpolate_takesTheMeanOfANodeGivenTwice():
   # a node given twice with two values is one node with their mean
   cs, ss, f, o = mmmSamples()
   o2 = orientation(np.concatenate([o.data, o.data[:1]]), cs, ss)
-  v2 = np.concatenate([f(o), [f(o)[0] + 2]])
+  v2 = np.concatenate([f.eval(o), [f.eval(o)[0] + 2]])
   v2[0] -= 2
   assert interpolate(o2, v2, bandwidth=5, lambda_=0, tol=1e-10).isclose(f, 1e-4)
 
@@ -144,8 +144,8 @@ def test_interpolate_ofNoisyDataStaysCloseAndIsSymmetric():
   # the regularised fit of noisy data stays close and is symmetric
   cs, ss, f, o = mmmSamples()
   rs = rotation.rand(20, rng=rng)
-  gn = SO3FunHarmonic.interpolate(o, f(o) + 0.01 * rng.standard_normal(o.size), bandwidth=5, lambda_=1e-6)
-  assert np.max(np.abs(gn(rs) - f(rs))) < 0.1 * np.max(np.abs(f(rs)))
+  gn = SO3FunHarmonic.interpolate(o, f.eval(o) + 0.01 * rng.standard_normal(o.size), bandwidth=5, lambda_=1e-6)
+  assert np.max(np.abs(gn.eval(rs) - f.eval(rs))) < 0.1 * np.max(np.abs(f.eval(rs)))
   assert symmetrise(gn).isclose(gn)
 
 
@@ -157,13 +157,13 @@ def test_interpolate_overOneFundamentalRegionIsNotDividedByTheGroupOrder():
   grid = orientation(rotation.byEuler(a.ravel(), b.ravel(), c.ravel(), "Bunge"), csC)
   h = interpolate(grid, np.ones(grid.size), bandwidth=12, lambda_=1e-6)
   assert abs(mean(h) - 1) < 1e-2
-  assert np.max(np.abs(h(orientation(rotation.rand(50, rng=rng), csC)) - 1)) < 0.05
+  assert np.max(np.abs(h.eval(orientation(rotation.rand(50, rng=rng), csC)) - 1)) < 0.05
 
 
 def test_interpolate_onTheSphereRecoversTheFunction():
   s = S2FunHarmonic(rng.standard_normal(36) + 1j * rng.standard_normal(36), real=True)
   vs = vector3d.rand(500, rng=rng)
-  t = interpolate(vs, s(vs), bandwidth=5)
+  t = interpolate(vs, s.eval(vs), bandwidth=5)
   assert t.isclose(s, 1e-4)
 
 

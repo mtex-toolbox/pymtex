@@ -12,7 +12,7 @@ class SO3Fun:
   Represent an orientation distribution or another orientation-dependent property with
   SO3FunHarmonic coefficients, SO3FunRBF kernel sums, SO3FunCBF fibre sums,
   SO3FunBingham distributions or SO3FunHandle callables. Evaluate a concrete function
-  at rotations or orientations using f(ori). Its crystal and specimen frames define the
+  at rotations or orientations using f.eval(ori). Its crystal and specimen frames define the
   symmetry-equivalent orientations at which values agree.
 
   An orientation distribution of mean one uses multiples of a uniform distribution as its

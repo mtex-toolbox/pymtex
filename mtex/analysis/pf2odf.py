@@ -145,7 +145,7 @@ class zeroRangeMethod:
       self.psi = kernel
     else:
       self.psi = S2DeLaValleePoussinKernel(halfwidth=2 * pf.resolution if halfwidth is None else halfwidth)
-    self.threshold = 0.1 * float(self.psi(1.0)) if threshold is None else float(threshold)
+    self.threshold = 0.1 * float(self.psi.eval(1.0)) if threshold is None else float(threshold)
     self.delta, self.alpha = float(delta), float(alpha)
     self.bg = self.delta * pf.max() if bg is None else np.broadcast_to(np.asarray(bg, dtype=float), (pf.numPF,))
     L = min(self.psi.bandwidth, getMTEXpref("maxS2Bandwidth")) if bandwidth is None else int(bandwidth)
@@ -179,8 +179,8 @@ class zeroRangeMethod:
       zeroRangeMethod, MLSSolver, calcODF"""
     if i is not None:
       v = vector3d(x.flatten().normalize().data)
-      d = np.real(self.density[i](v))
-      p = np.real(self.pdf[i](v))
+      d = np.real(self.density[i].eval(v))
+      p = np.real(self.pdf[i].eval(v))
       with np.errstate(divide="ignore", invalid="ignore"):
         return (d > self.threshold) & (p / d < -0.1)
     q = x.flatten().data.reshape(-1, 4)
@@ -671,7 +671,7 @@ def calcODFIterative(pf, *args, resolution=None, halfwidth=None, kernel=None, ma
   odf = uniformODF(pf.CS, pf.SS)
   for k, (h, r) in enumerate(steps):
     grid = equispacedSO3Grid(pf.CS, pf.SS, resolution=r)
-    c = np.maximum(np.real(odf(grid)), 0)
+    c = np.maximum(np.real(odf.eval(grid)), 0)
     c = c / np.sum(c)
     if thinning:
       keep = c > min(1.0, thinning) / c.size

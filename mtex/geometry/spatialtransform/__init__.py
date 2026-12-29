@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..arguments import asFunction
 from ..vector3d import vector3d
 from ..display import aligned
 
@@ -106,7 +107,7 @@ class spatialTransform:
   """a transformation of scan positions in the xy plane
 
     pos2 = T * pos
-    pos2 = T(pos)
+    pos2 = T.eval(pos)
     u = T.displacement(pos)
     Ti = T.inv()
 
@@ -136,9 +137,6 @@ class spatialTransform:
   def paramChar(self):
     """the parameters of the transform as a line of text for its display"""
     return ""
-
-  def __call__(self, pos):
-    return self.eval(pos)
 
   # T * pos moves the positions; T1 * T2 is T2 followed by T1, one matrix where both have one
   def __mul__(self, other):
@@ -861,9 +859,9 @@ class spatialTransformHandle(spatialTransform):
     spatialTransform, spatialTransformInverse"""
 
   def __init__(self, fun, funInv=None):
-    if not callable(fun):
+    self.fun, self.funInv = asFunction(fun), asFunction(funInv)
+    if not callable(self.fun):
       raise TypeError("a spatialTransformHandle is built from a function")
-    self.fun, self.funInv = fun, funInv
 
   def eval(self, pos):
     """the positions the function returns"""

@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 def _extrema(f, resolution=1 * degree):
   g = equispacedS2Grid(resolution=resolution)
   V = vector3d(g.data.reshape(-1, 3), frame=getattr(f, "frame", None), isNormalized=True)
-  vals = np.real(np.asarray(f(V), dtype=complex)).reshape(-1)
+  vals = np.real(np.asarray(f.eval(V), dtype=complex)).reshape(-1)
   hi, lo = int(np.nanargmax(vals)), int(np.nanargmin(vals))
   def at(k):
     return vector3d(V.data[k], frame=V.frame, antipodal=bool(getattr(f, "antipodal", False)))

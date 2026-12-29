@@ -138,6 +138,9 @@ Version 1.0.0 keeps version 2 of the license.
   `tP['Iron', 'Iron', 'Iron']` replaces the same call with round brackets. Grains, crystal and
   specimen frames and triple points are no longer callable, so variable explorers such as
   Spyder's list them
+- functions, kernels and spatial transforms are evaluated by `eval` as in MATLAB: `odf.eval(ori)`,
+  `psi.eval(t)` and `T.eval(pos)` or `T * pos`. The short forms `odf(ori)`, `psi(t)` and `T(pos)`
+  no longer exist, for the same reason
 
 ### Corrections
 

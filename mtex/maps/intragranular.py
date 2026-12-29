@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..geometry.arguments import refuseFlags
+from ..geometry.arguments import asFunction, refuseFlags
 from ..geometry.kernels import closestImage, qconj, qmul
 from ..geometry.orientation import orientation
 from ..geometry.quaternion import rotation
@@ -518,7 +518,7 @@ def KAM(ebsd, order=1, radius=None, threshold=np.inf, max=False, weights=None):
     calcGROD, gradient, calcGrains, EBSDKAM, EBSD3.KAM"""
   l = mapLattice(ebsd)
   offs = neighbourBall(l, order=order, radius=radius)
-  w = np.ones(len(offs)) if weights is None else np.array([float(weights(np.linalg.norm(l.A @ o))) for o in offs])
+  w = np.ones(len(offs)) if weights is None else np.array([float(asFunction(weights)(np.linalg.norm(l.A @ o))) for o in offs])
   lk, m = latticeLookup(l), mapPairs(ebsd)
   loop = pixelKernel("kam")
   if loop is not None:

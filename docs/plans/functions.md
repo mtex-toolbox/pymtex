@@ -80,9 +80,9 @@ MATLAB class names, MATLAB casing. Julia's type parameters become fields, as in 
 | `quadratureSO3Grid`, `quadratureS2Grid`, `quadratureS1Grid` | nodes and weights exact to a degree, merged over orbits |
 | `SO3FourierPlan`, `S2FourierPlan`, `S1FourierPlan` | the finufft plan for a node set and bandwidth, reusable across coefficient vectors |
 
-Every function is callable: `f(ori)` for one orientation, `f(oris)` for a container (the
-fast path), through `__call__`. MATLAB's `eval` stays as the method `f.eval(ori)`; there is
-no module-level `eval` (it shadows the builtin). Frames are `frameA` (crystal, acts on the
+A function is evaluated by MATLAB's `f.eval(ori)`, for one orientation or a container (the
+fast path). It is not callable, since variable explorers hide callables
+(mtex-toolbox/mtex#2661); there is no module-level `eval` (it shadows the builtin). Frames are `frameA` (crystal, acts on the
 right) and `frameB` (specimen, left), the accessors `f.CS`, `f.SS` as on `orientation`.
 
 `isReal` and `antipodal` are MATLAB properties, so Python properties, but they are enforced
@@ -175,7 +175,7 @@ oracles, run through the bridge where a number must be pinned.
 
 | MATLAB | Python |
 |---|---|
-| `SO3F.eval(ori)`, `eval(SO3F, ori)` | `SO3F(ori)`, `SO3F.eval(ori)`; a quadrature grid as the argument takes the FFT route |
+| `SO3F.eval(ori)`, `eval(SO3F, ori)` | `SO3F.eval(ori)`; a quadrature grid as the argument takes the FFT route |
 | `SO3FunHarmonic(fhat, cs, ss)`, `SO3FunHarmonic(psi, cs, ss)`, `SO3FunHarmonic(@fun, cs, ss)` | the same three, the callable by exact quadrature on the folded rule, `bandwidth=` on all |
 | `SO3F.isReal`, `SO3F.antipodal` | `SO3F.isReal`, `SO3F.antipodal` (by construction; `real=`, `antipodal=` keywords, `symmetrise=False` to skip the projection) |
 | `SO3FunHarmonic.quadrature(nodes, values, 'bandwidth', L, 'weights', w)` | `SO3FunHarmonic.quadrature(nodes, values, bandwidth=L, weights=w)`, `approximate` its alias |
@@ -192,7 +192,7 @@ oracles, run through the bridge where a number must be pinned.
 | NFFT `m`, `sigma` (Julia's `nfftParameters`) | finufft's `eps` (1e-8 by default), the oversampling being finufft's own choice |
 | `SO3DeLaValleePoussinKernel('halfwidth', 10*degree)` | `SO3DeLaValleePoussinKernel(halfwidth=10*degree)` |
 | `psi.A`, `psi.bandwidth`, `calcFourier(psi, L)` | `psi.A`, `psi.bandwidth` (both derived from the rule of the family, never stored), `calcFourier(psi, L)` |
-| `psi.eval(t)`, `psi.halfwidth`, `grad(psi, t)` | `psi(t)`, `psi.eval(t)`, `psi.halfwidth()` (a method in MATLAB's base classes), `psi.grad(t)` |
+| `psi.eval(t)`, `psi.halfwidth`, `grad(psi, t)` | `psi.eval(t)`, `psi.halfwidth()` (a method in MATLAB's base classes), `psi.grad(t)` |
 | `SO3Kernel(A)`, `S2Kernel(A)`, `S1Kernel(fhat)` | the same: the kernels given by coefficients are the base classes, as in MATLAB (not Julia's `ChebyshevKernel`) |
 | `calcDensity(ori, 'halfwidth', hw, 'weights', w)` | `calcDensity(ori, halfwidth=hw, weights=w)`, the kernel form up to 200 orientations and the harmonic form above or with `harmonic=True`; `calcDensity(v)` on directions and axes, `calcDensity(rho)` on angles |
 | `calcDensity(ori, 'antipodal')` | `calcDensity(ori.withExchange())` |
@@ -259,8 +259,8 @@ bench/harmonics.py                E3
    section 13.
 2. **Type parameters as fields** (`isReal`, `antipodal` properties enforced by construction).
    Recommendation: yes, as P1 did with the geometry parameters.
-3. **Callable functions**: `f(ori)` through `__call__`, `f.eval(ori)` kept as the MATLAB
-   method, no module-level `eval`. Recommendation: yes.
+3. **Evaluation**: the method `f.eval(ori)` as in MATLAB, no `__call__` and no module-level
+   `eval`.
 4. **Arrays of functions**: a single function holds a coefficient array with an optional
    leading batch axis (vector-valued functions and batch transforms sharing one plan), the
    `MtexArray` container reserved for the geometric `(..., k)` objects. Alternative: an

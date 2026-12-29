@@ -4,7 +4,7 @@
 #
 #   SO3VF = SO3VectorFieldHarmonic(fhat, CS, SS, 'right')      three coefficient columns, the components
 #   SO3VF = SO3VectorFieldHarmonic(fun | t | field, CS, SS, bandwidth=)
-#   SO3VF(ori)                                                  the tangent vectors at ori
+#   SO3VF.eval(ori)                                             the tangent vectors at ori
 #   SO3VF.left(), SO3VF.right(), component(SO3VF, i), curl(SO3VF), div(SO3VF), antiderivative(SO3VF)
 #   dot(SO3VF, x), cross(SO3VF, W), f * SO3VF, abs(SO3VF), normalize(SO3VF), rotate, inv
 #
@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from ..geometry.arguments import asFunction
 from ..geometry.kernels import _qmulNumpy as _qmul, qconj
 from ..geometry.frames import referenceFrame
 from ..geometry.grids.so3grid import equispacedSO3Grid
@@ -219,9 +220,6 @@ class SO3VectorField:
     side stripped"""
     return componentFrames(self.CS, self.SS, self.tangentSpace)
 
-  def __call__(self, x):
-    return self.eval(x)
-
   def _rotationsFor(self, x):
     return _rotationsFor(self, x)
 
@@ -243,7 +241,7 @@ class SO3VectorField:
     side = _side(side)
     if side == self.tangentSpace and isinstance(self, SO3VectorFieldHarmonic):
       return self
-    return SO3VectorFieldHarmonic(lambda o: self(o), self.CS, self.SS, side, bandwidth=self.bandwidth + (1 if isinstance(self, SO3VectorFieldHarmonic) else 0))
+    return SO3VectorFieldHarmonic(self.eval, self.CS, self.SS, side, bandwidth=self.bandwidth + (1 if isinstance(self, SO3VectorFieldHarmonic) else 0))
 
   def _sameFrames(self, w):
     if w.CS is not self.CS or w.SS is not self.SS:
@@ -437,8 +435,8 @@ class SO3VectorFieldHarmonic(SO3VectorField):
         CS, SS = fhat[0].CS, fhat[0].SS
       L = max(f.bandwidth for f in fhat)
       fhat = np.stack([f.truncate(L)._fhat for f in fhat], axis=-1)
-    elif callable(fhat) and not isinstance(fhat, np.ndarray):
-      fhat, cut = self._byQuadrature(fhat, CS, SS, side, bandwidth)
+    elif callable(asFunction(fhat)):
+      fhat, cut = self._byQuadrature(asFunction(fhat), CS, SS, side, bandwidth)
       self._fhat, self.CS, self.SS, self.tangentSpace = fhat, CS, SS, side
       self._fhat = self.symmetrise()._fhat
       self._fhat = self.truncate(cut)._fhat
@@ -740,7 +738,7 @@ def div(v, x=None):
     curl, antiderivative, SO3FunHarmonic.grad"""
   v = SO3VectorFieldHarmonic(v)
   f = SO3FunHarmonic(_divergenceCoefficients(v._fhat, v.tangentSpace), v.CS, v.SS, real=True, symmetrise=False, _internal=True)
-  return f if x is None else f(x)
+  return f if x is None else f.eval(x)
 
 
 def curl(v, x=None):
@@ -763,7 +761,7 @@ def curl(v, x=None):
   G = [differentiate(v._fhat[:, k], v.tangentSpace) for k in range(3)]
   rot = np.stack([G[2][:, 1] - G[1][:, 2], G[0][:, 2] - G[2][:, 0], G[1][:, 0] - G[0][:, 1]], axis=-1)
   c = v._rebuild(rot + v._fhat if v.tangentSpace == "left" else rot - v._fhat)
-  return c if x is None else c(x)
+  return c if x is None else c.eval(x)
 
 
 def antiderivative(v, x=None, conservative=False, tol=1e-4):
@@ -797,7 +795,7 @@ def antiderivative(v, x=None, conservative=False, tol=1e-4):
   f = d._rebuild(fhat)
   if not conservative and np.linalg.norm(differentiate(f._fhat, v.tangentSpace) - v._fhat) > tol * max(np.linalg.norm(v._fhat), np.finfo(float).eps):
     raise ValueError("the field is not conservative: it is not the gradient of a function")
-  return f if x is None else f(x)
+  return f if x is None else f.eval(x)
 
 
 def grad(f, x=None, side="left", delta=0.05 * degree):
@@ -810,7 +808,7 @@ def grad(f, x=None, side="left", delta=0.05 * degree):
     if not f.isReal:
       raise ValueError("the gradient of a complex valued function is not a real vector field")
     field = SO3VectorFieldHarmonic(differentiate(f._fhat, side), f.CS, f.SS, side, symmetrise=False)
-    return field if x is None else field(x)
+    return field if x is None else field.eval(x)
   if x is not None and isinstance(f, (SO3FunRBF, SO3FunCBF)):
     return f.grad(x, side)
   steps = [rotation.byAxisAngle(e, delta / 2) for e in (xvector, yvector, zvector)]
@@ -821,11 +819,11 @@ def grad(f, x=None, side="left", delta=0.05 * degree):
     for i, s in enumerate(steps):
       plus = orientation._fromRotation((s * r if side == "left" else r * s).data, (f.CS, f.SS), f.antipodal)
       minus = orientation._fromRotation((s.inv() * r if side == "left" else r * s.inv()).data, (f.CS, f.SS), f.antipodal)
-      g[:, i] = (np.real(f(plus)).ravel() - np.real(f(minus)).ravel()) / delta
+      g[:, i] = (np.real(f.eval(plus)).ravel() - np.real(f.eval(minus)).ravel()) / delta
     return g
 
   field = SO3VectorFieldHandle(fun, f.CS, f.SS, side, bandwidth=f.bandwidth)
-  return field if x is None else field(x)
+  return field if x is None else field.eval(x)
 
 
 def component(v, i):
@@ -885,10 +883,10 @@ def mapField(op, v, *args, bandwidth=None, invariant=False, reduce=False):
   def evaluate(a):
     if isinstance(a, SO3VectorField):
       v._sameFrames(a)
-      return _tangentValues(a(os), v.tangentSpace)
+      return _tangentValues(a.eval(os), v.tangentSpace)
     if isinstance(a, (int, float, np.number)):
       return a
-    return np.real(a(os)).reshape(-1, 1)
+    return np.real(a.eval(os)).reshape(-1, 1)
 
   values = op(evaluate(v), *(evaluate(a) for a in args))
   if reduce:
@@ -919,10 +917,9 @@ class SO3VectorFieldHandle(SO3VectorField):
   def __init__(self, fun, *args, bandwidth=None):
     side, rest = _readSide(args)
     if isinstance(fun, SO3VectorField):
-      v = fun
-      fun, rest, side, bandwidth = (lambda o: v(o)), [v.CS, v.SS], v.tangentSpace, v.bandwidth
+      rest, side, bandwidth = [fun.CS, fun.SS], fun.tangentSpace, fun.bandwidth
     self.CS, self.SS = _framesAmong([a for a in rest if isinstance(a, referenceFrame)])
-    self.fun, self.tangentSpace = fun, side
+    self.fun, self.tangentSpace = asFunction(fun), side
     self.bandwidth = getMTEXpref("defaultSO3Bandwidth") if bandwidth is None else int(bandwidth)
 
   def eval(self, x):
@@ -932,7 +929,7 @@ class SO3VectorFieldHandle(SO3VectorField):
     return self._tangent(_tangentValues(self.fun(o), self.tangentSpace), x)
 
   def _harmonicField(self, side, bandwidth):
-    return SO3VectorFieldHarmonic(lambda o: self(o), self.CS, self.SS, side, bandwidth=self.bandwidth if bandwidth is None else bandwidth)
+    return SO3VectorFieldHarmonic(self.eval, self.CS, self.SS, side, bandwidth=self.bandwidth if bandwidth is None else bandwidth)
 
   # the coefficients of the harmonic form at the bandwidth hint
   @property
@@ -1051,7 +1048,7 @@ class SO3VectorFieldRBF(SO3VectorField):
       res = 5 * degree if resolution is None else resolution
       psi = kernel if kernel is not None else SO3DeLaValleePoussinKernel(halfwidth=res)
       g = equispacedSO3Grid(v.CS, v.SS, resolution=res)
-      self._fit(v(orientation._fromRotation(g.data, (v.CS, v.SS))), psi)
+      self._fit(v.eval(orientation._fromRotation(g.data, (v.CS, v.SS))), psi)
       return
     self.center = center.flatten()
     self.weights = np.asarray(weights, dtype=float).reshape(-1, 3)
@@ -1079,7 +1076,7 @@ class SO3VectorFieldRBF(SO3VectorField):
         cj = _qmul(_qmul(l[None], cs), r[None])
         M = (rotation(l).matrix() if t.side == "left" else rotation(qconj(r)).matrix()) / (len(L) * len(R))
         d = np.abs(cs @ cj.T)
-        k = psi(np.minimum(d, 1.0)) * (d > cut)
+        k = psi.eval(np.minimum(d, 1.0)) * (d > cut)
         A += np.kron(k, M)
     w = np.linalg.lstsq(A, t.data.reshape(-1), rcond=None)[0]
     self.center, self.weights, self.psi, self.tangentSpace = center, w.reshape(-1, 3), psi, t.side
@@ -1123,7 +1120,7 @@ class SO3VectorFieldRBF(SO3VectorField):
     out = np.zeros((len(q), 3))
     for start in range(0, len(q), 1024):
       D = np.abs(q[start:start + 1024] @ cs.T)
-      K = self.psi(np.minimum(D, 1.0)) * (D > cut)
+      K = self.psi.eval(np.minimum(D, 1.0)) * (D > cut)
       out[start:start + 1024] = K @ w
     return self._tangent(out, x)
 

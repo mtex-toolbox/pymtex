@@ -20,42 +20,42 @@ def weightedDensity():
 
 def test_S1FunHarmonic_ofAKernelIsTheRealEvenKernelOfMeanOne():
   f = S1FunHarmonic(S1FejerKernel(12))
-  assert np.allclose(f(xs), S1FejerKernel(12)(xs)) and np.isclose(mean(f), 1) and f.isReal and f.even
+  assert np.allclose(f.eval(xs), S1FejerKernel(12).eval(xs)) and np.isclose(mean(f), 1) and f.isReal and f.even
 
 
 def test_S1FunHarmonic_evaluatesItsFourierSeries():
-  assert np.allclose(g(xs), [np.sum(c * np.exp(-1j * np.arange(-4, 5) * x)) for x in xs])
+  assert np.allclose(g.eval(xs), [np.sum(c * np.exp(-1j * np.arange(-4, 5) * x)) for x in xs])
 
 
 def test_S1FunHarmonic_algebraIsPointwise():
   f = S1FunHarmonic(S1FejerKernel(12))
-  assert np.allclose((f + g)(xs), f(xs) + g(xs)) and np.allclose((2 * g - 1)(xs), 2 * g(xs) - 1)
+  assert np.allclose((f + g).eval(xs), f.eval(xs) + g.eval(xs)) and np.allclose((2 * g - 1).eval(xs), 2 * g.eval(xs) - 1)
 
 
 def test_diff_isTheDerivative():
-  assert np.allclose(g.diff()(xs), [(g(x + 1e-6) - g(x - 1e-6)) / 2e-6 for x in xs], atol=1e-6)
+  assert np.allclose(g.diff().eval(xs), [(g.eval(x + 1e-6) - g.eval(x - 1e-6)) / 2e-6 for x in xs], atol=1e-6)
 
 
 def test_rotate_shiftsTheArgument():
-  assert np.allclose(g.rotate(0.4)(xs), g(xs - 0.4))
+  assert np.allclose(g.rotate(0.4).eval(xs), g.eval(xs - 0.4))
 
 
 def test_S1FunHarmonic_fromACallableIsTheSeries():
-  assert S1FunHarmonic(lambda x: g(x), bandwidth=4).isclose(g)
+  assert S1FunHarmonic(lambda x: g.eval(x), bandwidth=4).isclose(g)
 
 
 def test_quadrature_recoversTheSeries():
   q = quadratureS1Grid(4)
-  assert S1FunHarmonic.quadrature(q.nodes(), g(q.nodes()), bandwidth=4, weights=q.weights).isclose(g)
+  assert S1FunHarmonic.quadrature(q.nodes(), g.eval(q.nodes()), bandwidth=4, weights=q.weights).isclose(g)
 
 
 def test_norm_isTheL2Norm():
   q8 = quadratureS1Grid(8)
-  assert np.isclose(norm(g) ** 2, np.sum(np.abs(g(q8.nodes())) ** 2) / len(q8))
+  assert np.isclose(norm(g) ** 2, np.sum(np.abs(g.eval(q8.nodes())) ** 2) / len(q8))
 
 
 def test_conj_isPointwise():
-  assert np.allclose(g.conj()(xs), np.conj(g(xs)))
+  assert np.allclose(g.conj().eval(xs), np.conj(g.eval(xs)))
 
 
 def test_repr_namesTheClass():
@@ -75,9 +75,9 @@ def test_calcDensity_ofAnglesHasMeanOne():
 # a density of angles follows its weights
 def test_calcDensity_followsItsWeights():
   d = weightedDensity()
-  assert np.isclose(d(2.0), 3 * d(0.0), rtol=1e-3)
+  assert np.isclose(d.eval(2.0), 3 * d.eval(0.0), rtol=1e-3)
   v, x = d.max()
-  assert abs(x - 2.0) < 1e-3 and np.isclose(v, d(2.0), rtol=1e-6)
+  assert abs(x - 2.0) < 1e-3 and np.isclose(v, d.eval(2.0), rtol=1e-6)
 
 
 # smoothing twice adds the variances
@@ -89,7 +89,7 @@ def test_conv_ofADensityAddsTheVariances():
 # axes: the density repeats after half a turn and keeps only the even modes
 def test_calcDensity_ofAxesRepeatsAfterHalfATurn():
   a = calcDensity([0.3, 1.0], sigma=0.2, antipodal=True)
-  assert np.isclose(a(0.3), a(0.3 + pi)) and a.antipodal
+  assert np.isclose(a.eval(0.3), a.eval(0.3 + pi)) and a.antipodal
 
 
 # Silverman's rule gives a width, and a kernel of one's own is taken as it is
@@ -114,10 +114,10 @@ def test_max_numLocalFindsTheMaximaOfAPeriodicWave(k):
 def test_max_withANumberOrAFunctionIsThePointwiseExtremumByQuadrature(other):
   # MATLAB's max(sF, c) and max(sF1, sF2): the quadrature of the pointwise extremum
   f = S1FunHarmonic(lambda x: np.sin(x) + 0.3 * np.cos(2 * x), bandwidth=4)
-  value = (lambda x: other(x)) if callable(other) else (lambda x: other)
+  value = (lambda x: other.eval(x)) if isinstance(other, S1FunHarmonic) else (lambda x: other)
   for op, npop in ((S1FunHarmonic.max, np.maximum), (S1FunHarmonic.min, np.minimum)):
     h = op(f, other, bandwidth=32)
-    assert isinstance(h, S1FunHarmonic) and h.isclose(S1FunHarmonic(lambda x: npop(f(x), value(x)), bandwidth=32), rtol=1e-12)
+    assert isinstance(h, S1FunHarmonic) and h.isclose(S1FunHarmonic(lambda x: npop(f.eval(x), value(x)), bandwidth=32), rtol=1e-12)
 
 
 @pytest.mark.parametrize("tol", [1e-2, 1e-4, 1e-8])

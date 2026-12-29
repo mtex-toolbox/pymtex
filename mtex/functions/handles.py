@@ -15,6 +15,7 @@ import numpy as np
 
 from .so3funclass import SO3Fun
 from .s2funclass import S2Fun
+from ..geometry.arguments import asFunction
 from ..geometry.orientation import orientation
 from ..geometry.quaternion import orthogonalTransform, rotation
 from ..geometry.session import SESSION, getMTEXpref
@@ -37,9 +38,6 @@ class SO3FunGeneric(SO3Fun):
   frames, the operations through the harmonic form, and sums as compositions"""
   isReal = True
   antipodal = False
-
-  def __call__(self, x):
-    return self.eval(x)
 
   def _harmonic(self, bandwidth=None):
     L = self.bandwidth if bandwidth is None else int(bandwidth)
@@ -266,8 +264,8 @@ class SO3FunHandle(SO3FunGeneric):
 
   def __init__(self, fun, *frames, bandwidth=None, antipodal=False, real=True, symmetrise=False):
     if isinstance(fun, (SO3FunHarmonic, SO3FunGeneric, SO3FunRBF, SO3FunCBF)):
-      f = fun
-      fun, frames = (lambda o: f(o)), (f.CS, f.SS)
+      frames = (fun.CS, fun.SS)
+    fun = asFunction(fun)
     self.CS, self.SS = _framesAmong(frames)
     if antipodal and self.CS is not self.SS:
       raise ValueError("exchange symmetry needs the same frame on both sides")
@@ -278,7 +276,7 @@ class SO3FunHandle(SO3FunGeneric):
   def eval(self, x):
     """evaluate the callable at orientations in the function's reference frames.
 
-      values = f(ori)
+      values = f.eval(ori)
 
     Plain rotations are wrapped as orientations carrying the function's frames. An
     orientation query must already have compatible frames. For a scalar-valued callable,
@@ -358,7 +356,7 @@ class SO3FunComposition(SO3FunGeneric):
 
   def eval(self, x):
     """the sum of the values of the components at the orientations x"""
-    return sum(t(x) for t in self.components)
+    return sum(t.eval(x) for t in self.components)
 
   def mean(self):
     """the sum of the means of the components"""
@@ -535,10 +533,10 @@ class S2FunHandle(_S2Direct):
   # symmetrise=False says the callable is symmetric by construction
   def __init__(self, fun, frame=None, *, bandwidth=None, antipodal=False, real=True, symmetrise=None):
     if isinstance(fun, S2FunHarmonic) or hasattr(fun, "_harmonicS2"):
-      f = fun
-      fun, frame = (lambda v: f(v)), f.frame
-      antipodal = antipodal or f.antipodal
+      frame = fun.frame
+      antipodal = antipodal or fun.antipodal
       symmetrise = False if symmetrise is None else symmetrise
+    fun = asFunction(fun)
     self.frame = frame
     average = (antipodal or False) if symmetrise is None else symmetrise
     self.fun = _symmetrisedS2(fun, frame, antipodal) if average else fun
@@ -559,13 +557,10 @@ class S2FunHandle(_S2Direct):
         raise ValueError("the directions live in another frame than the function") from None
     return vector3d(v.normalize().data, frame=self.frame)
 
-  def __call__(self, x):
-    return self.eval(x)
-
   def eval(self, x):
     """evaluate the callable at unit directions in the function's frame.
 
-      values = f(directions)
+      values = f.eval(directions)
 
     Query directions are normalised and checked for frame compatibility before the
     callable receives them. Scalar-valued output is reshaped to the query shape. Real
@@ -630,7 +625,7 @@ def _directRatio(f, g):
   if f.frame is not g.frame:
     raise ValueError("the functions live in different frames")
   # the operands are symmetric already, so their ratio is
-  return S2FunHandle(lambda v: f(v) / g(v), f.frame, bandwidth=max(f.bandwidth, g.bandwidth), antipodal=f.antipodal and g.antipodal, real=f.isReal and g.isReal, symmetrise=False)
+  return S2FunHandle(lambda v: f.eval(v) / g.eval(v), f.frame, bandwidth=max(f.bandwidth, g.bandwidth), antipodal=f.antipodal and g.antipodal, real=f.isReal and g.isReal, symmetrise=False)
 
 
 class S2FunSum(_S2Direct):
@@ -662,12 +657,9 @@ class S2FunSum(_S2Direct):
     """the largest bandwidth of the summands"""
     return max(t.bandwidth for t in self.components)
 
-  def __call__(self, x):
-    return self.eval(x)
-
   def eval(self, x):
     """the sum of the values of the summands at the directions x"""
-    return sum(t(x) for t in self.components)
+    return sum(t.eval(x) for t in self.components)
 
   def mean(self):
     """the sum of the means of the summands"""
@@ -718,7 +710,7 @@ class S1FunHandle:
     bandwidth - largest Fourier mode of harmonic approximations; maxS1Bandwidth when omitted
     real - return real values, dropping any imaginary part
   Output
-    f - S1FunHandle, evaluated with f(angles)
+    f - S1FunHandle, evaluated with f.eval(angles)
   Properties
     fun - wrapped callable
     bandwidth - resolution used by harmonic operations
@@ -727,17 +719,14 @@ class S1FunHandle:
     S1FunHarmonic, S1FunHarmonic.interpolate"""
 
   def __init__(self, fun, *, bandwidth=None, real=True):
-    self.fun = fun
+    self.fun = asFunction(fun)
     self.bandwidth = getMTEXpref("maxS1Bandwidth") if bandwidth is None else int(bandwidth)
     self.isReal = bool(real)
-
-  def __call__(self, x):
-    return self.eval(x)
 
   def eval(self, x):
     """call the supplied function at numeric angles in radians.
 
-      values = f(angles)
+      values = f.eval(angles)
 
     Angles are passed to the callable as a floating-point array. For a real handle,
     any imaginary part is discarded. The callable is responsible for its periodicity

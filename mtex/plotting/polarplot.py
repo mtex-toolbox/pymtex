@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from ..geometry.arguments import asFunction
 from ..geometry.kernels import columnMax, columnMin
 from ..geometry.funcs import angle
 from ..geometry.plottingconvention import plottingConvention
@@ -175,7 +176,7 @@ def plotS1(sF, *args, lineWidth=1.0, displayName=None, color=None, polar=True, h
   refuseVariants(kw)
   fmt = [a for a in args if isinstance(a, str)]
   omega = np.linspace(0, 2 * np.pi, 361)
-  d = np.real(np.asarray(sF(omega), dtype=complex)).reshape(-1)
+  d = np.real(np.asarray(sF.eval(omega), dtype=complex)).reshape(-1)
   fig = gcm()
   # an axes the user made with plt.subplot takes the line, as MATLAB's subplot does
   user = None
@@ -214,7 +215,7 @@ def plotSectionS2(sF, sec, eta=np.pi / 2, omega=None, lineWidth=1.0, displayName
   pushed out to the values and seen down sec; polarplot=True as a polar line over the angle"""
   omega, ring = _sectionCircle(sec, eta, omega)
   fr = getattr(sF, "frame", None)
-  d = np.real(np.asarray(sF(vector3d(ring, frame=fr, isNormalized=True)), dtype=complex)).reshape(-1)
+  d = np.real(np.asarray(sF.eval(vector3d(ring, frame=fr, isNormalized=True)), dtype=complex)).reshape(-1)
   refuseVariants(kw)
   if polarplot:
     pC = _functionConvention(sF, how2plot)
@@ -276,12 +277,12 @@ def quiverSectionS2(sF, vF, sec, eta=np.pi / 2, color=None, lineWidth=0.5, autoS
   _, ring = _sectionCircle(sec, eta, np.linspace(0, 2 * np.pi, 36))
   fr = getattr(sF, "frame", None)
   S2 = vector3d(ring, frame=fr, isNormalized=True)
-  v = vF(S2) if callable(vF) and not hasattr(vF, "eval") else vF.eval(S2)
+  v = asFunction(vF)(S2)
   antipodal = bool(getattr(v, "antipodal", False))
   V = np.asarray(v.data if isinstance(v, vector3d) else v, dtype=float).reshape(-1, 3)
   if normalized:
     V = V / np.linalg.norm(V, axis=1, keepdims=True)
-  d = np.real(np.asarray(sF(S2), dtype=complex)).reshape(-1)
+  d = np.real(np.asarray(sF.eval(S2), dtype=complex)).reshape(-1)
   P = d[:, None] * ring
   # MATLAB's quiver3 scale: the longest arrow autoScaleFactor times the mean spacing
   n = np.sqrt(len(P))

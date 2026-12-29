@@ -50,9 +50,9 @@ def calcDensity(x, Fourier=False, **kwargs):
     f = calcDensity(X, range=[[0, 0], [1, 1]], rng=rng)    # estimate a joint density from rows of (x, y) samples
 
   The estimate replaces the sample cloud with a smooth function. Narrow kernels retain
-  finer detail; wider kernels suppress more sampling noise. Use odf(oriQuery),
-  sF(vQuery) or f(xQuery) to evaluate it. For a joint density in two dimensions, use
-  f(xQuery, yQuery); the coordinate arrays broadcast together.
+  finer detail; wider kernels suppress more sampling noise. Use odf.eval(oriQuery),
+  sF.eval(vQuery) or f.eval(xQuery) to evaluate it. For a joint density in two dimensions, use
+  f.eval(xQuery, yQuery); the coordinate arrays broadcast together.
 
   The input determines the domain and the meaning of the density:
 

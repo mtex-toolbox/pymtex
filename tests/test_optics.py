@@ -46,7 +46,7 @@ def test_birefringence_atAListOfDirectionsAndOnTheSphere():
   assert dns.shape == (5,) and fasts.shape == (5,) and np.allclose(fasts.dot(vs, symmetry=False), 0, atol=1e-12) and np.allclose(fasts.dot(slows, symmetry=False), 0, atol=1e-12)
   dF, fF, sF = birefringence(rI)
   v = Miller(1, 1, 1, OLIVINE)
-  assert np.isclose(np.real(dF(v)), birefringence(rI, v)[0]) and np.isclose(abs(fF(v).dot(birefringence(rI, v)[1])), 1)
+  assert np.isclose(np.real(dF.eval(v)), birefringence(rI, v)[0]) and np.isclose(abs(fF.eval(v).dot(birefringence(rI, v)[1])), 1)
   assert np.allclose(rI.birefringence(v)[0], birefringence(rI, v)[0])
 
 
@@ -85,8 +85,8 @@ def test_spectralTransmission_onTheSphereAgreesWithTheDirections():
   channels = spectralTransmission(rI, 30000, tau=15 * degree)
   direct = spectralTransmission(rI, v, 30000, tau=15 * degree)
   assert len(channels) == 3 and channels[0].antipodal and channels[0].frame is OLIVINE
-  assert np.allclose([np.real(c(v)) for c in channels], direct, atol=2e-2)
-  assert np.allclose([np.real(c(v)) for c in rI.spectralTransmission(30000, tau=15 * degree)], direct, atol=2e-2)
+  assert np.allclose([np.real(c.eval(v)) for c in channels], direct, atol=2e-2)
+  assert np.allclose([np.real(c.eval(v)) for c in rI.spectralTransmission(30000, tau=15 * degree)], direct, atol=2e-2)
 
 
 def test_a_list_of_tensors_pairs_with_the_directions():

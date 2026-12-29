@@ -335,7 +335,7 @@ def plotFunction3d(f, resolution=2.5 * degree, colormap="WhiteJet", colorRange=N
   axesKw = _keys(kw)
   V, _ = sphereMesh(resolution)
   fr = getattr(f, "frame", None)
-  vals = np.real(np.asarray(f(vector3d(V, frame=fr, isNormalized=True)), dtype=complex)).reshape(-1)
+  vals = np.real(np.asarray(f.eval(vector3d(V, frame=fr, isNormalized=True)), dtype=complex)).reshape(-1)
   limits = max(1e-12, 1.1 * np.max(np.abs(vals))) if radial else 1.12
   sP = _spaceAxes(fr, limits=limits, **axesKw)
   h = _sphere(sP, resolution, vals, colormap, colorRange, radial, grid=grid, axisLabels=False, grid_res=grid_res)
@@ -409,7 +409,7 @@ def surf(sF, layout=None, figSize=None, scaling=True, colormap="parula", resolut
   fs = [sF] if not getattr(sF, "shape", ()) else [sF[k] for k in np.ndindex(sF.shape)]
   V, F = sphereMesh(resolution)
   fr = getattr(sF, "frame", None)
-  values = [np.real(np.asarray(f(vector3d(V, frame=fr, isNormalized=True)), dtype=complex)).reshape(-1) for f in fs]
+  values = [np.real(np.asarray(f.eval(vector3d(V, frame=fr, isNormalized=True)), dtype=complex)).reshape(-1) for f in fs]
   if len(fs) == 1 and getattr(sF, "isReal", True) and scaling:
     a, b = values[0].min(), values[0].max()
     if b > a:
@@ -463,7 +463,7 @@ def _quiverField3d(vF, resolution=15 * degree, color="k", arrowSize=0.75, grid=T
   V = equispacedS2Grid(resolution=resolution).data.reshape(-1, 3)
   e, a = np.radians(sP.ax.elev), np.radians(sP.ax.azim)
   V = V[V @ np.array([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)]) > -0.05]
-  W = vF(vector3d(V, frame=fr, isNormalized=True)).data.reshape(-1, 3)
+  W = vF.eval(vector3d(V, frame=fr, isNormalized=True)).data.reshape(-1, 3)
   # the longest arrow spans the grid spacing, the rest in proportion
   scale = 0.9 * resolution * arrowSize / max(np.max(np.linalg.norm(W, axis=1)), 1e-12)
   D = scale * W
@@ -1025,7 +1025,7 @@ def plotODF3d(odf, *args, surf3=10, resolution=5 * degree, colormap="parula", ax
     ori = orientation._fromRotation(q.reshape(-1, 4), (odf.CS, odf.SS), odf.antipodal)
     inside = (omega.reshape(-1) <= w) & oR.checkInside(ori)
     V = np.zeros(inside.size)
-    V[inside] = np.real(np.asarray(odf(ori[inside]))).reshape(-1)
+    V[inside] = np.real(np.asarray(odf.eval(ori[inside]))).reshape(-1)
     V = V.reshape(omega.shape)
     sP = _spaceAxes(odf.CS, limits=1.1 * w / degree, decorated=True, **axesKw)
     _spaceLabels(sP.ax, "axisAngle")
@@ -1036,7 +1036,7 @@ def plotODF3d(odf, *args, surf3=10, resolution=5 * degree, colormap="parula", ax
     bounds = np.array(eulerRegion(odf.CS, odf.SS))
     axes = [np.arange(0, b + 1e-9, resolution) for b in bounds]
     E = np.meshgrid(*axes, indexing="ij")
-    V = np.real(np.asarray(odf(orientation.byEuler(E[0], E[1], E[2], "Bunge", odf.CS, odf.SS)))).reshape(E[0].shape)
+    V = np.real(np.asarray(odf.eval(orientation.byEuler(E[0], E[1], E[2], "Bunge", odf.CS, odf.SS)))).reshape(E[0].shape)
     sP = _spaceAxes(odf.CS, limits=(0, float(bounds.max() / degree)), decorated=True, **axesKw)
     _eulerBox(sP.ax, bounds / degree)
     sP.coordinates = "Euler"

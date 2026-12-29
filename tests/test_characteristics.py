@@ -39,7 +39,7 @@ def test_entropy_ofADensityIsNegativeAndMinusTheIntegralOfFLogF(cubic15):
   e = entropy(H)
   assert e < 0
   g = quadratureSO3Grid(bandwidthFor(80, cs, ss), cs, ss)
-  v = H(g.nodes())
+  v = H.eval(g.nodes())
   assert np.isclose(e, -np.sum(g.weights * np.where(v > 0, v * np.log(np.where(v > 0, v, 1)), 0)), rtol=1e-3)
   assert np.isclose(entropy(cubic15.odf), e, rtol=1e-2) and np.isclose(H.entropy(), e)
 
@@ -108,7 +108,7 @@ def _volumeCase(csName, ssName):
     fs["CBF"] = fibreODF(Miller(1, 1, 1, cs), vector3d(1, 0, 2), ss, halfwidth=15 * degree)
   fs["Fourier"] = SO3FunHarmonic(fs["RBF"], bandwidth=32)
   grid = equispacedSO3Grid(cs, ss, resolution=1.5 * degree)
-  values = {k: np.real(f(grid)).reshape(-1) / grid.size for k, f in fs.items()}
+  values = {k: np.real(f.eval(grid)).reshape(-1) / grid.size for k, f in fs.items()}
   distances = {}
   # the angles of the grid to a centre or a fibre, computed once for every representation
   def distance(key, x):
@@ -166,7 +166,7 @@ def test_volume_onTheSphereIsTheIntegralOverEveryDirectionWithinTheRadius(group)
   odf = unimodalODF(orientation.byEuler(10 * degree, 30 * degree, 50 * degree, cs, ss), halfwidth=10 * degree)
   g = Miller(equispacedS2Grid(resolution=1 * degree), cs)
   fs = (uniformODF(cs, ss).radon(r=zvector), odf.radon(r=zvector))
-  fgs = [np.real(f(g)).reshape(-1) / g.size for f in fs]
+  fgs = [np.real(f.eval(g)).reshape(-1) / g.size for f in fs]
   for h in (Miller(0, 0, 1, cs), Miller(1, 0, 0, cs), Miller(1, 1, 1, cs), Miller(1, 2, 4, cs)):
     d = angle(g, h, antipodal=True)
     for f, fg in zip(fs, fgs):
@@ -196,7 +196,7 @@ def test_max_isOneValueAndOneOrientationAtTheHigherMode(bimodal):
   odf, c1 = bimodal.odf, bimodal.c1
   v, o = max(odf)
   assert isinstance(v, float) and isinstance(o, orientation)
-  assert angle(o, c1) < 0.5 * degree and np.isclose(v, odf(c1), rtol=1e-3)
+  assert angle(o, c1) < 0.5 * degree and np.isclose(v, odf.eval(c1), rtol=1e-3)
   assert odf.max()[0] == v
 
 
@@ -209,18 +209,18 @@ def test_max_ofTheHarmonicFormFindsTheSameMode(bimodal):
   v, _ = max(bimodal.odf)
   H = SO3FunHarmonic(bimodal.odf)
   vh, oh = max(H)
-  assert angle(oh, bimodal.c1) < 0.5 * degree and np.isclose(vh, H(oh), rtol=1e-6) and np.isclose(vh, v, rtol=5e-2)
+  assert angle(oh, bimodal.c1) < 0.5 * degree and np.isclose(vh, H.eval(oh), rtol=1e-6) and np.isclose(vh, v, rtol=5e-2)
 
 
 def test_min_isAValueAndItsOrientation(bimodal):
   vm, om = min(bimodal.odf)
-  assert vm < 1e-3 and np.isclose(vm, bimodal.odf(om))
+  assert vm < 1e-3 and np.isclose(vm, bimodal.odf.eval(om))
 
 
 def test_max_onTheSphereFindsTheBinghamMode():
   s = S2FunHarmonic(rotate(S2FunBingham([-10.0, -4.0, 0.0]), rotation.byAxisAngle(yvector, 0.4)), bandwidth=30)
   vs, ps = max(s)
-  assert angle(ps, rotation.byAxisAngle(yvector, 0.4) * zvector) < 0.3 * degree and np.isclose(vs, s(ps), rtol=1e-5)
+  assert angle(ps, rotation.byAxisAngle(yvector, 0.4) * zvector) < 0.3 * degree and np.isclose(vs, s.eval(ps), rtol=1e-5)
 
 
 def test_max_ofASymmetricSphericalFunctionIsInItsFrame():
@@ -239,7 +239,7 @@ def test_max_numLocalOfASymmetricFunctionGivesDistinctOrbits():
   for i in range(2):
     for j in range(i + 1, 2):
       assert angle(pa[i], pa[j]) > 2 * degree
-  assert np.isclose(va[0], np.max(np.real(adf(equispacedS2Grid(resolution=0.5 * degree)))), rtol=1e-3)
+  assert np.isclose(va[0], np.max(np.real(adf.eval(equispacedS2Grid(resolution=0.5 * degree)))), rtol=1e-3)
 
 
 @pytest.mark.parametrize("make", [lambda f: S1FunHarmonic(f, bandwidth=8), lambda f: S1FunHandle(f, bandwidth=8)], ids=["harmonic", "handle"])
@@ -249,8 +249,8 @@ def test_max_andMin_ofAFunctionOnTheCircleTakeEveryForm(make):
   xs = np.linspace(0, 2 * pi, 7)
   for flat, name in ((max, "max"), (min, "min")):
     own = getattr(f, name)
-    assert np.allclose(flat(f, 0.5)(xs), own(0.5)(xs), atol=1e-12)
-    assert np.allclose(flat(f, 2 * f)(xs), own(2 * f)(xs), atol=1e-12)
+    assert np.allclose(flat(f, 0.5).eval(xs), own(0.5).eval(xs), atol=1e-12)
+    assert np.allclose(flat(f, 2 * f).eval(xs), own(2 * f).eval(xs), atol=1e-12)
     v, x = flat(f, numLocal=3)
     assert len(v) == 3 and np.allclose(v, own(numLocal=3)[0], atol=1e-12) and np.allclose(x, own(numLocal=3)[1], atol=1e-12)
 
@@ -291,7 +291,7 @@ def test_grid_basins_climb_to_peaks():
   cs = crystalFrame("222")
   odf = unimodalODF(orientation(rotation.rand(3, rng=rng), cs), halfwidth=10 * degree)
   g = equispacedSO3Grid(cs, odf.SS, resolution=5 * degree)
-  v = np.real(odf(g)).ravel()
+  v = np.real(odf.eval(g)).ravel()
   peak = _gridBasins(g, v, 1.5 * g.res)
   # every node reaches a peak no lower than itself, a peak is its own peak and beats its neighbours
   assert np.all(v[peak] >= v) and np.array_equal(peak[peak], peak)
@@ -347,7 +347,7 @@ def test_calcComponents_weighsTheSeedsByTheFunctionByDefault():
   t = _cubicModes(8 * degree)
   seed = discreteSample(t.odf, 200, rng=rng)
   _, w, cId = calcComponents(t.odf, seed=seed, verbose=False)
-  _, we, cIde = calcComponents(t.odf, seed=seed, weights=np.real(t.odf(seed)), verbose=False)
+  _, we, cIde = calcComponents(t.odf, seed=seed, weights=np.real(t.odf.eval(seed)), verbose=False)
   assert np.allclose(w, we) and np.array_equal(cId, cIde)
 
 
@@ -397,7 +397,7 @@ def test_calcMDF_ofTheUniformODFIsUniform():
   cs = crystalFrame("mmm")
   m = calcMDF(uniformODF(cs))
   assert m.antipodal and np.isclose(mean(m), 1) and m.CS is cs and m.SS is cs
-  assert np.max(np.abs(m(rotation.rand(20, rng=rng)) - 1)) < 1e-6
+  assert np.max(np.abs(m.eval(rotation.rand(20, rng=rng)) - 1)) < 1e-6
 
 
 def test_calcMDF_ofASharpODFConcentratesAtTheIdentity():
@@ -405,7 +405,7 @@ def test_calcMDF_ofASharpODFConcentratesAtTheIdentity():
   odf = unimodalODF(orientation(rotation.rand(rng=rng), crystalFrame("mmm")), halfwidth=5 * degree)
   assert calcMIndex(odf, resolution=2 * degree) > 0.5
   m2 = calcMDF(odf, odf)
-  assert m2(rotation.id) > 10 * m2(rotation.rand(rng=rng))
+  assert m2.eval(rotation.id) > 10 * m2.eval(rotation.rand(rng=rng))
 
 
 def test_calcMDF_ofTwoODFsLivesBetweenTheirCrystalFrames():
@@ -482,7 +482,7 @@ def test_discreteSample_shareNearTheCentreIsTheVolumeThere(sampled):
 def test_calcDensity_withTheSameKernelIsTheODFConvolvedWithIt(sampled):
   c = sampled.c
   est = calcDensity(sampled.o, halfwidth=10 * degree)
-  assert np.isclose(est(c), conv(sampled.odf, SO3DeLaValleePoussinKernel(halfwidth=10 * degree))(c), rtol=0.15)
+  assert np.isclose(est.eval(c), conv(sampled.odf, SO3DeLaValleePoussinKernel(halfwidth=10 * degree)).eval(c), rtol=0.15)
 
 
 def test_discreteSample_ofACompositionOfKernelForms(sampled):
@@ -533,7 +533,7 @@ def test_discreteSample_ofASymmetricDensityCoversTheWholeSphere():
   # the sector nodes spread by the group
   adf = calcAxisDistribution(crystalFrame("m-3m"))
   da = discreteSample(adf, 4000, rng=rng)
-  assert da.antipodal and np.count_nonzero(da.z < 0) > 100 and np.mean(np.real(adf(da))) > 1.05
+  assert da.antipodal and np.count_nonzero(da.z < 0) > 100 and np.mean(np.real(adf.eval(da))) > 1.05
 
 
 # 2000 orientations of a trigonal texture, half uniform

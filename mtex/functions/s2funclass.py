@@ -40,7 +40,7 @@ class S2Fun:
 
   Use S2FunHarmonic for spherical harmonic coefficients, S2FunHandle for a callable,
   S2FunTri for values on a triangulation, or S2FunBingham for an axial density.
-  Evaluate a concrete function with f(v), where v is vector3d or Miller directions.
+  Evaluate a concrete function with f.eval(v), where v is vector3d or Miller directions.
   A frame can impose crystal symmetry; antipodal functions satisfy f(v)=f(-v).
 
   Directional densities from calcDensity and S2FunBingham have spherical mean one,

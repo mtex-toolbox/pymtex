@@ -25,7 +25,7 @@ def test_grad_isTangentialAndTheCentralDifference():
     g = grad(s, v)
     assert abs(g.dot(v)) < 1e-10
     t = v.cross(xvector).normalize()
-    fd = (s((v + d * t).normalize()) - s((v - d * t).normalize())) / (2 * d)
+    fd = (s.eval((v + d * t).normalize()) - s.eval((v - d * t).normalize())) / (2 * d)
     assert abs(g.dot(t) - fd) < 1e-6 * (1 + abs(fd))
 
 
@@ -35,8 +35,8 @@ def test_grad_fieldHasBandwidthOneMoreAndEvaluatesAsThePointwiseGradient():
   assert isinstance(G, S2VectorFieldHarmonic) and G.bandwidth == s.bandwidth + 1
   vs = vector3d.rand(8, rng=rng)
   scale = gradScale(s, vs)
-  assert np.max(np.abs(G(vs).data - grad(s, vs).data)) < 1e-5 * scale
-  assert np.max(np.abs(G(vs).data - np.stack([G(vs[i]).data for i in range(8)]))) < 1e-12
+  assert np.max(np.abs(G.eval(vs).data - grad(s, vs).data)) < 1e-5 * scale
+  assert np.max(np.abs(G.eval(vs).data - np.stack([G.eval(vs[i]).data for i in range(8)]))) < 1e-12
 
 
 def test_grad_meanIsTwiceTheFirstMomentAndGreensIdentityHolds():
@@ -44,7 +44,7 @@ def test_grad_meanIsTwiceTheFirstMomentAndGreensIdentityHolds():
   # identity int |grad s|^2 = -int s Laplace s holds
   s = randomS2(49)
   G = grad(s)
-  moment = np.array([mean(S2FunHarmonic(lambda v: s(v) * v.data[..., i], bandwidth=s.bandwidth + 1)) for i in range(3)])
+  moment = np.array([mean(S2FunHarmonic(lambda v: s.eval(v) * v.data[..., i], bandwidth=s.bandwidth + 1)) for i in range(3)])
   assert np.allclose(G.mean().data, 2 * moment, atol=1e-5)
   assert np.isclose(mean(dot(G, G)), -dot(s, laplace(s)), rtol=1e-5)
 
@@ -62,7 +62,7 @@ def test_grad_ofASymmetricFunctionIsEquivariant():
     M = E[i].matrix()
     for j in range(2):
       v = vs[j].data
-      assert np.linalg.norm(Gc(vector3d(M @ v)).data - M @ Gc(vector3d(v)).data) < 1e-5 * scale
+      assert np.linalg.norm(Gc.eval(vector3d(M @ v)).data - M @ Gc.eval(vector3d(v)).data) < 1e-5 * scale
   assert np.linalg.norm(symmetrise(Gc).fhat - Gc.fhat) < 1e-5 * np.linalg.norm(Gc.fhat)
 
 
@@ -74,8 +74,8 @@ def test_rotate_commutesWithGrad():
   q = rotation.byAxisAngle(vector3d(1, 2, 3).normalize(), 37 * degree)
   Gr = rotate(G, q)
   ref = grad(rotate(s, q))
-  assert np.max(np.abs(Gr(vs).data - ref(vs).data)) < 1e-5 * scale
-  assert np.max(np.abs(Gr(vs).data - (q * vector3d(G(q.inv() * vs).data)).data)) < 1e-12
+  assert np.max(np.abs(Gr.eval(vs).data - ref.eval(vs).data)) < 1e-5 * scale
+  assert np.max(np.abs(Gr.eval(vs).data - (q * vector3d(G.eval(q.inv() * vs).data)).data)) < 1e-12
 
 
 def test_rotate_ofAFramedFieldTakesAnOrientationFromItsFrame():
@@ -92,10 +92,10 @@ def test_S2VectorFieldHarmonic_fromACallableSamplesOrComponents():
   # the field from a callable and from samples on the rule
   G = grad(randomS2(36))
   L = G.bandwidth
-  assert S2VectorFieldHarmonic(lambda v: G(v), bandwidth=L).isclose(G, 1e-5)
+  assert S2VectorFieldHarmonic(lambda v: G.eval(v), bandwidth=L).isclose(G, 1e-5)
   g = quadratureS2Grid(L)
-  assert S2VectorFieldHarmonic(g.nodes(), G(g.nodes()), bandwidth=L, weights=g.weights).isclose(G, 1e-5)
-  assert interpolate(g.nodes(), G(g.nodes()), bandwidth=L, weights=g.weights).isclose(G, 1e-4)
+  assert S2VectorFieldHarmonic(g.nodes(), G.eval(g.nodes()), bandwidth=L, weights=g.weights).isclose(G, 1e-5)
+  assert interpolate(g.nodes(), G.eval(g.nodes()), bandwidth=L, weights=g.weights).isclose(G, 1e-4)
   assert S2VectorFieldHarmonic([G.component(i) for i in range(3)]).isclose(G, 1e-12)
 
 
@@ -106,16 +106,16 @@ def test_S2VectorFieldHarmonic_algebraIsPointwise():
   H = S2VectorFieldHarmonic(rng.standard_normal((25, 3)) + 1j * rng.standard_normal((25, 3)))
   vs = vector3d.rand(6, rng=rng)
   d = dot(G, H)
-  assert np.allclose(d(vs), np.sum(G(vs).data * H(vs).data, axis=-1), rtol=1e-5)
-  assert np.allclose(cross(G, H)(vs).data, np.cross(G(vs).data, H(vs).data), rtol=1e-5)
-  assert np.allclose((s * H)(vs).data, s(vs)[:, None] * H(vs).data, rtol=1e-5)
-  assert np.allclose(abs(H)(vs), np.linalg.norm(H(vs).data, axis=-1), rtol=1e-1)
-  assert np.allclose(np.linalg.norm(H.normalize()(vs).data, axis=-1), 1, rtol=1e-1)
-  assert np.allclose(dot(H, yvector)(vs), H(vs).y)
-  assert np.allclose(cross(H, yvector)(vs).data, np.cross(H(vs).data, yvector.data))
+  assert np.allclose(d.eval(vs), np.sum(G.eval(vs).data * H.eval(vs).data, axis=-1), rtol=1e-5)
+  assert np.allclose(cross(G, H).eval(vs).data, np.cross(G.eval(vs).data, H.eval(vs).data), rtol=1e-5)
+  assert np.allclose((s * H).eval(vs).data, s.eval(vs)[:, None] * H.eval(vs).data, rtol=1e-5)
+  assert np.allclose(abs(H).eval(vs), np.linalg.norm(H.eval(vs).data, axis=-1), rtol=1e-1)
+  assert np.allclose(np.linalg.norm(H.normalize().eval(vs).data, axis=-1), 1, rtol=1e-1)
+  assert np.allclose(dot(H, yvector).eval(vs), H.eval(vs).y)
+  assert np.allclose(cross(H, yvector).eval(vs).data, np.cross(H.eval(vs).data, yvector.data))
   assert np.allclose(H.mean().data, np.real(H.fhat[0]) / np.sqrt(4 * np.pi))
-  assert np.allclose((H + xvector)(vs[0]).data, H(vs[0]).data + xvector.data)
-  assert np.allclose(H.antipode()(vs[0]).data, H(-vs[0]).data)
+  assert np.allclose((H + xvector).eval(vs[0]).data, H.eval(vs[0]).data + xvector.data)
+  assert np.allclose(H.antipode().eval(vs[0]).data, H.eval(-vs[0]).data)
 
 
 def test_S2VectorFieldHandle_wrapsAndConvertsToHarmonic():
@@ -123,12 +123,12 @@ def test_S2VectorFieldHandle_wrapsAndConvertsToHarmonic():
   H = S2VectorFieldHarmonic(rng.standard_normal((25, 3)) + 1j * rng.standard_normal((25, 3)))
   vs = vector3d.rand(6, rng=rng)
   hd = S2VectorFieldHandle(lambda v: v.cross(zvector), bandwidth=4)
-  assert np.allclose(hd(vs).data, np.cross(vs.data, zvector.data))
+  assert np.allclose(hd.eval(vs).data, np.cross(vs.data, zvector.data))
   hh = S2VectorFieldHarmonic(hd)
-  assert hh.bandwidth == 4 and np.max(np.abs(hh(vs).data - hd(vs).data)) < 1e-5
+  assert hh.bandwidth == 4 and np.max(np.abs(hh.eval(vs).data - hd.eval(vs).data)) < 1e-5
   q = rotation.byAxisAngle(xvector, 20 * degree)
-  assert np.max(np.abs(rotate(hd, q)(vs).data - rotate(hh, q)(vs).data)) < 1e-5
-  assert np.max(np.abs(S2VectorFieldHandle(H)(vs).data - H(vs).data)) < 1e-12
+  assert np.max(np.abs(rotate(hd, q).eval(vs).data - rotate(hh, q).eval(vs).data)) < 1e-5
+  assert np.max(np.abs(S2VectorFieldHandle(H).eval(vs).data - H.eval(vs).data)) < 1e-12
 
 
 def test_thetaVector_rhoVector_areAnOrthonormalTangentialBasis():
@@ -146,11 +146,11 @@ def test_S2VectorFieldHarmonic_framedEvaluatesDirectionsOfItsFrameOnly():
   # a framed field evaluates framed directions of its frame only
   cs = crystalFrame("m-3m")
   Hc = S2VectorFieldHarmonic(rng.standard_normal((25, 3)) + 1j * rng.standard_normal((25, 3)), cs)
-  assert isinstance(Hc(Miller(1, 1, 0, cs)), vector3d)
+  assert isinstance(Hc.eval(Miller(1, 1, 0, cs)), vector3d)
   with pytest.raises(ValueError):
-    Hc(vector3d(xvector, frame=specimenFrame("1")))
+    Hc.eval(vector3d(xvector, frame=specimenFrame("1")))
   M = cs.sym.rot.flatten()[2].matrix()
-  assert np.linalg.norm(Hc(vector3d(M @ xvector.data)).data - M @ Hc(xvector).data) < 1e-10
+  assert np.linalg.norm(Hc.eval(vector3d(M @ xvector.data)).data - M @ Hc.eval(xvector).data) < 1e-10
 
 
 def test_the_normal_field():
@@ -164,7 +164,7 @@ def test_the_normal_field():
 def test_angle_withAVectorIsTheAngleWithTheConstantField(v):
   H = S2VectorFieldHarmonic(rng.standard_normal((25, 3)) + 1j * rng.standard_normal((25, 3)))
   vs = vector3d.rand(6, rng=rng)
-  assert np.allclose(H.angle(v)(vs), H.angle(0 * H + v)(vs), atol=1e-10)
+  assert np.allclose(H.angle(v).eval(vs), H.angle(0 * H + v).eval(vs), atol=1e-10)
 
 
 @pytest.mark.parametrize("op", [np.multiply, lambda a, f: a * f + a, lambda a, f: np.sum(a * a, axis=-1, keepdims=True) * f])
@@ -177,6 +177,6 @@ def test_mapField_broadcastsAFunctionAgainstAField(op):
   v = S2VectorFieldHarmonic(lambda x: vector3d(x.y, -x.x, 0 * x.z), bandwidth=4)
   F = S2FunHarmonic(lambda x: 1 + x.z ** 2, bandwidth=4)
   u = mapField(op, v, F, bandwidth=16)
-  expected = op(_values(v(w)), np.real(F(w)).reshape(-1, 1))
-  got = _values(u(w)) if expected.shape[-1] == 3 else np.real(u(w)).reshape(-1, 1)
+  expected = op(_values(v.eval(w)), np.real(F.eval(w)).reshape(-1, 1))
+  got = _values(u.eval(w)) if expected.shape[-1] == 3 else np.real(u.eval(w)).reshape(-1, 1)
   assert np.max(np.abs(got - expected)) < 10 * NUFFT_EPS

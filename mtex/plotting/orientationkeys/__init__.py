@@ -536,11 +536,11 @@ class spotColorKey(orientationColorKey):
     if len(color) != center.size:
       raise ValueError("one colour per centre")
     flat = ori.flatten()
-    psi0 = float(self.psi(1.0))
+    psi0 = float(self.psi.eval(1.0))
     rgb = np.ones((flat.size, 3))
     for j in range(center.size):
       omega = np.asarray(flat.angle(center[j])).reshape(-1)
-      w = np.asarray(self.psi(np.cos(omega / 2)), dtype=float).reshape(-1) / psi0
+      w = np.asarray(self.psi.eval(np.cos(omega / 2)), dtype=float).reshape(-1) / psi0
       hsv = rgb2hsv(color[j])
       rgb = rgb * hsv2rgb(hsv[0], w * hsv[1], 1.0)
     return rgb.reshape(ori.shape + (3,))

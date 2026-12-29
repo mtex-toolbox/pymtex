@@ -15,6 +15,7 @@ import numpy as np
 
 from .kernels import _groupSums
 from .s2funclass import S2Fun
+from ..geometry.arguments import asFunction
 from ..geometry.s2triangulation import S2Triangulation
 from ..geometry.units import degree
 from ..geometry.vector3d import vector3d, asVector3d
@@ -31,7 +32,7 @@ class S2FunTri(S2Fun):
   The value within a spherical triangle is the barycentric interpolation of its three
   vertex values. Duplicate directions are merged and their values averaged. Passing
   a callable samples it on a grid of 1.5 degrees before constructing the triangulation.
-  The result can be evaluated with f(queryDirections).
+  The result can be evaluated with f.eval(queryDirections).
 
   This representation stores sample values rather than harmonic coefficients. Products,
   powers and pointwise transforms operate at the vertices and interpolate the transformed
@@ -51,9 +52,9 @@ class S2FunTri(S2Fun):
     vector3d.interp, S2FunHarmonic, S2Triangulation"""
 
   def __init__(self, nodes, values=None):
-    if callable(nodes) and not isinstance(nodes, (vector3d, S2Triangulation)):
+    if callable(asFunction(nodes)):
       from ..geometry.grids.s2grid import equispacedS2Grid
-      fun, nodes = nodes, equispacedS2Grid(resolution=1.5 * degree)
+      fun, nodes = asFunction(nodes), equispacedS2Grid(resolution=1.5 * degree)
       values = fun(nodes)
     if isinstance(nodes, S2Triangulation):
       self.tri = nodes
@@ -102,9 +103,6 @@ class S2FunTri(S2Fun):
       corners = self.tri.T[t]
       f[ok] = np.einsum("nk,nkc->nc", lam, self.values[corners])
     return f.reshape(shape) if self.values.shape[1] == 1 else f.reshape(shape + (-1,))
-
-  def __call__(self, v):
-    return self.eval(v)
 
   def mean(self):
     """estimate the spherical mean using Voronoi areas around the sample vertices.

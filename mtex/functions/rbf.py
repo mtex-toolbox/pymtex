@@ -75,8 +75,8 @@ def supportCosine(psi, tol=1e-9):
     x = 1 + math.log(tol) / (2 * psi.kappa)
     return math.sqrt(x) if x > 0 else -1.0
   omega = np.linspace(0, np.pi, 361)
-  values = np.abs(psi(np.cos(omega / 2)))
-  small = values <= tol * psi(1.0)
+  values = np.abs(psi.eval(np.cos(omega / 2)))
+  small = values <= tol * psi.eval(1.0)
   # the first angle from which every later value is small
   tail = np.cumsum(~small[::-1])[::-1] == 0
   i = np.flatnonzero(tail)
@@ -93,7 +93,7 @@ def _blockSum(q, cs, w, psi, cut):
       D = np.abs(q[i:i + rows] @ cs[j:j + cols].T)
       mask = D > cut
       values = np.zeros(D.shape)
-      values[mask] = psi(np.minimum(D[mask], 1.0))
+      values[mask] = psi.eval(np.minimum(D[mask], 1.0))
       out[i:i + rows] += values @ w[j:j + cols]
   return out
 
@@ -131,7 +131,7 @@ def _cellSum(q, c, w, L, R, antipodal, psi, cut):
       cols = cols % n
       d = np.abs(dots)
       keep = d > cut
-      values = psi(np.minimum(d[keep], 1.0)) * w[cols[keep]]
+      values = psi.eval(np.minimum(d[keep], 1.0)) * w[cols[keep]]
       out[start:start + len(qb)] += np.bincount(rows[keep] // imgs.shape[1], weights=values, minlength=len(qb))
   return out / m
 
@@ -294,9 +294,6 @@ class SO3FunRBF(SO3Fun):
     m = len(L) * len(R) * (2 if self.antipodal else 1)
     w = np.concatenate([self.weights, self.weights]) if self.antipodal else self.weights
     return q.transpose(1, 0, 2, 3).reshape(-1, 4), np.repeat(w, len(L) * len(R)) / m
-
-  def __call__(self, x):
-    return self.eval(x)
 
   def eval(self, x):
     """the kernel sum over the centres and their symmetric copies; a large sum goes through the
@@ -677,9 +674,6 @@ class SO3FunCBF(SO3Fun):
     Rv = np.repeat(rs.reshape(self.h.size, len(L), 1, 3), len(R), axis=2).reshape(-1, 3)
     return H, Rv, np.repeat(self.weights, m) / m
 
-  def __call__(self, x):
-    return self.eval(x)
-
   def eval(self, x):
     """the values at rotations or orientations, the kernel sum over the fibres and their symmetric
     equivalents"""
@@ -697,7 +691,7 @@ class SO3FunCBF(SO3Fun):
     step = max(1, BLOCK // max(len(w), 1))
     for start in range(0, len(q), step):
       t = np.clip(quat2mat(q[start:start + step]).reshape(-1, 9) @ P, -1, 1)
-      out[start:start + step] = self.psi(t) @ w
+      out[start:start + step] = self.psi.eval(t) @ w
     return out.reshape(r.shape)
 
   # fhat_l^{ka} = A_l 4pi/(2l+1)^{3/2} Y_l^k(r) conj(Y_l^a(h)), from the addition theorem and H4, projected

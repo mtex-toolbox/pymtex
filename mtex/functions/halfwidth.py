@@ -641,7 +641,7 @@ def selectHalfwidth(E, method="UCV", halfwidths=None, noiseFloor=True, z=2.0, al
     theta = np.linspace(-60, 60, 121)*degree
     probe = vector3d(np.sin(theta), np.zeros_like(theta), np.cos(theta))
     print('Selected halfwidth (degrees):', round(float(halfwidth/degree), 2))
-    plt.plot(theta/degree, density(probe))
+    plt.plot(theta/degree, density.eval(probe))
     plt.xlabel('Angle from z in the x-z plane (degrees)')
     plt.ylabel('Direction density (mean one on the sphere)')
     plt.show()

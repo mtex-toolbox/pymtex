@@ -260,7 +260,7 @@ def grad(f, x=None, side="left"):
     grad(odf, ori)
     grad(odf, side='right')"""
   if isinstance(f, S1FunHarmonic):
-    return f.diff() if x is None else f.diff()(x)
+    return f.diff() if x is None else f.diff().eval(x)
   if isinstance(f, S2FunHarmonic):
     from .s2vectorfield import grad as gradS2
     return gradS2(f, x)
@@ -363,7 +363,7 @@ def radon(f, h=None, r=None, superposition=None, bandwidth=None):
     if len(c) != len(hs):
       raise ValueError("one superposition coefficient per crystal direction")
     P = sum(ci * f._poleFigure(hi, bandwidth) for ci, hi in zip(c, hs))
-  return P if r is None else P(r)
+  return P if r is None else P.eval(r)
 
 
 def invRadon(s):
@@ -423,7 +423,7 @@ def mapFun(op, f, *gs, bandwidth=None):
     L0 = _mapBandwidth((f, *gs), bandwidth, "maxSO3Bandwidth")
     L = bandwidthFor(L0, f.CS, f.SS)
     q = quadratureSO3Grid(L, f.CS, f.SS)
-    values = np.asarray(op(f(q), *(g(q) for g in gs)))
+    values = np.asarray(op(f.eval(q), *(g.eval(q) for g in gs)))
     # values of a list of functions: the nodes first, then the shape of the list
     shape = values.shape[1:]
     cols = values.reshape(values.shape[0], -1)
@@ -434,10 +434,10 @@ def mapFun(op, f, *gs, bandwidth=None):
       f._sameFrames(g)
     L = _mapBandwidth((f, *gs), bandwidth, "maxS2Bandwidth")
     q = quadratureS2Grid(L)
-    values = op(f(q), *(g(q) for g in gs))
+    values = op(f.eval(q), *(g.eval(q) for g in gs))
     return S2FunHarmonic(sphericalSeriesAdjoint(q, values, L), f.frame, real=values.dtype.kind != "c", antipodal=f.antipodal and all(g.antipodal for g in gs), _internal=True)
   L = _mapBandwidth((f, *gs), bandwidth, "maxS1Bandwidth")
-  return S1FunHarmonic(lambda x: op(f(x), *(g(x) for g in gs)), bandwidth=L)
+  return S1FunHarmonic(lambda x: op(f.eval(x), *(g.eval(x) for g in gs)), bandwidth=L)
 
 
 __all__ = ["mapFun", "transformODF"]

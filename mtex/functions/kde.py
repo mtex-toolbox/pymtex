@@ -4,7 +4,7 @@
 #   f = Gaussian(m, delta);  f(x) = Gaussian(m, delta, x)   exp(-(x-m)^2/delta^2) / (delta sqrt(pi))
 #   f = calcDensity(x, range=[lo, hi])           one dimension, the diffusion estimator
 #   f = calcDensity(np.column_stack([x, y]), range=[[x0, y0], [x1, y1]])   d dimensions, the EM mixture
-#   f(x), f(xGrid, yGrid), f.bandwidth           the density as an interpolant on its grid
+#   f.eval(x), f.eval(xGrid, yGrid), f.bandwidth  the density as an interpolant on its grid
 from __future__ import annotations
 
 import math
@@ -42,9 +42,9 @@ class griddedDensity:
   """a density tabulated on a Cartesian grid and evaluated by cubic interpolation
 
     f = griddedDensity((x,), values)
-    y = f(queryX)
+    y = f.eval(queryX)                     # or f(queryX)
     f = griddedDensity((x, y), values)
-    z = f(queryX, queryY)
+    z = f.eval(queryX, queryY)
 
   One coordinate array defines each grid axis, with values.shape matching their lengths.
   Evaluation broadcasts the query coordinates and returns one interpolated value per point.
@@ -73,13 +73,16 @@ class griddedDensity:
     else:
       self._f = RegularGridInterpolator(grid, values, method="cubic", bounds_error=False, fill_value=None)
 
-  def __call__(self, *x):
+  def eval(self, *x):
+    """the density at the coordinates, one array per dimension"""
     if len(x) != len(self.grid):
       raise ValueError(f"the density is {len(self.grid)} dimensional, it takes {len(self.grid)} coordinates")
     if len(x) == 1:
       return self._f(np.asarray(x[0], dtype=float))
     x = np.broadcast_arrays(*[np.asarray(c, dtype=float) for c in x])
     return self._f(np.stack([c.ravel() for c in x], axis=-1)).reshape(x[0].shape)
+
+  __call__ = eval
 
   def __repr__(self):
     dims = " × ".join(str(len(g)) for g in self.grid)

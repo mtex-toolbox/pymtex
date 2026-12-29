@@ -21,11 +21,11 @@ def meanByQuadrature(psi):
   x, w = gaussLegendre(400)
   if isinstance(psi, SO3Kernel):
     omega = (x + 1) * (pi / 2)
-    return np.sum(w * psi(np.cos(omega / 2)) * np.sin(omega / 2) ** 2)
+    return np.sum(w * psi.eval(np.cos(omega / 2)) * np.sin(omega / 2) ** 2)
   if isinstance(psi, S2Kernel):
-    return np.sum(w * psi(x)) / 2
+    return np.sum(w * psi.eval(x)) / 2
   x = np.linspace(0, 2 * pi, 4001)[:-1]
-  return np.mean(psi(x))
+  return np.mean(psi.eval(x))
 
 
 def centralDifference(f, x, h=1e-5):
@@ -50,7 +50,7 @@ def test_calcFourier_ofAnSO3FamilyIsItsClosedForm(psi):
   L = psi.bandwidth if isinstance(psi, (SO3DirichletKernel, SO3RestrictedDistanceKernel)) else 400
   tol = 5e-2 if isinstance(psi, (SO3BumpKernel, SO3RestrictedDistanceKernel)) else 1e-6
   sel = np.abs(t) >= 0.02 if isinstance(psi, SO3BumpKernel) else np.ones(t.shape, bool)
-  assert np.allclose(psi(t)[sel], SO3Kernel(calcFourier(psi, L))(t)[sel], atol=tol * max(1, abs(psi(1.0))), rtol=0)
+  assert np.allclose(psi.eval(t)[sel], SO3Kernel(calcFourier(psi, L)).eval(t)[sel], atol=tol * max(1, abs(psi.eval(1.0))), rtol=0)
 
 
 @pytest.mark.parametrize("psi", s2Families)
@@ -59,7 +59,7 @@ def test_calcFourier_ofAnS2FamilyIsItsClosedForm(psi):
   L = psi.bandwidth if isinstance(psi, (S2DirichletKernel, S2RestrictedDistanceKernel)) else 400
   tol = 5e-2 if isinstance(psi, (S2BumpKernel, S2RestrictedDistanceKernel)) else 1e-6
   sel = np.abs(t - np.cos(10 * degree)) >= 0.02 if isinstance(psi, S2BumpKernel) else np.ones(t.shape, bool)
-  assert np.allclose(psi(t)[sel], S2Kernel(calcFourier(psi, L))(t)[sel], atol=tol * max(1, abs(psi(1.0))), rtol=0)
+  assert np.allclose(psi.eval(t)[sel], S2Kernel(calcFourier(psi, L)).eval(t)[sel], atol=tol * max(1, abs(psi.eval(1.0))), rtol=0)
 
 
 @pytest.mark.parametrize("psi", s1Families)
@@ -67,7 +67,7 @@ def test_calcFourier_ofAnS1FamilyIsItsClosedForm(psi):
   x = np.linspace(-3, 3, 41)
   L = 2000 if isinstance(psi, S1BumpKernel) else psi.bandwidth
   sel = np.abs(np.abs(x) - 10 * degree) >= 0.05 if isinstance(psi, S1BumpKernel) else np.ones(x.shape, bool)
-  assert np.allclose(psi(x)[sel], S1Kernel(calcFourier(psi, L))(x)[sel], atol=5e-2 if isinstance(psi, S1BumpKernel) else 1e-9, rtol=0)
+  assert np.allclose(psi.eval(x)[sel], S1Kernel(calcFourier(psi, L)).eval(x)[sel], atol=5e-2 if isinstance(psi, S1BumpKernel) else 1e-9, rtol=0)
 
 
 def test_calcFourier_ofTheSquareSingularityIsStableFarBeyondMATLABsCut():
@@ -79,7 +79,7 @@ def test_calcFourier_ofTheSquareSingularityIsStableFarBeyondMATLABsCut():
 # the generic Clenshaw path is what a coefficient kernel evaluates
 def test_S2Kernel_ofTheRadonCoefficientsIsTheRadonTransform():
   psi = SO3DeLaValleePoussinKernel(20)
-  assert np.isclose(S2Kernel(calcFourier(radon(psi), 20))(0.7), radon(psi)(0.7))
+  assert np.isclose(S2Kernel(calcFourier(radon(psi), 20)).eval(0.7), radon(psi).eval(0.7))
 
 
 def test_A_isTheCoefficientsUpToTheBandwidth():
@@ -118,9 +118,9 @@ def test_mean_ofLaplaceAndSobolevIsZero():
 def test_S2BumpKernel_isTheIndicatorOfItsCapScaledToADensity():
   hw = 10 * degree
   psi = S2BumpKernel(hw)
-  assert psi(np.cos(2 * hw)) == 0
-  assert np.isclose(psi(np.cos(hw / 2)), 2 / (1 - np.cos(hw)))
-  assert psi(np.cos(hw / 4)) == psi(np.cos(hw / 2))
+  assert psi.eval(np.cos(2 * hw)) == 0
+  assert np.isclose(psi.eval(np.cos(hw / 2)), 2 / (1 - np.cos(hw)))
+  assert psi.eval(np.cos(hw / 4)) == psi.eval(np.cos(hw / 2))
 
 
 # check_S2KernelNormalization
@@ -166,7 +166,7 @@ def test_halfwidth_ofTheS1DeLaValleePoussinKernelConstructedFromOneIsNearIt():
 @pytest.mark.parametrize("psi", s1Families)
 def test_halfwidth_ofAnS1KernelIsWhereItFallsToHalf(psi):
   x = np.linspace(0, pi, 100001)
-  i = np.flatnonzero(psi(x) <= psi(0.0) / 2)[0]
+  i = np.flatnonzero(psi.eval(x) <= psi.eval(0.0) / 2)[0]
   assert np.isclose(psi.halfwidth(), x[i], atol=1e-4)
 
 
@@ -181,7 +181,7 @@ def test_radon_ofAnSO3KernelIsTheLegendreSeriesOfItsCoefficients(psi):
   assert isinstance(R, S2Kernel)
   assert np.allclose(calcFourier(R, 30), calcFourier(psi, 30))
   L = 2000 if isinstance(psi, SO3BumpKernel) else 12 if isinstance(psi, SO3DirichletKernel) else 400
-  assert np.allclose(R(t), S2Kernel(calcFourier(psi, L))(t), atol=5e-2 if isinstance(psi, SO3BumpKernel) else 1e-6, rtol=0)
+  assert np.allclose(R.eval(t), S2Kernel(calcFourier(psi, L)).eval(t), atol=5e-2 if isinstance(psi, SO3BumpKernel) else 1e-6, rtol=0)
   assert np.isclose(mean(R), 1)
 
 
@@ -239,7 +239,7 @@ s2Derivatives = [S2DeLaValleePoussinKernel(20), S2Kernel(calcFourier(S2DeLaValle
 @pytest.mark.parametrize("psi", so3Derivatives)
 def test_grad_ofAnSO3KernelIsTheDerivativeInTheAngle(psi):
   for omega in (0.2, 0.7, 1.5, 2.8):
-    assert np.isclose(grad(psi, np.cos(omega / 2)), centralDifference(lambda w: psi(np.cos(w / 2)), omega), atol=1e-6 * max(1, psi(1.0)), rtol=0)
+    assert np.isclose(grad(psi, np.cos(omega / 2)), centralDifference(lambda w: psi.eval(np.cos(w / 2)), omega), atol=1e-6 * max(1, psi.eval(1.0)), rtol=0)
 
 
 @pytest.mark.parametrize("psi", so3Derivatives)
@@ -249,35 +249,35 @@ def test_grad_ofAnSO3KernelVanishesAtTheIdentity(psi):
 
 @pytest.mark.parametrize("psi", so3Derivatives)
 def test_grad_ofAnSO3KernelWithoutArgumentIsItsDerivativeKernel(psi):
-  assert np.isclose(psi.grad()(0.8), psi.grad(0.8))
+  assert np.isclose(psi.grad().eval(0.8), psi.grad(0.8))
 
 
 @pytest.mark.parametrize("psi", s2Derivatives)
 def test_grad_ofAnS2KernelIsTheDerivativeInThePolarAngle(psi):
   for theta in (0.2, 0.7, 1.5, 2.8):
-    assert np.isclose(grad(psi, np.cos(theta)), centralDifference(lambda w: psi(np.cos(w)), theta), atol=1e-6 * max(1, psi(1.0)), rtol=0)
+    assert np.isclose(grad(psi, np.cos(theta)), centralDifference(lambda w: psi.eval(np.cos(w)), theta), atol=1e-6 * max(1, psi.eval(1.0)), rtol=0)
 
 
 @pytest.mark.parametrize("psi", s2Derivatives)
 def test_grad_ofAnS2KernelAsPolynomialIsTheDerivativeInT(psi):
-  assert np.isclose(psi.grad(0.3, polynomial=True), centralDifference(psi, 0.3), atol=1e-6 * max(1, psi(1.0)), rtol=0)
+  assert np.isclose(psi.grad(0.3, polynomial=True), centralDifference(psi.eval, 0.3), atol=1e-6 * max(1, psi.eval(1.0)), rtol=0)
 
 
 @pytest.mark.parametrize("psi", s2Derivatives)
 def test_grad_ofAnS2KernelWithoutArgumentIsItsDerivativeKernel(psi):
-  assert np.isclose(psi.grad()(0.3), psi.grad(0.3))
+  assert np.isclose(psi.grad().eval(0.3), psi.grad(0.3))
 
 
 # the Legendre series of dpsi/dt, exact for a polynomial
 @pytest.mark.parametrize("psi", [psi for psi in s2Derivatives if type(psi) is S2Kernel])
 def test_grad_ofAnS2SeriesAsPolynomialIsTheLegendreSeriesOfTheDerivative(psi):
-  assert np.isclose(psi.grad(polynomial=True)(0.3), centralDifference(psi, 0.3), atol=1e-6 * max(1, psi(1.0)), rtol=0)
+  assert np.isclose(psi.grad(polynomial=True).eval(0.3), centralDifference(psi.eval, 0.3), atol=1e-6 * max(1, psi.eval(1.0)), rtol=0)
 
 
 @pytest.mark.parametrize("psi", [S1FejerKernel(12), S1DeLaValleePoussinKernel(12), S1GaussKernel(0.3)])
 def test_grad_ofAnS1KernelIsItsDerivative(psi):
   for x in (0.2, 0.7, 1.5):
-    assert np.isclose(grad(psi, x), centralDifference(psi, x), atol=1e-5, rtol=0)
+    assert np.isclose(grad(psi, x), centralDifference(psi.eval, x), atol=1e-5, rtol=0)
 
 
 def test_grad_ofABumpKernelIsZeroInsideItsCap():
@@ -287,27 +287,27 @@ def test_grad_ofABumpKernelIsZeroInsideItsCap():
 # a handle recovers the coefficients of the family it wraps
 def test_SO3KernelHandle_recoversTheCoefficientsOfItsFunction():
   psi = SO3DeLaValleePoussinKernel(20)
-  h = SO3KernelHandle(lambda t: psi(t), bandwidth=20)
+  h = SO3KernelHandle(lambda t: psi.eval(t), bandwidth=20)
   assert np.allclose(h.A, calcFourier(psi, 20), atol=1e-10)
 
 
 def test_S2KernelHandle_recoversTheCoefficientsOfItsFunction():
   psi2 = S2DeLaValleePoussinKernel(20)
-  h2 = S2KernelHandle(lambda t: psi2(t), bandwidth=20)
+  h2 = S2KernelHandle(lambda t: psi2.eval(t), bandwidth=20)
   assert np.allclose(h2.A, calcFourier(psi2, 20), atol=1e-10)
 
 
 def test_S1KernelHandle_recoversTheCoefficientsOfItsFunction():
-  h1 = S1KernelHandle(lambda x: S1FejerKernel(12)(x), bandwidth=12)
+  h1 = S1KernelHandle(lambda x: S1FejerKernel(12).eval(x), bandwidth=12)
   assert np.allclose(h1.fhat, S1FejerKernel(12).fhat, atol=1e-10)
 
 
 def test_kernelHandle_evaluatesItsFunction():
   psi, psi2 = SO3DeLaValleePoussinKernel(20), S2DeLaValleePoussinKernel(20)
-  h = SO3KernelHandle(lambda t: psi(t), bandwidth=20)
-  h2 = S2KernelHandle(lambda t: psi2(t), bandwidth=20)
-  h1 = S1KernelHandle(lambda x: S1FejerKernel(12)(x), bandwidth=12)
-  assert np.isclose(h(0.7), psi(0.7)) and np.isclose(h2(0.7), psi2(0.7)) and np.isclose(h1(0.7), S1FejerKernel(12)(0.7))
+  h = SO3KernelHandle(lambda t: psi.eval(t), bandwidth=20)
+  h2 = S2KernelHandle(lambda t: psi2.eval(t), bandwidth=20)
+  h1 = S1KernelHandle(lambda x: S1FejerKernel(12).eval(x), bandwidth=12)
+  assert np.isclose(h.eval(0.7), psi.eval(0.7)) and np.isclose(h2.eval(0.7), psi2.eval(0.7)) and np.isclose(h1.eval(0.7), S1FejerKernel(12).eval(0.7))
 
 
 # an integer de la Vallee Poussin parameter is a polynomial of that degree, and the
@@ -330,28 +330,28 @@ def test_bandwidth_ofADirichletKernelIsItsDegree():
 def test_SO3Kernel_ofARotationIsItsValueAtTheHalfAngleCosine():
   psi = SO3DeLaValleePoussinKernel(20)
   r = rotation.rand(rng=rng)
-  assert np.isclose(psi(r), psi(np.cos(r.angle() / 2)))
-  assert np.isclose(psi(r, rotation.id), psi(r))
+  assert np.isclose(psi.eval(r), psi.eval(np.cos(r.angle() / 2)))
+  assert np.isclose(psi.eval(r, rotation.id), psi.eval(r))
 
 
 def test_SO3Kernel_ofAContainerHasItsShape():
-  assert SO3DeLaValleePoussinKernel(20)(rotation.rand(3, 4, rng=rng)).shape == (3, 4)
+  assert SO3DeLaValleePoussinKernel(20).eval(rotation.rand(3, 4, rng=rng)).shape == (3, 4)
 
 
 def test_S2Kernel_ofAVectorIsItsValueAtZ():
   psi2 = S2DeLaValleePoussinKernel(20)
   v = vector3d.rand(rng=rng)
-  assert np.isclose(psi2(v), psi2(v.z))
-  assert np.isclose(psi2(v, zvector), psi2(v))
+  assert np.isclose(psi2.eval(v), psi2.eval(v.z))
+  assert np.isclose(psi2.eval(v, zvector), psi2.eval(v))
 
 
 def test_kernel_ofASinglePrecisionArgumentIsSinglePrecision():
   psi = SO3DeLaValleePoussinKernel(20)
   c = SO3Kernel(calcFourier(psi, 20))
-  assert c(np.float32(0.9)).dtype == np.float32
-  assert np.isclose(c(np.float32(0.9)), psi(0.9), atol=1e-5 * psi(1.0), rtol=0)
-  assert radon(c)(np.float32(0.9)).dtype == np.float32
-  assert S1FejerKernel(12)(np.float32(0.3)).dtype == np.float32
+  assert c.eval(np.float32(0.9)).dtype == np.float32
+  assert np.isclose(c.eval(np.float32(0.9)), psi.eval(0.9), atol=1e-5 * psi.eval(1.0), rtol=0)
+  assert radon(c).eval(np.float32(0.9)).dtype == np.float32
+  assert S1FejerKernel(12).eval(np.float32(0.3)).dtype == np.float32
 
 
 def test_str_ofAKernelIsItsFamilyAndHalfwidth():

@@ -1286,6 +1286,7 @@
 "gridLayout.columnMajor": "gridLayout.columnMajor",
 "gridLayout.rowMajor": "gridLayout.rowMajor",
 "griddedDensity": "griddedDensity_index",
+"griddedDensity.eval": "griddedDensity.eval",
 "gridify": "gridify",
 "h5Image": "h5Image",
 "h5ImageIndex": "h5ImageIndex",

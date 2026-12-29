@@ -32,32 +32,32 @@ def test_SO3FunHarmonic_ofAKernelIsTheMeanOfTheKernelOverTheOrbit():
   psi, f, cs, ss = kernelFunction()
   A, B = cs.sym.properGroup().rotations().flatten(), ss.sym.properGroup().rotations().flatten()
   for r in rotation.rand(5, rng=rng):
-    orbit = np.mean([psi(B[j] * r * A[i]) for i in range(A.size) for j in range(B.size)])
-    assert abs(f(orientation(r, cs, ss)) - orbit) < 1e-2 * psi(1.0)
-    assert np.isclose(f(r), f(orientation(r, cs, ss)))
+    orbit = np.mean([psi.eval(B[j] * r * A[i]) for i in range(A.size) for j in range(B.size)])
+    assert abs(f.eval(orientation(r, cs, ss)) - orbit) < 1e-2 * psi.eval(1.0)
+    assert np.isclose(f.eval(r), f.eval(orientation(r, cs, ss)))
 
 
 def test_SO3FunHarmonic_ofAKernelUnsymmetrisedIsTheKernel():
   psi, _, cs, ss = kernelFunction()
   f0 = SO3FunHarmonic(psi, cs, ss, symmetrise=False)
   for r in rotation.rand(3, rng=rng):
-    assert abs(f0(r) - psi(r)) < 1e-2 * psi(1.0)
+    assert abs(f0.eval(r) - psi.eval(r)) < 1e-2 * psi.eval(1.0)
 
 
 def test_SO3FunHarmonic_evaluatesOnStrippedFramesAndRefusesAnotherFrame():
   # the frames stripped of their groups are the same frames, another frame is not
   _, f, cs, ss = kernelFunction()
-  assert np.isclose(f(orientation(rotation.id, cs.stripSym(), ss.stripSym())), f(rotation.id))
+  assert np.isclose(f.eval(orientation(rotation.id, cs.stripSym(), ss.stripSym())), f.eval(rotation.id))
   with pytest.raises(ValueError):
-    f(orientation(rotation.id, cs, specimenFrame.rolling))
+    f.eval(orientation(rotation.id, cs, specimenFrame.rolling))
 
 
 def test_SO3FunHarmonic_evaluationKeepsShapeAndValueType():
   # arrays and containers keep their shape and value type
   _, f, cs, ss = kernelFunction()
   os = orientation(rotation.rand(4, 5, rng=rng), cs, ss)
-  assert f(os).shape == (4, 5) and f(os).dtype == np.float64
-  assert np.allclose(f(os), [[f(os[i, j]) for j in range(5)] for i in range(4)])
+  assert f.eval(os).shape == (4, 5) and f.eval(os).dtype == np.float64
+  assert np.allclose(f.eval(os), [[f.eval(os[i, j]) for j in range(5)] for i in range(4)])
 
 
 def test_SO3FunHarmonic_fromCoefficientsRealOrComplex():
@@ -81,13 +81,13 @@ def test_SO3FunHarmonic_padsAVectorEndingInsideADegreeBlock():
 def test_SO3FunHarmonic_fromACallableOrSamplesOnTheQuadratureNodes():
   # from a callable by quadrature, and from samples on the quadrature nodes
   _, f, cs, ss = kernelFunction()
-  h = SO3FunHarmonic(lambda o: f(o), cs, ss, bandwidth=f.bandwidth)
+  h = SO3FunHarmonic(lambda o: f.eval(o), cs, ss, bandwidth=f.bandwidth)
   assert h.isclose(f, 1e-6)
   q = quadratureSO3Grid(f.bandwidth, cs, ss)
   o = q.nodes()
-  h2 = SO3FunHarmonic.quadrature(o, f(o), bandwidth=f.bandwidth, weights=q.weights)
+  h2 = SO3FunHarmonic.quadrature(o, f.eval(o), bandwidth=f.bandwidth, weights=q.weights)
   assert h2.isclose(f, 1e-6)
-  assert SO3FunHarmonic.quadrature(q, f(q), bandwidth=f.bandwidth).isclose(f, 1e-6)
+  assert SO3FunHarmonic.quadrature(q, f.eval(q), bandwidth=f.bandwidth).isclose(f, 1e-6)
 
 
 
@@ -127,7 +127,7 @@ def test_symmetrise_makesAFunctionInvariantUnderBothGroups():
       E, S = cs.sym.rot.flatten().rot, ss.sym.rot.flatten().rot
       for i in range(E.size):
         for j in range(S.size):
-          assert np.isclose(f(S[j] * r * E[i]), f(r))
+          assert np.isclose(f.eval(S[j] * r * E[i]), f.eval(r))
 
 
 def test_inv_swapsTheFramesAndTheArgument():
@@ -137,7 +137,7 @@ def test_inv_swapsTheFramesAndTheArgument():
   g = inv(f)
   assert g.CS is ss and g.SS is cs
   for r in rotation.rand(5, rng=rng):
-    assert np.isclose(g(r.inv()), f(r))
+    assert np.isclose(g.eval(r.inv()), f.eval(r))
   assert g.inv().isclose(f)
 
 
@@ -149,7 +149,7 @@ def test_antipodal_needsOneFrameOnBothSidesAndMakesTheFunctionEvenUnderInversion
   h = SO3FunHarmonic(randomCoefficients(5), cs, cs, antipodal=True)
   assert h.antipodal
   for r in rotation.rand(5, rng=rng):
-    assert np.isclose(h(r.inv()), h(r))
+    assert np.isclose(h.eval(r.inv()), h.eval(r))
   assert np.array_equal(h.withExchange(False).fhat, h.fhat) and not h.withExchange(False).antipodal
   assert h.withExchange(False).withExchange().isclose(h)
 
@@ -170,11 +170,11 @@ def twoFunctions():
 def test_SO3FunHarmonic_arithmeticIsPointwise():
   f, g, _, _ = twoFunctions()
   rs = rotation.rand(6, rng=rng)
-  assert np.allclose((f + g)(rs), f(rs) + g(rs))
-  assert np.allclose((f - g)(rs), f(rs) - g(rs))
-  assert np.allclose((2.5 * f)(rs), 2.5 * f(rs)) and np.allclose((f / 2)(rs), f(rs) / 2)
-  assert np.allclose((f + 3)(rs), f(rs) + 3) and np.allclose((3 - f)(rs), 3 - f(rs))
-  assert np.allclose(f.conj()(rs), np.conj(f(rs)))
+  assert np.allclose((f + g).eval(rs), f.eval(rs) + g.eval(rs))
+  assert np.allclose((f - g).eval(rs), f.eval(rs) - g.eval(rs))
+  assert np.allclose((2.5 * f).eval(rs), 2.5 * f.eval(rs)) and np.allclose((f / 2).eval(rs), f.eval(rs) / 2)
+  assert np.allclose((f + 3).eval(rs), f.eval(rs) + 3) and np.allclose((3 - f).eval(rs), 3 - f.eval(rs))
+  assert np.allclose(f.conj().eval(rs), np.conj(f.eval(rs)))
   assert (f + g).bandwidth == 8
 
 
@@ -189,9 +189,9 @@ def test_SO3FunHarmonic_meanNormAndDotAgreeWithQuadrature():
   f, g, _, _ = twoFunctions()
   q = quadratureSO3Grid(8)
   rots, w = q.nodes(), q.weights
-  assert abs(g.mean() - np.sum(w * g(rots))) < 1e-6 * abs(g.mean())
-  assert abs(norm(g) ** 2 - np.sum(w * np.abs(g(rots)) ** 2)) < 1e-6 * norm(g) ** 2
-  assert abs(dot(f, g) - np.sum(w * np.conj(f(rots)) * g(rots))) < 1e-6 * abs(dot(f, g))
+  assert abs(g.mean() - np.sum(w * g.eval(rots))) < 1e-6 * abs(g.mean())
+  assert abs(norm(g) ** 2 - np.sum(w * np.abs(g.eval(rots)) ** 2)) < 1e-6 * norm(g) ** 2
+  assert abs(dot(f, g) - np.sum(w * np.conj(f.eval(rots)) * g.eval(rots))) < 1e-6 * abs(dot(f, g))
 
 
 def test_SO3FunHarmonic_realFunctionsGiveRealNumbers():

@@ -3,7 +3,7 @@
 # docs/plans/functions.md F7)
 #
 #   vF = S2VectorFieldHarmonic(fhat, cs), S2VectorFieldHarmonic(fun, bandwidth=), S2VectorFieldHarmonic(v, values)
-#   vF(v)  the vectors at the directions;  grad(sF), grad(sF, v)
+#   vF.eval(v)  the vectors at the directions;  grad(sF), grad(sF, v)
 #   dot(vF, x), cross(vF, x), f * vF, abs(vF), normalize(vF), rotate(vF, rot), mean, norm
 #
 # The surface gradient is grad f = (L f) x xi with L_i f_l = i J_i f_l; the frame's group
@@ -15,6 +15,7 @@ import math
 
 import numpy as np
 
+from ..geometry.arguments import asFunction
 from ..geometry.frames import referenceFrame
 from ..geometry.orientation import orientation
 from ..geometry.quaternion import rotation
@@ -89,9 +90,6 @@ class S2VectorField:
   def CS(self):
     """the frame of the field, MATLAB's vF.CS"""
     return self.frame
-
-  def __call__(self, x):
-    return self.eval(x)
 
   def _framed(self, v):
     return v if self.frame is None else vector3d(v.data, frame=self.frame)
@@ -238,11 +236,11 @@ class S2VectorFieldHarmonic(S2VectorField):
         fhat = [*fhat, 0 * fhat[0]]
       L = max(f.bandwidth for f in fhat)
       fhat = np.stack([f.truncate(L)._fhat for f in fhat], axis=-1)
-    elif callable(fhat) and not isinstance(fhat, np.ndarray):
+    elif callable(asFunction(fhat)):
       L = getMTEXpref("defaultS2Bandwidth") if bandwidth is None else int(bandwidth)
       g = quadratureS2Grid(L)
       v = g.nodes()
-      values = _values(fhat(v if frame is None else vector3d(v, frame=frame)))
+      values = _values(asFunction(fhat)(v if frame is None else vector3d(v, frame=frame)))
       fhat = _adjointColumns(g, values, L, g.weights)
     fhat = np.array(fhat, dtype=complex)
     if fhat.ndim != 2 or fhat.shape[1] != 3:
@@ -338,7 +336,7 @@ class S2VectorFieldHarmonic(S2VectorField):
     return S2FunHarmonic(self._fhat[:, i], None if self.frame is None else self.frame.stripSym(), real=True, symmetrise=False, _internal=True)
 
   def eval(self, x):
-    """the vectors of the field at the directions x, vF(x)"""
+    """the vectors of the field at the directions x"""
     v = _vectorsFor(self, x).normalize()
     return vector3d(_seriesColumns(self._fhat, v).reshape(*v.shape, 3))
 
@@ -503,12 +501,12 @@ def mapField(op, v, *args, bandwidth=None, invariant=False, reduce=False):
   def evaluate(a):
     if isinstance(a, S2VectorField):
       v._sameFrames(a)
-      return _values(a(xs))
+      return _values(a.eval(xs))
     if isinstance(a, (int, float, np.number)):
       return a
     if a.frame is not v.frame:
       raise ValueError("the fields live in different frames")
-    return np.real(a(xs)).reshape(-1, 1)
+    return np.real(a.eval(xs)).reshape(-1, 1)
 
   values = op(evaluate(v), *(evaluate(a) for a in args))
   if reduce:
@@ -537,18 +535,17 @@ class S2VectorFieldHandle(S2VectorField):
 
   def __init__(self, fun, frame=None, *, bandwidth=None):
     if isinstance(fun, S2VectorField):
-      v = fun
-      fun, frame, bandwidth = (lambda x: v(x)), v.frame, v.bandwidth
-    self.fun, self.frame = fun, frame
+      frame, bandwidth = fun.frame, fun.bandwidth
+    self.fun, self.frame = asFunction(fun), frame
     self.bandwidth = getMTEXpref("defaultS2Bandwidth") if bandwidth is None else int(bandwidth)
 
   def eval(self, x):
-    """the vectors the callable gives at the directions x, vF(x)"""
+    """the vectors the callable gives at the directions x"""
     v = _vectorsFor(self, x).normalize()
     return vector3d(_values(self.fun(self._framed(v))).reshape(*v.shape, 3))
 
   def _harmonicField(self, bandwidth):
-    return S2VectorFieldHarmonic(lambda x: self(x), self.frame, bandwidth=self.bandwidth if bandwidth is None else bandwidth)
+    return S2VectorFieldHarmonic(self.eval, self.frame, bandwidth=self.bandwidth if bandwidth is None else bandwidth)
 
   @property
   def fhat(self):
@@ -564,7 +561,7 @@ class S2VectorFieldHandle(S2VectorField):
   def rotate(self, r):
     """the field rotated by r, v'(xi) = r v(r^-1 xi)"""
     rot = rotation(r.data.reshape(4))
-    return S2VectorFieldHandle(lambda x: (rot * self(rot.inv() * vector3d(x.data))).data, None if self.frame is None else _rotatedFrame(self.frame, rot), bandwidth=self.bandwidth)
+    return S2VectorFieldHandle(lambda x: (rot * self.eval(rot.inv() * vector3d(x.data))).data, None if self.frame is None else _rotatedFrame(self.frame, rot), bandwidth=self.bandwidth)
 
   def __repr__(self):
     info = "" if self.frame is None else f" ({frameLabel(self.frame)})"

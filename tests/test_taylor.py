@@ -195,8 +195,8 @@ def test_calcTaylor_harmonicFieldsApproximateTheDirectSolve(harmonicTaylor):
   cs, ss, sS, eps, MF, b, WF, os = harmonicTaylor
   direct = calcTaylor(inv(os) * eps, sS, spinSelection="minimumNorm")
   exactV = np.stack([(os[k] * vector3d(direct.W[k].vector().data)).data.reshape(3) for k in range(12)])
-  assert np.linalg.norm(np.real(MF(os)) - direct.M) / np.linalg.norm(direct.M) < 0.15
-  assert np.linalg.norm(WF(os).data.reshape(12, 3) - exactV) / np.linalg.norm(exactV) < 0.4
+  assert np.linalg.norm(np.real(MF.eval(os)) - direct.M) / np.linalg.norm(direct.M) < 0.15
+  assert np.linalg.norm(WF.eval(os).data.reshape(12, 3) - exactV) / np.linalg.norm(exactV) < 0.4
 
 
 def test_calcTaylor_harmonicFieldsAreSymmetryInvariant(harmonicTaylor):
@@ -204,13 +204,13 @@ def test_calcTaylor_harmonicFieldsAreSymmetryInvariant(harmonicTaylor):
   cs, ss, sS, eps, MF, b, WF, os = harmonicTaylor
   s = cs.rotations()[5]
   turned = orientation(rotation(os.data) * s, cs, ss)
-  assert np.allclose(np.real(MF(turned)), np.real(MF(os))) and np.allclose(WF(turned).data, WF(os).data)
+  assert np.allclose(np.real(MF.eval(turned)), np.real(MF.eval(os))) and np.allclose(WF.eval(turned).data, WF.eval(os).data)
 
 
 def test_calcTaylor_harmonicFactorAtThePageOrientation(harmonicTaylor):
   # a page value: the factor of the (0, 30, 15) orientation of the fcc crystal
   cs, ss, sS, eps, MF, b, WF, os = harmonicTaylor
-  assert abs(np.real(MF(orientation.byEuler(0, 30 * degree, 15 * degree, cs, ss))) - 2.52) < 0.15
+  assert abs(np.real(MF.eval(orientation.byEuler(0, 30 * degree, 15 * degree, cs, ss))) - 2.52) < 0.15
 
 
 def test_calcTaylor_smoothingDampsEveryDegreeOfTheSpinByTheKernel():

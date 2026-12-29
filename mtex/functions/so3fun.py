@@ -7,7 +7,7 @@
 #   SO3F = SO3FunHarmonic(fun, CS, SS, bandwidth=L)      a callable by exact quadrature
 #   SO3F = SO3FunHarmonic.quadrature(nodes, values, bandwidth=L, weights=w)
 #   SO3F._fhat, SO3F.CS, SO3F.SS, SO3F.bandwidth, SO3F.isReal, SO3F.antipodal, SO3F.power
-#   SO3F(ori), SO3F.eval(ori), SO3F.symmetrise(), SO3F.inv(), SO3F.conj(), SO3F.truncate(L)
+#   SO3F.eval(ori), SO3F.symmetrise(), SO3F.inv(), SO3F.conj(), SO3F.truncate(L)
 #   SO3F.mean(), SO3F.norm(), SO3F.dot(G), the linear algebra, SO3F.withExchange()
 #
 # The value type is a field: a real valued function carries the conjugate symmetry of H7
@@ -22,6 +22,7 @@ from numpy.lib.array_utils import normalize_axis_index
 
 from .harmonicarithmetic import _catParts, harmonicArithmetic
 from .so3funclass import SO3Fun
+from ..geometry.arguments import asFunction
 from ..geometry.frames import crystalFrame, referenceFrame, specimenFrame
 from ..geometry.orientation import orientation
 from ..geometry.quaternion import orthogonalTransform, quaternion
@@ -138,9 +139,9 @@ class SO3FunHarmonic(SO3Fun, harmonicArithmetic):
       real, bandwidth, fromUser = True, None, False
     elif isinstance(fhat, S1FunHarmonic) or hasattr(fhat, "_harmonicS1"):
       raise ValueError("a function on the circle is no function on SO(3)")
-    elif callable(fhat) and not isinstance(fhat, np.ndarray):
+    elif callable(asFunction(fhat)):
       CS, SS = _readFrames(frames)
-      fhat, real = _byQuadrature(fhat, CS, SS, bandwidth, real, antipodal, scheme)
+      fhat, real = _byQuadrature(asFunction(fhat), CS, SS, bandwidth, real, antipodal, scheme)
       bandwidth, fromUser = None, False
     else:
       CS, SS = _readFrames(frames)
@@ -259,7 +260,7 @@ class SO3FunHarmonic(SO3Fun, harmonicArithmetic):
 
       SO3F = SO3FunHarmonic.quadrature(odf, bandwidth=48)                 # another function to a bandwidth
       SO3F = SO3FunHarmonic.quadrature(lambda o: o.angle(), cs, bandwidth=16)  # a callable and its frames
-      SO3F = SO3FunHarmonic.quadrature(g, odf(g.nodes()))                 # values on a quadratureSO3Grid
+      SO3F = SO3FunHarmonic.quadrature(g, odf.eval(g.nodes()))            # values on a quadratureSO3Grid
       SO3F = SO3FunHarmonic.quadrature(ori, values, bandwidth=8)          # values at orientations, weighted equally
 
     A callable or another SO(3) function is expanded as SO3FunHarmonic(f, cs, ss, bandwidth=)
@@ -294,7 +295,7 @@ class SO3FunHarmonic(SO3Fun, harmonicArithmetic):
     See also
       SO3FunHarmonic, SO3FunHarmonic.interpolate, quadratureSO3Grid, calcDensity"""
     # quadrature(fun, cs, ss): a callable takes its frames right after it
-    if callable(nodes) and not isinstance(nodes, quaternion) and (values is None or isinstance(values, referenceFrame)):
+    if callable(asFunction(nodes)) and (values is None or isinstance(values, referenceFrame)):
       frames = frames if values is None else (values, *frames)
       return cls(nodes, *frames, bandwidth=bandwidth, real=real, antipodal=antipodal)
     L = getMTEXpref("defaultSO3Bandwidth") if bandwidth is None else int(bandwidth)
@@ -399,13 +400,10 @@ class SO3FunHarmonic(SO3Fun, harmonicArithmetic):
       return x
     raise TypeError("a function on SO(3) is evaluated at rotations, orientations or a quadrature grid")
 
-  def __call__(self, x):
-    return self.eval(x)
-
   def eval(self, x):
     """evaluate a harmonic orientation function at rotations or orientations.
 
-      values = f(ori)
+      values = f.eval(ori)
       values = f.eval(ori)
 
     An orientation argument must use the function's crystal and specimen bases; sibling

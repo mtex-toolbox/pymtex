@@ -225,7 +225,7 @@ def energyVector(C, n, speed=None, polarization=None, *, density=None):
   # a speed function and a polarisation field are evaluated at the directions
   if isinstance(speed, S2Fun):
     x = vector3d(u.data, frame=C.frame)
-    speed, polarization = np.real(speed(x)), polarization(x)
+    speed, polarization = np.real(speed.eval(x)), polarization.eval(x)
   a = _unit(C, polarization)
   out = EinsteinSum(C, [1, -2, -3, -4], a, [-2], u, [-3], a, [-4])
   data = out.data if isinstance(out, MtexArray) else np.asarray(out)

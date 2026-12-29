@@ -577,14 +577,14 @@ class spotDirectionKey(directionColorKey):
       spotColorKey, HSVDirectionKey"""
     xyz, shape = _asDirections(h)
     unit = xyz / np.linalg.norm(xyz, axis=-1, keepdims=True)
-    psi0 = float(self.psi(1.0))
+    psi0 = float(self.psi.eval(1.0))
     rgb = np.ones((len(unit), 3))
     color = np.asarray(self.color, dtype=float).reshape(-1, 3)
     if len(color) != len(self.equivalents):
       raise ValueError("one colour per centre")
     g = 1.0 if gray is None else np.clip(np.asarray(gray, dtype=float).reshape(-1), 0, 1)
     for eq, c in zip(self.equivalents, color):
-      w = g * np.asarray(self.psi(np.clip(np.max(unit @ eq.T, axis=1), -1, 1)), dtype=float) / psi0
+      w = g * np.asarray(self.psi.eval(np.clip(np.max(unit @ eq.T, axis=1), -1, 1)), dtype=float) / psi0
       hsv = rgb2hsv(c)
       # black has no hue to keep, so it fades through the grey of its weight
       f = np.stack([1 - w] * 3, axis=-1) if np.all(c == 0) else hsv2rgb(hsv[0], w * hsv[1], 1.0)

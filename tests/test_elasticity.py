@@ -73,10 +73,10 @@ def test_bulkAndShearModulus_giveTheVoigtReussAndHillAverages():
 def test_moduli_asFunctionsOnTheSphere():
   # the function forms, evaluated at directions
   C = isotropicCubic()
-  assert np.isclose(np.real(YoungsModulus(C)(vector3d.rand(rng=rng))), E_ISO)
-  assert np.isclose(np.real(linearCompressibility(C)(xvector)), 1 / (3 * K_ISO))
-  assert np.isclose(np.real(PoissonRatio(C, zvector)(xvector)), NU_ISO)
-  assert np.isclose(np.real(shearModulus(C, zvector)(xvector)), MU)
+  assert np.isclose(np.real(YoungsModulus(C).eval(vector3d.rand(rng=rng))), E_ISO)
+  assert np.isclose(np.real(linearCompressibility(C).eval(xvector)), 1 / (3 * K_ISO))
+  assert np.isclose(np.real(PoissonRatio(C, zvector).eval(xvector)), NU_ISO)
+  assert np.isclose(np.real(shearModulus(C, zvector).eval(xvector)), MU)
 
 
 def test_moduli_areMethodsToo():
@@ -116,7 +116,7 @@ def test_velocity_atAListOfDirectionsAndOnTheSphere():
   xyz = vector3d.cat(xvector, yvector, zvector)
   assert np.allclose(velocity(Co, xyz).vp, np.sqrt(np.array([320.5, 196.5, 233.5]) / 3.355))
   vpF, vs1F, vs2F, ppF, ps1F, ps2F = velocity(Co)
-  assert np.isclose(np.real(vpF(xvector)), v.vp) and ppF(xvector).antipodal and np.isclose(abs(ppF(xvector).data[0]), 1)
+  assert np.isclose(np.real(vpF.eval(xvector)), v.vp) and ppF.eval(xvector).antipodal and np.isclose(abs(ppF.eval(xvector).data[0]), 1)
 
 
 def test_energyVector_projectsOntoThePropagationDirectionAsThePhaseSpeed():
@@ -128,7 +128,7 @@ def test_energyVector_projectsOntoThePropagationDirectionAsThePhaseSpeed():
   assert np.isclose(Ve.dot(n), vpn) and Ve.norm() >= vpn
   vpF, _, _, ppF, _, _ = velocity(Co)
   VeF = energyVector(Co, None, vpF, ppF)
-  assert np.allclose(VeF(n).data, Ve.data)
+  assert np.allclose(VeF.eval(n).data, Ve.data)
 
 
 def test_velocity_takesTheDensityAsThirdArgument():

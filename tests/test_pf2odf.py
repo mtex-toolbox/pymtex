@@ -14,7 +14,7 @@ rng = np.random.default_rng(4)
 
 
 def l1(f, g, grid):
-  return np.sum(np.abs(np.real(f(grid)) - np.real(g(grid)))) / grid.size / 2
+  return np.sum(np.abs(np.real(f.eval(grid)) - np.real(g.eval(grid)))) / grid.size / 2
 
 
 # a cubic unimodal ODF, its (100) pole figure and the solver's first operator at random weights
@@ -86,7 +86,7 @@ def test_calcODF_reproducesTheODFItCameFrom(reconstruction):
   cs, ss, ref, odf, pfs, rec, g = reconstruction
   assert l1(odf, rec, g) < 0.05
   assert np.isclose(mean(rec), 1)
-  assert rec(ref) > 0.8 * np.max(np.real(rec(g))) and rec(ref) > 0.7 * odf(ref)
+  assert rec.eval(ref) > 0.8 * np.max(np.real(rec.eval(g))) and rec.eval(ref) > 0.7 * odf.eval(ref)
 
 
 def test_calcODF_putsTheScalingIntoTheNormalisation(reconstruction):
@@ -95,7 +95,7 @@ def test_calcODF_putsTheScalingIntoTheNormalisation(reconstruction):
   alpha = calcNormalization(pfs, rec)
   rec2 = calcODF(pfs * 7, resolution=10 * degree)
   assert np.allclose(calcNormalization(pfs * 7, rec2), 7 * alpha, rtol=1e-2)
-  assert np.max(np.abs(np.real(rec2(g)) - np.real(rec(g)))) < 0.05 * np.max(np.real(rec(g)))
+  assert np.max(np.abs(np.real(rec2.eval(g)) - np.real(rec.eval(g)))) < 0.05 * np.max(np.real(rec.eval(g)))
 
 
 def test_MLSSolver_exposesItsState(reconstruction):
@@ -119,7 +119,7 @@ def test_calcODF_withSpecimenSymmetryAndSuperposedPoleFigures():
   assert rec.CS is cs and rec.SS is ss
   o = orientation(rotation.rand(rng=rng), cs, ss)
   s = ss.properGroup().rotations().flatten()[1]
-  assert np.isclose(rec(o), rec(orientation(s * rotation(o.data), cs, ss)))
+  assert np.isclose(rec.eval(o), rec.eval(orientation(s * rotation(o.data), cs, ss)))
 
 
 def test_calcODF_ghostCorrectionTakesOutTheUniformPortion():
@@ -158,7 +158,7 @@ def test_zeroRangeMethod_emptiesOnlyWhereTheTextureIsNot(zeroRange):
   # a sharp texture leaves most of the orientation space empty, and nothing of the texture
   # is dropped with it
   assert 0.2 < np.count_nonzero(zero) / g.size < 0.9
-  assert np.max(np.real(odf(g))[zero]) < 0.05
+  assert np.max(np.real(odf.eval(g))[zero]) < 0.05
 
 
 def test_checkZeroRange_ofOnePoleFigure(zeroRange):
@@ -184,7 +184,7 @@ def test_calcODF_withTheZeroRangeFitsFromFewerFunctions(zeroRange):
   plain = calcODF(pfs, resolution=10 * degree)
   assert rec.center.size < plain.center.size == g.size
   assert np.all(calcError(pfs, rec) <= calcError(pfs, plain) + 0.01)
-  assert rec(ref) > 0.8 * np.max(np.real(rec(g)))
+  assert rec.eval(ref) > 0.8 * np.max(np.real(rec.eval(g)))
 
 
 def test_calcODF_zeroRangeFlagDropsNothingOnNoiseFreeData(zeroRange):

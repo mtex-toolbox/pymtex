@@ -65,9 +65,9 @@ def test_SO3FunBingham_hasMeanOneAndTheDensityAtTheMode():
   # the example of MTEX with trivial symmetry: mean one and the density at the mode
   f = SO3FunBingham([100.0, 90, 80, 0], np.eye(4), crystalFrame("1"))
   assert np.isclose(mean(f), 1)
-  assert np.isclose(f(rotation.id), np.exp(100) / mhyper([100.0, 90, 80, 0]))
+  assert np.isclose(f.eval(rotation.id), np.exp(100) / mhyper([100.0, 90, 80, 0]))
   g = quadratureSO3Grid(80)
-  assert np.isclose(np.sum(g.weights * f(g.nodes())), 1, rtol=1e-4)
+  assert np.isclose(np.sum(g.weights * f.eval(g.nodes())), 1, rtol=1e-4)
 
 
 def test_SO3FunBingham_isInvariantUnderTheCrystalSymmetry(symmetricBingham):
@@ -75,7 +75,7 @@ def test_SO3FunBingham_isInvariantUnderTheCrystalSymmetry(symmetricBingham):
   r = rotation.rand(rng=rng)
   E = cs.sym.rot.flatten().rot
   for i in range(E.size):
-    assert np.isclose(fs(r * E[i]), fs(r), rtol=1e-10)
+    assert np.isclose(fs.eval(r * E[i]), fs.eval(r), rtol=1e-10)
 
 
 def test_SO3FunBingham_refusesAxesThatAreNotOrthogonal(symmetricBingham):
@@ -89,16 +89,16 @@ def test_SO3FunBingham_evaluatesAtFramesDifferingOnlyInTheGroup(symmetricBingham
   # with other axes does not
   cs, ss, A, Q, fs, H = symmetricBingham
   r = rotation.rand(rng=rng)
-  assert np.isclose(fs(orientation(r, cs, specimenFrame("222"))), fs(r))
+  assert np.isclose(fs.eval(orientation(r, cs, specimenFrame("222"))), fs.eval(r))
   with pytest.raises(ValueError):
-    fs(orientation(r, crystalFrame("-3m"), ss))
+    fs.eval(orientation(r, crystalFrame("-3m"), ss))
 
 
 def test_SO3FunBingham_agreesWithItsHarmonicExpansion(symmetricBingham):
   cs, ss, A, Q, fs, H = symmetricBingham
   assert np.isclose(mean(H), 1, rtol=1e-6)
   rs = rotation.rand(20, rng=rng)
-  assert np.max(np.abs(H(rs) - fs(rs))) < 1e-2 * np.max(fs(rs))
+  assert np.max(np.abs(H.eval(rs) - fs.eval(rs))) < 1e-2 * np.max(fs.eval(rs))
 
 
 def test_SO3FunBingham_poleFigureByTheFibreFormulaAgreesWithTheHarmonicRoute(symmetricBingham):
@@ -107,9 +107,9 @@ def test_SO3FunBingham_poleFigureByTheFibreFormulaAgreesWithTheHarmonicRoute(sym
   h = Miller(1, 0, 0, cs)
   P = radon(fs, h)
   vs = vector3d.rand(20, rng=rng)
-  assert np.max(np.abs(P(vs) - radon(H, h)(vs))) < 1e-2 * np.max(P(vs))
+  assert np.max(np.abs(P.eval(vs) - radon(H, h).eval(vs))) < 1e-2 * np.max(P.eval(vs))
   assert fs.radon(h, bandwidth=4).bandwidth <= 4
-  assert np.isclose(radon(fs, h, vs[0]), P(vs[0]))
+  assert np.isclose(radon(fs, h, vs[0]), P.eval(vs[0]))
 
 
 def test_SO3FunBingham_rotateFromTheLeftAndTheRight():
@@ -117,14 +117,14 @@ def test_SO3FunBingham_rotateFromTheLeftAndTheRight():
   f1 = SO3FunBingham([100.0, 90, 80, 0], np.eye(4))
   rot = rotation.rand(rng=rng)
   rs = rotation.rand(20, rng=rng)
-  assert np.allclose(rotate(f1, rot)(rs), f1(rot.inv() * rs), rtol=1e-6)
-  assert np.allclose(rotate(f1, rot, "right")(rs), f1(rs * rot.inv()), rtol=1e-6)
+  assert np.allclose(rotate(f1, rot).eval(rs), f1.eval(rot.inv() * rs), rtol=1e-6)
+  assert np.allclose(rotate(f1, rot, "right").eval(rs), f1.eval(rs * rot.inv()), rtol=1e-6)
 
 
 def test_SO3FunBingham_scalesAndDisplays(symmetricBingham):
   cs, ss, A, Q, fs, H = symmetricBingham
   rs = rotation.rand(20, rng=rng)
-  assert np.allclose((2 * fs)(rs), 2 * fs(rs)) and np.isclose(mean(2 * fs), 2)
+  assert np.allclose((2 * fs).eval(rs), 2 * fs.eval(rs)) and np.isclose(mean(2 * fs), 2)
   assert "SO3FunBingham" in repr(fs)
 
 
@@ -133,7 +133,7 @@ def test_SO3FunBingham_axesAsAnOrientationCarryTheFrames(symmetricBingham):
   cs, ss, A, Q, fs, H = symmetricBingham
   rs = rotation.rand(20, rng=rng)
   fo = SO3FunBingham([10.0, 5, 1, 0], orientation(rotation(Q.T), cs, ss))
-  assert fo.CS is cs and np.allclose(fo(rs), fs(rs))
+  assert fo.CS is cs and np.allclose(fo.eval(rs), fs.eval(rs))
 
 
 def test_calcBinghamODF_recoversTheModeAndTheConcentrations():
@@ -143,7 +143,7 @@ def test_calcBinghamODF_recoversTheModeAndTheConcentrations():
   kappa0 = np.array([40.0, 30.0, 20.0, 0.0])
   f0 = rotate(SO3FunBingham(kappa0, np.eye(4)), centre)
   cand = rotation.rand(400_000, rng=rng)
-  vals = f0(cand)
+  vals = f0.eval(cand)
   keep = rng.random(cand.size) * np.max(vals) < vals
   sample = orientation(cand[keep], cs, ss)
   assert sample.size > 2000
@@ -155,15 +155,15 @@ def test_calcBinghamODF_recoversTheModeAndTheConcentrations():
     # the exact fit recovers the concentrations, the approximation their order of size
     assert np.max(np.abs(np.sort(est.kappa)[::-1] - kappa0)) < (6 if exact else 15)
   # the exact fit, the last of the loop, evaluates to about the truth at the sample
-  assert np.corrcoef(est(sample), f0(rotation(sample)))[0, 1] > 0.99
+  assert np.corrcoef(est.eval(sample), f0.eval(rotation(sample)))[0, 1] > 0.99
 
 
 def test_S2FunBingham_isAnAntipodalDensityOfMeanOne():
   f = S2FunBingham([-10.0, -4.0, 0.0])
-  assert np.isclose(mean(f), 1) and f.antipodal and np.isclose(f(zvector), 1 / mhyper([-10.0, -4, 0]))
+  assert np.isclose(mean(f), 1) and f.antipodal and np.isclose(f.eval(zvector), 1 / mhyper([-10.0, -4, 0]))
   s = quadratureS2Grid(60)
-  assert np.isclose(np.sum(s.weights * f(s.nodes())) / (4 * np.pi), 1, rtol=1e-8)
-  assert f(-xvector) == f(xvector)
+  assert np.isclose(np.sum(s.weights * f.eval(s.nodes())) / (4 * np.pi), 1, rtol=1e-8)
+  assert f.eval(-xvector) == f.eval(xvector)
 
 
 # the rotation of the axes of the S2 Bingham tests
@@ -179,17 +179,17 @@ def test_S2FunBingham_withSymmetryIsInvariantAndMatchesItsExpansion(s2rot):
   v = vector3d.rand(rng=rng)
   E = cs.sym.rot.flatten()
   for i in range(E.size):
-    assert np.isclose(fs(E[i] * v), fs(v), rtol=1e-10)
+    assert np.isclose(fs.eval(E[i] * v), fs.eval(v), rtol=1e-10)
   H = S2FunHarmonic(fs, bandwidth=40)
   vs = vector3d.rand(20, rng=rng)
-  assert np.max(np.abs(H(vs) - fs(vs))) < 1e-4 * np.max(fs(vs)) and H.antipodal
+  assert np.max(np.abs(H.eval(vs) - fs.eval(vs))) < 1e-4 * np.max(fs.eval(vs)) and H.antipodal
 
 
 def test_S2FunBingham_rotate(s2rot):
   rot = s2rot
   f = S2FunBingham([-10.0, -4.0, 0.0])
   vs = vector3d.rand(20, rng=rng)
-  assert np.allclose(rotate(f, rot)(vs), f(rot.inv() * vs))
+  assert np.allclose(rotate(f, rot).eval(vs), f.eval(rot.inv() * vs))
 
 
 # a rejection sample of a rotated S2 Bingham and the distribution it was drawn from
@@ -198,7 +198,7 @@ def s2sample(s2rot):
   r0 = np.random.default_rng(64)
   g = rotate(S2FunBingham([-8.0, -3.0, 0.0]), s2rot)
   cand = vector3d.rand(200_000, rng=r0)
-  vals = g(cand)
+  vals = g.eval(cand)
   sample = cand[r0.random(cand.size) * np.max(vals) < vals]
   return g, sample
 
@@ -220,7 +220,7 @@ def test_S2FunBingham_confidenceEllipseIsCentredAndShrinksWithTheSample(s2sample
   assert abs((r * zvector).dot(est.a[2])) > 1 - 1e-9 and np.all(ab > 0) and np.all(ab < 5 * np.pi / 180)
   _, ab10, _ = S2FunBingham.fit(sample[:sample.size // 10], confidenceEllipse=True)
   assert np.all(ab10 > 2 * ab)
-  assert np.corrcoef(est(sample), g(sample))[0, 1] > 0.99
+  assert np.corrcoef(est.eval(sample), g.eval(sample))[0, 1] > 0.99
 
 
 def test_S2FunBingham_fitKeepsTheFrameAndDisplays(s2sample):
@@ -238,7 +238,7 @@ def test_discreteSample_ofABinghamDistributionHasItsMoments():
   q = discreteSample(f, 100000, rng=rng).data.reshape(-1, 4)
   # the second moments along the axes, against the density weighted over a grid
   g = equispacedSO3Grid(crystalFrame('1'), resolution=2 * degree)
-  w = f(g).ravel()
+  w = f.eval(g).ravel()
   qg = g.data.reshape(-1, 4)
   Tg = A.T @ ((qg * (w / w.sum())[:, None]).T @ qg) @ A
   T = A.T @ (q.T @ q / len(q)) @ A

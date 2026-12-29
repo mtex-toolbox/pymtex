@@ -516,7 +516,7 @@ def _plotSectionFun(f, oS, resolution=2.5 * degree, columns=0, colorbar=False, c
       return f(o)
     if getattr(o, "CS", None) is not f.CS or getattr(o, "SS", None) is not f.SS:
       o = orientation(rotation(o.data), f.CS, f.SS)
-    return f(o)
+    return f.eval(o)
   def valuesAt(k, V, X):
     if not V.size:
       return np.zeros((0, 0))

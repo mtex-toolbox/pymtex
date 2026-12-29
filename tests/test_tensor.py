@@ -263,7 +263,7 @@ def test_directionalMagnitude_atDirectionsAndAsASphericalFunction():
   assert np.isclose(directionalMagnitude(Cc, xvector), 231) and np.isclose(directionalMagnitude(Cc, vector3d(1, 1, 1)), 321)
   assert directionalMagnitude(Cc, vector3d.rand(4, rng=rng)).shape == (4,) and directionalMagnitude(Cs, zvector).shape == (5,)
   f = directionalMagnitude(Cc)
-  assert f.bandwidth == 4 and f.antipodal and np.isclose(np.real(f(vector3d(1, 1, 1))), 321)
+  assert f.bandwidth == 4 and f.antipodal and np.isclose(np.real(f.eval(vector3d(1, 1, 1))), 321)
 
 
 @pytest.mark.parametrize("R", [1, 2, 3, 4, 5])

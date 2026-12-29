@@ -18,6 +18,7 @@ import math
 import numpy as np
 
 from ..functions.so3funclass import SO3Fun
+from ..geometry.arguments import asFunction
 from ..geometry.frames import crystalFrame, referenceFrame, specimenFrame
 from ..geometry.orientation import orientation
 from ..geometry.quaternion import quaternion, rotation
@@ -122,7 +123,7 @@ def _calcTensorODF(f, T):
   g = quadratureSO3Grid(2 * R)
   nodes = orientation(rotation(g.nodes().data), f.CS, f.SS)
   fh = SO3FunHarmonic(f, bandwidth=R)
-  vals = np.real(fh(nodes))
+  vals = np.real(fh.eval(nodes))
   Ts = nodes * T
   out = np.einsum("n,n,nk->k", g.weights, vals, Ts.data.reshape(nodes.size, -1))
   return T._as(type(T), out, f.SS)
@@ -308,7 +309,7 @@ def calcKearnsFactor(f, h=None, N=None):
   n = (vector3d(0, 0, 1) if N is None else vector3d(N)).normalize().data.reshape(3)
   g = quadratureS2Grid(pdf.bandwidth + 2)
   v = g.nodes()
-  vals = np.real(pdf(vector3d(v.data, frame=pdf.frame)))
+  vals = np.real(pdf.eval(vector3d(v.data, frame=pdf.frame)))
   return float(np.sum(g.weights * vals * (v.data @ n) ** 2) / (4 * np.pi))
 
 
@@ -400,7 +401,7 @@ class _TextureTransport:
     rA, rB = folds(ca, cb)
     self.grid = quadratureSO3Grid(bandwidthFor(max(1, self.L + Ls), rA, rB), ca, cb)
     nodes = orientation._fromRotation(self.grid.nodes().data, (self.f.CS, self.f.SS))
-    self.spin = _tangentValues(spin(nodes), self.side)
+    self.spin = _tangentValues(spin.eval(nodes), self.side)
     self.plan = wignerPlan(self.grid, self.L, True)
     self.dim = deg2dim(self.L + 1)
 
@@ -446,7 +447,7 @@ def doEulerStep(spin, x, n=1, bandwidth=None):
   if isinstance(x, orientation):
     o = x
     for _ in range(n):
-      o = (spin(o) / n).exp()
+      o = (asFunction(spin)(o) / n).exp()
     return o
   if not isinstance(x, SO3Fun):
     raise TypeError("doEulerStep moves orientations or a density")

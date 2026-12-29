@@ -1,7 +1,7 @@
 # the positional arguments of the public functions: a string names something ('uvw', 'ZYZ',
 # 'axisAngle', a section, a method), a flag is a keyword. MATLAB's flags given as strings are
 # refused with the keyword to write instead, 'upper' as upper=True and 'noSymmetry' as
-# symmetry=False
+# symmetry=False. A function is a Python function or a function of MTEX
 from __future__ import annotations
 
 
@@ -19,6 +19,11 @@ def refuseFlags(args, where, names=()):
   for a in args:
     if isinstance(a, str) and a not in names:
       raise TypeError(f"{where} takes its flags as keywords: write {flagKeyword(a)} instead of '{a}'")
+
+
+def asFunction(f):
+  """the Python function behind f: the eval of a function or a kernel of MTEX, any other f itself"""
+  return getattr(f, "eval", f)
 
 
 __all__ = []

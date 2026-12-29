@@ -136,7 +136,7 @@ def test_SO3FunSBF_isAPositiveDensity():
   f = SO3FunSBF(sS, E)
   assert isinstance(f, SO3FunHandle) and f.CS is cs and f.SS is ss
   os = orientation.rand(20, cs, ss, rng=rng)
-  assert np.all(np.real(f(os)) > 0) and np.isclose(mean(SO3FunHarmonic(f, bandwidth=16)), 1, atol=1e-6)
+  assert np.all(np.real(f.eval(os)) > 0) and np.isclose(mean(SO3FunHarmonic(f, bandwidth=16)), 1, atol=1e-6)
   with pytest.raises(ValueError):
     SO3FunSBF(sS.symmetrise(), E)
 
@@ -160,7 +160,7 @@ def test_doEulerStep_turnsTheDensityWithTheOrientations():
   stepped = doEulerStep(spin, odf, 20)
   assert stepped.bandwidth == 12 and np.isclose(mean(stepped), 1, atol=1e-6)
   test = orientation.rand(200, cs, ss, rng=rng)
-  assert np.linalg.norm(np.real(stepped(test)) - np.real(turned(test))) < 0.15 * np.linalg.norm(np.real(turned(test)))
+  assert np.linalg.norm(np.real(stepped.eval(test)) - np.real(turned.eval(test))) < 0.15 * np.linalg.norm(np.real(turned.eval(test)))
 
 
 # the mean over a list of orientations sums the tensor turned by each without forming them, with

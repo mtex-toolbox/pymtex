@@ -271,7 +271,7 @@ fofoPeakDegree = np.round(np.mod(fofoPeakDirection, np.pi) / degree, 1)
 fofoPeakDegree
 # -
 
-gridPeakRelativeHeight = np.round(float(gbfun_fofo(90 * degree)) / fofoPeakDensity, 2)
+gridPeakRelativeHeight = np.round(float(gbfun_fofo.eval(90 * degree)) / fofoPeakDensity, 2)
 gridPeakRelativeHeight
 
 # The forsterite-forsterite curve rises to narrow spikes at the grid axes, 0 and 90

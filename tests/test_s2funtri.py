@@ -14,7 +14,7 @@ w = vector3d.rand(200, rng=rng)
 # it reproduces the values at its vertices and is close to the function in between
 def test_S2FunTri_interpolatesItsValues():
   assert np.allclose(sF.eval(v), y)
-  assert np.max(np.abs(sF(w) - w.z ** 2)) < 0.05
+  assert np.max(np.abs(sF.eval(w) - w.z ** 2)) < 0.05
 
 
 # a direction given twice takes the mean of its values
@@ -36,7 +36,7 @@ def test_S2FunTri_algebraActsOnTheVertexValues():
 # from a callable, on a grid of 1.5 degrees
 def test_S2FunTri_fromACallableApproximatesIt():
   f = S2FunTri(lambda u: dot(u, zvector))
-  assert np.max(np.abs(f(w) - w.z)) < 1e-3
+  assert np.max(np.abs(f.eval(w) - w.z)) < 1e-3
 
 
 def test_interp_byMethod():
@@ -44,8 +44,8 @@ def test_interp_byMethod():
   y = v.x + v.z
   w = vector3d.rand(100, rng=rng)
   assert isinstance(interp(v, y, "linear"), S2FunTri)
-  assert np.max(np.abs(interp(v, y, "harmonic")(w) - (w.x + w.z))) < 1e-3
-  assert np.allclose(interp(v, y, "nearest")(v[:10]), y[:10])
+  assert np.max(np.abs(interp(v, y, "harmonic").eval(w) - (w.x + w.z))) < 1e-3
+  assert np.allclose(interp(v, y, "nearest").eval(v[:10]), y[:10])
   assert np.max(np.abs(interp(v, y, w, "linear") - (w.x + w.z))) < 0.02
   assert np.max(np.abs(interp(v, y, w) - (w.x + w.z))) < 0.1
   assert np.max(np.abs(interp(v, y, w, "inverseDistance") - (w.x + w.z))) < 0.2

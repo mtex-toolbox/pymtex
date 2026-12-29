@@ -6,7 +6,7 @@
 #   sF = S1FunHarmonic(fhat), S1FunHarmonic(psi), S1FunHarmonic(fun, bandwidth=L)
 #   sF = S1FunHarmonic.quadrature(x, values, bandwidth=L, weights=w)
 #   sF.fhat, sF.bandwidth, sF.isReal, sF.antipodal, sF.even, sF.odd
-#   sF(x), sF.diff(), sF.rotate(phi), sF.conv(psi), sF.mean(), sF.norm(), sF.max(), the linear algebra
+#   sF.eval(x), sF.diff(), sF.rotate(phi), sF.conv(psi), sF.mean(), sF.norm(), sF.max(), the linear algebra
 #   calcDensity(rho, sigma=, kernel=, weights=, antipodal=)
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ import numpy as np
 
 from .harmonicarithmetic import harmonicArithmetic
 from .kernels import _complexType, _groupSums
+from ..geometry.arguments import asFunction
 from ..geometry.session import getMTEXpref
 from ..geometry.units import degree
 from .kernelfunctions import S1GaussKernel, S1Kernel
@@ -75,10 +76,10 @@ class S1FunHarmonic(harmonicArithmetic):
     elif isinstance(fhat, S1Kernel):
       fhat = fhat.calcFourier(bandwidth)
       real, bandwidth = True, None
-    elif callable(fhat) and not isinstance(fhat, np.ndarray):
+    elif callable(asFunction(fhat)):
       L = getMTEXpref("maxS1Bandwidth") if bandwidth is None else int(bandwidth)
       g = quadratureS1Grid(L)
-      values = np.asarray(fhat(g.nodes())).ravel()
+      values = np.asarray(asFunction(fhat)(g.nodes())).ravel()
       fhat = fourierSeriesAdjoint(g, values, L)[::-1]
       real = (values.dtype.kind != "c") if real is None else real
       bandwidth = None
@@ -185,7 +186,7 @@ class S1FunHarmonic(harmonicArithmetic):
           real
     See also
       S1FunHarmonic, S1FunHarmonic.interpolate, SO3FunHarmonic.quadrature"""
-    if callable(x) and values is None:
+    if callable(asFunction(x)) and values is None:
       return cls(x, bandwidth=bandwidth, real=real)
     L = getMTEXpref("maxS1Bandwidth") if bandwidth is None else int(bandwidth)
     values = np.asarray(values)
@@ -228,13 +229,10 @@ class S1FunHarmonic(harmonicArithmetic):
       S1FunHarmonic.bandwidth"""
     return self if L == self.bandwidth else self._rebuild(_cut(self.fhat, L))
 
-  def __call__(self, x):
-    return self.eval(x)
-
   def eval(self, x):
     """evaluate the Fourier series at angles in radians.
 
-      values = f(angles)
+      values = f.eval(angles)
       values = f.eval(angles)
 
     The result has the shape of the angle array. The function is periodic with period
@@ -275,7 +273,7 @@ class S1FunHarmonic(harmonicArithmetic):
       x - angles at which to evaluate the derivative
     See also
       S1FunHarmonic.diff, S2FunHarmonic.grad"""
-    return self.diff() if x is None else self.diff()(x)
+    return self.diff() if x is None else self.diff().eval(x)
 
   def rotate(self, phi):
     """shift the circular function by an angle in radians.
@@ -559,7 +557,7 @@ def _localExtremaS1(f, sign, numLocal=1, resolution=0.25 * degree):
   n = max(8, math.ceil(2 * np.pi / resolution))
   h = 2 * np.pi / n
   xs = h * np.arange(n)
-  v = sign * np.real(np.asarray(f(xs))).ravel()
+  v = sign * np.real(np.asarray(f.eval(xs))).ravel()
   peak = (v >= np.roll(v, 1)) & (v >= np.roll(v, -1))
   # a plateau keeps its first sample
   peak &= ~((v == np.roll(v, 1)) & np.roll(peak, 1))
@@ -569,10 +567,10 @@ def _localExtremaS1(f, sign, numLocal=1, resolution=0.25 * degree):
   lo, hi = xs[idx] - h, xs[idx] + h
   for _ in range(60):
     m1, m2 = lo + (hi - lo) / 3, hi - (hi - lo) / 3
-    left = sign * np.real(np.asarray(f(m1))).ravel() > sign * np.real(np.asarray(f(m2))).ravel()
+    left = sign * np.real(np.asarray(f.eval(m1))).ravel() > sign * np.real(np.asarray(f.eval(m2))).ravel()
     hi, lo = np.where(left, m2, hi), np.where(left, lo, m1)
   x = (lo + hi) / 2 % (2 * np.pi)
-  vals = np.real(np.asarray(f(x))).ravel()
+  vals = np.real(np.asarray(f.eval(x))).ravel()
   order = np.argsort(-sign * vals, kind="stable")[:max(1, int(numLocal))]
   if numLocal == 1:
     return float(vals[order[0]]), float(x[order[0]])
@@ -583,8 +581,8 @@ def _localExtremaS1(f, sign, numLocal=1, resolution=0.25 * degree):
 # MATLAB's: a Fourier series when either is one, of the larger bandwidth, else a handle
 def _pointwiseExtremumS1(op, f, g, bandwidth=None):
   from .handles import S1FunHandle
-  isFun = callable(g) and not np.isscalar(g)
-  fun = (lambda x: op(np.real(f(x)), np.real(g(x)))) if isFun else (lambda x: op(np.real(f(x)), g))
+  isFun = hasattr(g, "eval")
+  fun = (lambda x: op(np.real(f.eval(x)), np.real(g.eval(x)))) if isFun else (lambda x: op(np.real(f.eval(x)), g))
   L = max(f.bandwidth, g.bandwidth) if isFun else f.bandwidth
   L = min(L, getMTEXpref("maxS1Bandwidth")) if bandwidth is None else int(bandwidth)
   if isinstance(f, S1FunHarmonic) or isinstance(g, S1FunHarmonic):

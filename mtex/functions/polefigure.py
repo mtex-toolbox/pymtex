@@ -630,7 +630,7 @@ class PoleFigure:
       th, rh, _ = cr.flatten().polar()
       if len(np.unique(np.round(rh, 1))) > 17:
         from .density import interpolate
-        allI.append(np.real(interpolate(cr.flatten(), cI.ravel())(r.flatten())).reshape(r.shape))
+        allI.append(np.real(interpolate(cr.flatten(), cI.ravel()).eval(r.flatten())).reshape(r.shape))
       else:
         from scipy.interpolate import CubicSpline
         order = np.argsort(th)
@@ -936,7 +936,7 @@ def _poleDensity(odf, h, r):
   P = odf.radon(h)
   if r.antipodal and not P.antipodal:
     P = P.even()
-  return np.real(P(vector3d(r.flatten().data))).reshape(r.shape)
+  return np.real(P.eval(vector3d(r.flatten().data))).reshape(r.shape)
 
 
 def calcPoleFigure(odf, h, r=None, superposition=None, complete=False, **gridOptions):
@@ -1212,9 +1212,6 @@ class SchulzDefocusingKernel:
       value = 1 / (t1 * (u1 * erf(u1) - u2 * erf(u2) + np.exp(-u1 ** 2) / math.sqrt(np.pi) - np.exp(-u2 ** 2) / math.sqrt(np.pi)))
     value = np.where(alpha <= 0, 1.0, value)
     return np.where(alpha >= np.pi / 2, np.inf, value)
-
-  def __call__(self, t):
-    return self.eval(t)
 
   def defocusing(self, pf):
     """the correction on the specimen directions of a pole figure, one at the pole"""

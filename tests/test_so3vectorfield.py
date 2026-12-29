@@ -79,9 +79,9 @@ def test_left_right_roundTripKeepsTheFieldAndAgreesPointwise(gradientField):
   cs, ss, f, g1, g2 = gradientField
   os = orientation(rotation.rand(6, rng=rng), cs, ss)
   h = left(g2)
-  scale = np.max(np.abs(g1(os).data))
-  assert np.max(np.abs(g1(os).data - h(os).data)) < 1e-5 * scale
-  assert np.max(np.abs(g2(os).data - right(g1(os)).data)) < 1e-5 * scale
+  scale = np.max(np.abs(g1.eval(os).data))
+  assert np.max(np.abs(g1.eval(os).data - h.eval(os).data)) < 1e-5 * scale
+  assert np.max(np.abs(g2.eval(os).data - right(g1.eval(os)).data)) < 1e-5 * scale
   assert g1.isclose(h, 1e-5)
 
 
@@ -89,35 +89,35 @@ def test_SO3VectorFieldHarmonic_leftTurnsWithTheSpecimenGroupRightWithTheCrystal
   # evaluation at symmetrically equivalent orientations: a left field turns with the
   # specimen group and is invariant under the crystal group, a right field the mirror
   cs, ss, f, g1, g2 = gradientField
-  scale = np.max(np.abs(g1(orientation(rotation.rand(6, rng=rng), cs, ss)).data))
+  scale = np.max(np.abs(g1.eval(orientation(rotation.rand(6, rng=rng), cs, ss)).data))
   r = rotation.rand(rng=rng)
   S = ss.sym.properGroup().rotations().flatten()
   for i in range(S.size):
-    assert np.linalg.norm((S[i].inv() * vector3d(g1(S[i] * r).data)).data - g1(r).data) < 1e-10 * scale
-    assert np.linalg.norm(g2(S[i] * r).data - g2(r).data) < 1e-5 * scale
+    assert np.linalg.norm((S[i].inv() * vector3d(g1.eval(S[i] * r).data)).data - g1.eval(r).data) < 1e-10 * scale
+    assert np.linalg.norm(g2.eval(S[i] * r).data - g2.eval(r).data) < 1e-5 * scale
   R = cs.sym.properGroup().rotations().flatten()
   for i in range(R.size):
-    assert np.linalg.norm(g1(r * R[i]).data - g1(r).data) < 1e-10 * scale
-    assert np.linalg.norm((R[i] * vector3d(g2(r * R[i]).data)).data - g2(r).data) < 1e-5 * scale
+    assert np.linalg.norm(g1.eval(r * R[i]).data - g1.eval(r).data) < 1e-10 * scale
+    assert np.linalg.norm((R[i] * vector3d(g2.eval(r * R[i]).data)).data - g2.eval(r).data) < 1e-5 * scale
 
 
 def test_SO3TangentVector_carriesBothFramesWrittenInTheFrameOfItsSide(gradientField):
   # the tangent vectors carry both frames, and are written in the frame of their side
   cs, ss, f, g1, g2 = gradientField
   os = orientation(rotation.rand(6, rng=rng), cs, ss)
-  t = g1(os)
+  t = g1.eval(os)
   assert isinstance(t, SO3TangentVector) and t.oriRef.CS is cs and t.oriRef.SS is ss
-  assert t.frame is ss and right(t).frame is cs and g2(os).frame is cs
+  assert t.frame is ss and right(t).frame is cs and g2.eval(os).frame is cs
 
 
 def test_component_isAFunctionOnTheComponentFrames(gradientField):
   # a component is a function on the component frames
   cs, ss, f, g1, g2 = gradientField
   os = orientation(rotation.rand(6, rng=rng), cs, ss)
-  t = g1(os)
+  t = g1.eval(os)
   c = component(g1, 2)
   assert c.CS is cs and c.SS is ss.stripSym()
-  assert np.allclose(c(rotation(os)), t.z)
+  assert np.allclose(c.eval(rotation(os)), t.z)
   assert dot(g1, zvector).isclose(c)
 
 
@@ -151,8 +151,8 @@ def test_div_isIndependentOfTheSideAndTheCentralDifference(gradientField):
   assert d1.CS is cs and d1.SS is ss and d1.isReal
   delta = 0.05 * degree
   for r in rotation.rand(3, rng=rng):
-    fd = sum((g1(rotation.byAxisAngle(e, delta / 2) * r).data[i] - g1(rotation.byAxisAngle(e, -delta / 2) * r).data[i]) / delta for i, e in enumerate((xvector, yvector, zvector)))
-    assert np.isclose(d1(r), fd, rtol=1e-4) and np.isclose(div(g1, r), d1(r))
+    fd = sum((g1.eval(rotation.byAxisAngle(e, delta / 2) * r).data[i] - g1.eval(rotation.byAxisAngle(e, -delta / 2) * r).data[i]) / delta for i, e in enumerate((xvector, yvector, zvector)))
+    assert np.isclose(d1.eval(r), fd, rtol=1e-4) and np.isclose(div(g1, r), d1.eval(r))
 
 
 def test_div_ofTheGradientIsTheLaplacian(gradientField):
@@ -169,8 +169,8 @@ def test_curl_ofANonGradientIsTheSameOnBothSidesAndHasNoAntiderivative(gradientF
   h = randomVectorField(cs, ss)
   c1, c2 = curl(h), curl(right(h))
   for r in rotation.rand(3, rng=rng):
-    assert np.linalg.norm((r * vector3d(c2(r).data)).data - c1(r).data) < 1e-5 * l2(c1)
-    assert np.linalg.norm(curl(h, r).data - c1(r).data) < 1e-12
+    assert np.linalg.norm((r * vector3d(c2.eval(r).data)).data - c1.eval(r).data) < 1e-5 * l2(c1)
+    assert np.linalg.norm(curl(h, r).data - c1.eval(r).data) < 1e-12
   with pytest.raises(ValueError):
     antiderivative(h)
 
@@ -201,12 +201,12 @@ def test_rotate_commutesWithGrad():
     fr = rotate(f, q, R)
     os = orientation(rots, fr.CS, fr.SS)
     for S in ("left", "right"):
-      ref = left(grad(fr, S)(os))
+      ref = left(grad(fr, S).eval(os))
       g = grad(f, S)
       for field in (g, SO3VectorFieldHandle(g), SO3VectorFieldHarmonic(SO3VectorFieldHandle(g), bandwidth=8)):
         gr = rotate(field, q, R)
         assert gr.CS is fr.CS and gr.SS is fr.SS
-        assert np.max(np.abs(left(gr(os)).data - ref.data)) < 1e-5 * np.max(np.abs(ref.data))
+        assert np.max(np.abs(left(gr.eval(os)).data - ref.data)) < 1e-5 * np.max(np.abs(ref.data))
 
 
 def test_rotate_byAnOrientationMovesTheFrame():
@@ -241,9 +241,9 @@ def quadratureNodes(CS, SS, g):
 def test_SO3VectorFieldHarmonic_fromSamplesOnTheQuadratureRule(gradientField):
   cs, ss, f, g, _ = gradientField
   L, rule, os = quadratureNodes(cs, ss, g)
-  h = SO3VectorFieldHarmonic(g(os), bandwidth=L, weights=rule.weights)
+  h = SO3VectorFieldHarmonic(g.eval(os), bandwidth=L, weights=rule.weights)
   assert relative(h, g) < 1e-5
-  h = SO3VectorFieldHarmonic(os, g(os).data, bandwidth=L, weights=rule.weights)
+  h = SO3VectorFieldHarmonic(os, g.eval(os).data, bandwidth=L, weights=rule.weights)
   assert relative(h, g) < 1e-5
 
 
@@ -251,9 +251,9 @@ def test_SO3VectorFieldHarmonic_fromACallableAHandleOrTheOtherSide(gradientField
   # from a callable, from a handle, from the field on the other side
   cs, ss, f, g, _ = gradientField
   L, rule, os = quadratureNodes(cs, ss, g)
-  assert relative(SO3VectorFieldHarmonic(lambda o: g(o), cs, ss, bandwidth=L), g) < 1e-5
+  assert relative(SO3VectorFieldHarmonic(lambda o: g.eval(o), cs, ss, bandwidth=L), g) < 1e-5
   hd = SO3VectorFieldHandle(g)
-  assert isinstance(hd(os[3]), SO3TangentVector) and np.linalg.norm(hd(os[3]).data - g(os[3]).data) < 1e-12
+  assert isinstance(hd.eval(os[3]), SO3TangentVector) and np.linalg.norm(hd.eval(os[3]).data - g.eval(os[3]).data) < 1e-12
   assert relative(SO3VectorFieldHarmonic(hd, bandwidth=L), g) < 1e-5
   assert relative(SO3VectorFieldHarmonic(right(g), "left"), g) < 1e-4
   assert relative(left(right(hd)), g) < 1e-4
@@ -274,7 +274,7 @@ def test_interpolate_throughTheValuesOnTheFullRuleReturnsTheField(gradientField)
   L, _, _ = quadratureNodes(cs, ss, g)
   full = quadratureSO3Grid(L)
   osf = orientation(full.nodes(), cs, ss)
-  h = interpolate(g(osf), bandwidth=L, lambda_=0, weights=full.weights)
+  h = interpolate(g.eval(osf), bandwidth=L, lambda_=0, weights=full.weights)
   assert relative(h, g) < 1e-4
 
 
@@ -290,16 +290,16 @@ def test_SO3VectorFieldHarmonic_ofAHandleKeepsItsSideAndBandwidth():
 def test_grad_ofAHandleByDifferencesIsTheHarmonicGradient(gradientField):
   # the gradient of a handle function by differences agrees with the harmonic gradient
   cs, ss, f, _, _ = gradientField
-  fh = SO3FunHandle(lambda o: f(o), cs, ss, bandwidth=10)
+  fh = SO3FunHandle(lambda o: f.eval(o), cs, ss, bandwidth=10)
   gh = grad(fh, "right")
   for o in orientation(rotation.rand(3, rng=rng), cs, ss):
-    assert np.linalg.norm(gh(o).data - grad(f, o, "right").data) < 1e-5 * np.linalg.norm(grad(f, o, "right").data)
+    assert np.linalg.norm(gh.eval(o).data - grad(f, o, "right").data) < 1e-5 * np.linalg.norm(grad(f, o, "right").data)
 
 
 def test_SO3VectorFieldHarmonic_quadratureCutsAPolynomialFieldToItsDegree():
   cs = crystalFrame("222")
   F = SO3VectorFieldHarmonic.quadrature(lambda o: SO3TangentVector(vector3d(np.ones((o.size, 3))), o), cs)
-  assert F.bandwidth <= 1 and np.allclose(F(orientation.rand(3, cs, rng=rng)).data, 1, atol=1e-8)
+  assert F.bandwidth <= 1 and np.allclose(F.eval(orientation.rand(3, cs, rng=rng)).data, 1, atol=1e-8)
 
 
 # a gradient field of 432 and a random field, and orientations to evaluate them at, drawn from
@@ -319,39 +319,39 @@ def test_dot_isPointwiseOnEitherSide(twoFields):
   cs, ss, f, g, h, os = twoFields
   d = dot(g, h)
   assert d.CS is cs and d.SS is ss and d.bandwidth == g.bandwidth + h.bandwidth
-  assert np.allclose(d(os), np.sum(g(os).data * h(os).data, axis=-1), rtol=1e-5)
-  assert np.allclose(dot(g, right(h))(os), d(os), rtol=1e-5)
+  assert np.allclose(d.eval(os), np.sum(g.eval(os).data * h.eval(os).data, axis=-1), rtol=1e-5)
+  assert np.allclose(dot(g, right(h)).eval(os), d.eval(os), rtol=1e-5)
 
 
 def test_cross_isPointwise(twoFields):
   cs, ss, f, g, h, os = twoFields
   c = cross(g, h)
   assert c.tangentSpace == "left"
-  assert np.allclose(c(os).data, np.cross(g(os).data, h(os).data), rtol=1e-5)
+  assert np.allclose(c.eval(os).data, np.cross(g.eval(os).data, h.eval(os).data), rtol=1e-5)
 
 
 def test_SO3VectorFieldHarmonic_timesAFunctionIsPointwise(twoFields):
   cs, ss, f, g, h, os = twoFields
   p = f * g
-  assert np.allclose(p(os).data, f(os)[:, None] * g(os).data, rtol=1e-5)
+  assert np.allclose(p.eval(os).data, f.eval(os)[:, None] * g.eval(os).data, rtol=1e-5)
 
 
 def test_abs_normalize_approximateThePointwiseLengthAndDirection(twoFields):
   # the pointwise norm and the normalised field are not bandlimited: approximations
   cs, ss, f, g, h, os = twoFields
   n = abs(g)
-  assert np.allclose(n(os), np.linalg.norm(g(os).data, axis=-1), rtol=5e-2)
+  assert np.allclose(n.eval(os), np.linalg.norm(g.eval(os).data, axis=-1), rtol=5e-2)
   u = g.normalize()
-  assert np.allclose(np.linalg.norm(u(os).data, axis=-1), 1, rtol=1e-1)
+  assert np.allclose(np.linalg.norm(u.eval(os).data, axis=-1), 1, rtol=1e-1)
   # the direction is singular where the gradient vanishes: compare where it is not small
-  G = g(os).data
+  G = g.eval(os).data
   big = np.linalg.norm(G, axis=-1) > 0.5 * np.mean(np.linalg.norm(G, axis=-1))
-  assert np.allclose(u(os).data[big], (G / np.linalg.norm(G, axis=-1, keepdims=True))[big], rtol=1e-1, atol=1e-2)
+  assert np.allclose(u.eval(os).data[big], (G / np.linalg.norm(G, axis=-1, keepdims=True))[big], rtol=1e-1, atol=1e-2)
 
 
 def test_SO3VectorFieldHarmonic_linearCombinationsAndDivision(twoFields):
   cs, ss, f, g, h, os = twoFields
-  assert np.allclose((2 * g - g + h)(os[0]).data, (g + h)(os[0]).data)
+  assert np.allclose((2 * g - g + h).eval(os[0]).data, (g + h).eval(os[0]).data)
   assert np.isclose(l2(g / 2), l2(g) / 2)
 
 
@@ -363,7 +363,7 @@ def rbfField():
   g = grad(f)
   psi = SO3DeLaValleePoussinKernel(halfwidth=15 * degree)
   centres = orientation(rotation(equispacedSO3Grid(cs, ss, resolution=15 * degree)), cs, ss)
-  t = g(centres)
+  t = g.eval(centres)
   v = SO3VectorFieldRBF(t, kernel=psi)
   os = orientation(rotation.rand(20, rng=rng), cs, ss)
   return cs, ss, g, psi, centres, t, v, os
@@ -373,15 +373,15 @@ def test_SO3VectorFieldRBF_isExactAtItsCentres(rbfField):
   # the field through the values at the centres, exact there
   cs, ss, g, psi, centres, t, v, os = rbfField
   assert v.tangentSpace == "left" and v.CS is cs and v.SS is ss
-  assert np.max(np.abs(v(centres).data - t.data)) < 1e-5 * np.max(np.abs(t.data))
+  assert np.max(np.abs(v.eval(centres).data - t.data)) < 1e-5 * np.max(np.abs(t.data))
 
 
 def test_SO3VectorFieldRBF_approximatesTheFieldBetweenItsCentres(rbfField):
   # the approximation of the field between the centres
   cs, ss, g, psi, centres, t, v, os = rbfField
-  assert relerr(v(os).data, g(os).data) < 0.1
+  assert relerr(v.eval(os).data, g.eval(os).data) < 0.1
   va = SO3VectorFieldRBF(g, resolution=15 * degree, kernel=psi)
-  assert np.max(np.abs(va(os).data - v(os).data)) < 1e-8
+  assert np.max(np.abs(va.eval(os).data - v.eval(os).data)) < 1e-8
 
 
 def test_SO3VectorFieldRBF_isEquivariantOnTheLeftAndInvariantOnTheRight(rbfField):
@@ -390,20 +390,20 @@ def test_SO3VectorFieldRBF_isEquivariantOnTheLeftAndInvariantOnTheRight(rbfField
   r = rotation.rand(rng=rng)
   S = ss.sym.properGroup().rotations().flatten()
   for i in range(S.size):
-    assert np.linalg.norm((S[i].inv() * vector3d(v(S[i] * r).data)).data - v(r).data) < 1e-10
+    assert np.linalg.norm((S[i].inv() * vector3d(v.eval(S[i] * r).data)).data - v.eval(r).data) < 1e-10
   R = cs.sym.properGroup().rotations().flatten()
   for i in range(R.size):
-    assert np.linalg.norm(v(r * R[i]).data - v(r).data) < 1e-10
+    assert np.linalg.norm(v.eval(r * R[i]).data - v.eval(r).data) < 1e-10
 
 
 def test_SO3VectorFieldHarmonic_ofAnRBFFieldReproducesTheKernelSumOnEitherSide(rbfField):
   # the harmonic form reproduces the kernel sum away from the truncation, on either side
   cs, ss, g, psi, centres, t, v, os = rbfField
   vh = SO3VectorFieldHarmonic(v, bandwidth=2 * psi.bandwidth)
-  scale = np.max(np.abs(v(os).data))
-  assert np.max(np.abs(vh(os).data - v(os).data)) < 1e-4 * scale
+  scale = np.max(np.abs(v.eval(os).data))
+  assert np.max(np.abs(vh.eval(os).data - v.eval(os).data)) < 1e-4 * scale
   vr = SO3VectorFieldHarmonic(v, "right", bandwidth=2 * psi.bandwidth)
-  assert np.max(np.abs(left(vr(os)).data - v(os).data)) < 1e-4 * scale
+  assert np.max(np.abs(left(vr.eval(os)).data - v.eval(os).data)) < 1e-4 * scale
 
 
 def test_SO3VectorFieldRBF_rotatesAndScales(rbfField):
@@ -413,8 +413,8 @@ def test_SO3VectorFieldRBF_rotatesAndScales(rbfField):
   q = rotation.byAxisAngle(zvector, 90 * degree)
   vq = rotate(v, q)
   assert vq.SS is ss
-  assert np.linalg.norm(vq(q * r).data - (q * vector3d(v(r).data)).data) < 1e-10
-  assert np.linalg.norm((2 * v)(r).data - 2 * v(r).data) < 1e-12
+  assert np.linalg.norm(vq.eval(q * r).data - (q * vector3d(v.eval(r).data)).data) < 1e-10
+  assert np.linalg.norm((2 * v).eval(r).data - 2 * v.eval(r).data) < 1e-12
 
 
 # a gradient field of 432 and orientations to evaluate it at
@@ -426,17 +426,17 @@ def gradientOf432():
 def test_norm_isTheLengthOfTheVectors():
   # MATLAB's norm is the length of the vectors
   cs, g, o = gradientOf432()
-  lengths = np.linalg.norm(g(o).data, axis=-1)
+  lengths = np.linalg.norm(g.eval(o).data, axis=-1)
   # the length has a kink where the field vanishes, so the typical error is compared
-  assert np.median(np.abs(np.real(norm(g)(o)) - lengths)) < 1e-2 * np.max(lengths)
+  assert np.median(np.abs(np.real(norm(g).eval(o)) - lengths)) < 1e-2 * np.max(lengths)
 
 
 def test_dot_withACrystalDirectionTakesTheRightComponents():
   # a crystal direction meets a left field through its right components
   cs, g, o = gradientOf432()
   h = Miller(1, 0, 0, cs)
-  assert np.allclose(np.real(dot(g, h)(o)), np.real(dot(right(g), h)(o)))
-  assert np.allclose(np.real(dot(g, h)(o)), right(g(o)).data @ np.array([1.0, 0, 0]), atol=1e-6)
+  assert np.allclose(np.real(dot(g, h).eval(o)), np.real(dot(right(g), h).eval(o)))
+  assert np.allclose(np.real(dot(g, h).eval(o)), right(g.eval(o)).data @ np.array([1.0, 0, 0]), atol=1e-6)
 
 
 @pytest.mark.parametrize("op", [np.multiply, lambda a, f: a * f + a, lambda a, f, s: s * a * f * f])
@@ -449,9 +449,9 @@ def test_mapField_broadcastsAFunctionAgainstAField(op):
   args = (F, 2.0)[:op.__code__.co_argcount - 1] if not isinstance(op, np.ufunc) else (F,)
   u = mapField(op, v, *args, bandwidth=12)
   o = orientation.rand(20, cs, ss, rng=rng)
-  vals = [np.real(a(o)).reshape(-1, 1) if not isinstance(a, float) else a for a in args]
-  expected = op(_tangentValues(v(o), v.tangentSpace), *vals)
-  assert relerr(_tangentValues(u(o), v.tangentSpace), expected) < 1e-8
+  vals = [np.real(a.eval(o)).reshape(-1, 1) if not isinstance(a, float) else a for a in args]
+  expected = op(_tangentValues(v.eval(o), v.tangentSpace), *vals)
+  assert relerr(_tangentValues(u.eval(o), v.tangentSpace), expected) < 1e-8
 
 
 def test_mapField_aFunctionResultIsOneValuePerNode():
@@ -461,5 +461,5 @@ def test_mapField_aFunctionResultIsOneValuePerNode():
   v, F = randomVectorField(cs, ss, L=3), randomField(3, cs, ss) + 2
   f = mapField(lambda a, g: np.sum(a * a, axis=-1, keepdims=True) * g, v, F, bandwidth=12, invariant=True)
   o = orientation.rand(20, cs, ss, rng=rng)
-  expected = np.real(dot(v(o), v(o))).ravel() * np.real(F(o)).ravel()
-  assert isinstance(f, SO3FunHarmonic) and relerr(np.real(f(o)).ravel(), expected) < 1e-8
+  expected = np.real(dot(v.eval(o), v.eval(o))).ravel() * np.real(F.eval(o)).ravel()
+  assert isinstance(f, SO3FunHarmonic) and relerr(np.real(f.eval(o)).ravel(), expected) < 1e-8

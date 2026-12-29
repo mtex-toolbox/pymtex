@@ -29,10 +29,10 @@ def test_rotate_isTheFunctionOfTheMovedArgumentAndStripsTheMovedSide():
   r = rotation.rand(rng=rng)
   rs = rotation.rand(8, rng=rng)
   fl = rotate(f, r)
-  assert relclose(fl(rs), f(r.inv() * rs))
+  assert relclose(fl.eval(rs), f.eval(r.inv() * rs))
   assert fl.SS is ss.stripSym() and fl.CS is cs
   fr = rotate(f, r, "right")
-  assert relclose(fr(rs), f(rs * r.inv()))
+  assert relclose(fr.eval(rs), f.eval(rs * r.inv()))
   assert fr.CS is cs.stripSym() and fr.SS is ss
 
 
@@ -51,7 +51,7 @@ def test_rotate_byAnOrientationMovesTheFrameOfTheRotatedSide():
   ss2 = specimenFrame("mmm")
   o = orientation(r, ss, ss2)
   assert rotate(f, o).SS is ss2
-  assert relclose(rotate(f, o)(rs), rotate(f, r)(rs))
+  assert relclose(rotate(f, o).eval(rs), rotate(f, r).eval(rs))
   with pytest.raises(ValueError):
     rotate(f, orientation(r, ss2, ss))
 
@@ -61,7 +61,7 @@ def test_rotate_onTheSphere():
   r = rotation.rand(rng=rng)
   s = S2FunHarmonic(randomCoefficients(36), real=True)
   vs = vector3d.rand(8, rng=rng)
-  assert relclose(rotate(s, r)(vs), s(r.inv() * vs))
+  assert relclose(rotate(s, r).eval(vs), s.eval(r.inv() * vs))
   s2 = S2FunHarmonic(randomCoefficients(36), cs, real=True)
   e = cs.sym.rotations().flatten()[1]
   assert rotate(s2, e).isclose(s2) and rotate(s2, e).frame is cs
@@ -84,7 +84,7 @@ def test_conv_ofTwoSO3FunctionsIsTheirIntegral():
   assert h.CS is csB and h.SS is ss
   S, w = q.nodes(), q.weights
   for R in rotation.rand(3, rng=rng):
-    assert np.isclose(h(R), np.sum(w * f(R * S.inv()) * g(S)), rtol=1e-5)
+    assert np.isclose(h.eval(R), np.sum(w * f.eval(R * S.inv()) * g.eval(S)), rtol=1e-5)
   with pytest.raises(ValueError):
     conv(g, f)
 
@@ -104,9 +104,9 @@ def test_conv_ofAnSO3AndAnS2FunctionIsTheirIntegralInTheCrystalFrame():
   s = S2FunHarmonic(randomCoefficients(25), ss, real=True)
   fs = conv(f, s)
   assert fs.frame is csA
-  scale = np.max(np.abs(fs(vector3d.rand(20, rng=rng))))
+  scale = np.max(np.abs(fs.eval(vector3d.rand(20, rng=rng))))
   for hh in vector3d.rand(3, rng=rng):
-    assert abs(fs(hh) - np.sum(w * f(S) * s(S * hh))) < 1e-6 * scale
+    assert abs(fs.eval(hh) - np.sum(w * f.eval(S) * s.eval(S * hh))) < 1e-6 * scale
 
 
 def test_conv_ofTwoS2FunctionsIsTheirIntegral():
@@ -117,7 +117,7 @@ def test_conv_ofTwoS2FunctionsIsTheirIntegral():
   qs = quadratureS2Grid(8)
   xi, wxi = qs.nodes(), qs.weights
   for R in rotation.rand(3, rng=rng):
-    assert np.isclose(st(R), np.sum(wxi * s1(xi) * t1(R * xi)) / (4 * pi), rtol=1e-5)
+    assert np.isclose(st.eval(R), np.sum(wxi * s1.eval(xi) * t1.eval(R * xi)) / (4 * pi), rtol=1e-5)
 
 
 def test_conv_ofAnS2FunctionAndAKernelIsTheirIntegral():
@@ -127,7 +127,7 @@ def test_conv_ofAnS2FunctionAndAKernelIsTheirIntegral():
   sk = conv(s1, psi2)
   qk = quadratureS2Grid(12)
   for v in vector3d.rand(3, rng=rng):
-    assert np.isclose(sk(v), np.sum(qk.weights * s1(qk.nodes()) * psi2(qk.nodes().dot(v))) / (4 * pi), rtol=1e-5)
+    assert np.isclose(sk.eval(v), np.sum(qk.weights * s1.eval(qk.nodes()) * psi2.eval(qk.nodes().dot(v))) / (4 * pi), rtol=1e-5)
 
 
 def test_conv_withAMultiplierPerDegree():
@@ -149,7 +149,7 @@ def test_grad_isTheFiniteDifferenceOnBothSides():
       for v in (xvector, yvector, zvector):
         plus = rotation.byAxisAngle(v, d) * r if side == "left" else r * rotation.byAxisAngle(v, d)
         minus = rotation.byAxisAngle(v, -d) * r if side == "left" else r * rotation.byAxisAngle(v, -d)
-        fd = (f(plus) - f(minus)) / (2 * d)
+        fd = (f.eval(plus) - f.eval(minus)) / (2 * d)
         assert abs(vector3d(t.data).dot(v) - fd) < 1e-6 * (1 + abs(fd))
 
 
@@ -159,7 +159,7 @@ def test_grad_keepsTheShapeAndIsAVectorField():
   ts = grad(f, orientation(rotation.rand(3, 2, rng=rng), cs, ss))
   assert ts.shape == (3, 2)
   G = grad(f)
-  assert np.allclose(G.component(2)(rotation(os)), grad(f, os).z)
+  assert np.allclose(G.component(2).eval(rotation(os)), grad(f, os).z)
 
 
 def test_laplace_multipliesByTheEigenvalues():
@@ -179,14 +179,14 @@ def test_norm_ofOrderZeroIsTheL2NormAndTheSobolevNormIsLarger():
 
 
 def test_diff_ofACircleFunctionIsItsGradient():
-  assert np.allclose(S1FunHarmonic(S1FejerKernel(4)).diff()(0.3), grad(S1FunHarmonic(S1FejerKernel(4)), 0.3))
+  assert np.allclose(S1FunHarmonic(S1FejerKernel(4)).diff().eval(0.3), grad(S1FunHarmonic(S1FejerKernel(4)), 0.3))
 
 
 # the pole figure is the mean of f over the fibre R h = r
 def fibreMean(f, h, r):
   R0 = rotation.map(h.normalize(), r.normalize())
   phis = 2 * pi * np.arange(16) / 16
-  return np.mean([f(rotation.byAxisAngle(r.normalize(), p) * R0) for p in phis])
+  return np.mean([f.eval(rotation.byAxisAngle(r.normalize(), p) * R0) for p in phis])
 
 
 # a random positive-mean function of degree 6 under 432 and 1
@@ -204,8 +204,8 @@ def test_poleFigure_isTheMeanOverTheFibre():
   assert P.frame is ss and P.isReal and P.antipodal
   assert not radon(SO3FunHarmonic(randomCoefficients(deg2dim(4)), crystalFrame("3"), ss, real=True), Miller(1, 2, 0, crystalFrame("3"))).antipodal
   for r in vector3d.rand(4, rng=rng):
-    assert np.isclose(P(r), fibreMean(f, vector3d(h.data), r), rtol=1e-8)
-    assert np.isclose(radon(f, h, r), P(r))
+    assert np.isclose(P.eval(r), fibreMean(f, vector3d(h.data), r), rtol=1e-8)
+    assert np.isclose(radon(f, h, r), P.eval(r))
   assert f.radon(h).isclose(P)
 
 
@@ -215,7 +215,7 @@ def test_inversePoleFigure_isTheMeanOverTheFibre():
   I = radon(f, r=r)
   assert I.frame is cs
   for hh in vector3d.rand(4, rng=rng):
-    assert np.isclose(I(hh), fibreMean(f, hh, r), rtol=1e-8)
+    assert np.isclose(I.eval(hh), fibreMean(f, hh, r), rtol=1e-8)
   assert f.radon(r=r).isclose(I)
 
 
@@ -225,10 +225,10 @@ def test_poleFigure_ofTheUniformFunctionIsOneAndOfALaueCrystalIsAxisValued():
   h = Miller(1, 2, 0, cs)
   r = vector3d.rand(rng=rng)
   u = SO3FunHarmonic([1.0], cs, ss)
-  assert np.isclose(radon(u, h)(r), 1)
+  assert np.isclose(radon(u, h).eval(r), 1)
   fL = SO3FunHarmonic(randomCoefficients(deg2dim(6)), crystalFrame("m-3m"), ss, real=True)
   PL = radon(fL, Miller(1, 1, 0, crystalFrame("m-3m")))
-  assert PL.antipodal and np.isclose(PL(r), PL(-r))
+  assert PL.antipodal and np.isclose(PL.eval(r), PL.eval(-r))
   assert radon(f, vector3d(1, 0, 0, antipodal=True)).antipodal
 
 
@@ -246,7 +246,7 @@ def test_radon_onTheSphereIsTheMeanOverTheGreatCircleAndInverts():
   for v in vector3d.rand(3, rng=rng):
     R0 = rotation.map(zvector, v)
     circle = R0 * vector3d(np.cos(2 * pi * np.arange(20) / 20), np.sin(2 * pi * np.arange(20) / 20), 0)
-    assert np.isclose(Fs(v), np.mean(s(circle)), rtol=1e-8)
+    assert np.isclose(Fs.eval(v), np.mean(s.eval(circle)), rtol=1e-8)
   assert invRadon(Fs).isclose(s.even())
 
 
@@ -255,25 +255,25 @@ def test_pointwiseOperations_onSO3():
   f = SO3FunHarmonic(randomCoefficients(deg2dim(5)), cs, ss, real=True) + 40
   g = SO3FunHarmonic(randomCoefficients(deg2dim(4)), cs, ss, real=True)
   rs = rotation.rand(10, rng=rng)
-  assert np.all(f(rs) > 0)
-  assert relclose((f * g)(rs), f(rs) * g(rs))
+  assert np.all(f.eval(rs) > 0)
+  assert relclose((f * g).eval(rs), f.eval(rs) * g.eval(rs))
   assert (f * g).bandwidth == f.bandwidth + g.bandwidth == 7
-  assert relclose((f ** 2)(rs), f(rs) ** 2)
-  assert relclose(f.sqrt()(rs), np.sqrt(f(rs)), 1e-3)
-  assert relclose((1 / f)(rs), 1 / f(rs), 1e-2)
+  assert relclose((f ** 2).eval(rs), f.eval(rs) ** 2)
+  assert relclose(f.sqrt().eval(rs), np.sqrt(f.eval(rs)), 1e-3)
+  assert relclose((1 / f).eval(rs), 1 / f.eval(rs), 1e-2)
 
 
 def test_pointwiseOperations_onTheSphere():
   s = S2FunHarmonic(randomCoefficients(16), real=True) + 10
   vs = vector3d.rand(10, rng=rng)
-  assert relclose((s * s)(vs), s(vs) ** 2)
-  assert relclose((0.1 * s).exp()(vs), np.exp(0.1 * s(vs)), 1e-4)
+  assert relclose((s * s).eval(vs), s.eval(vs) ** 2)
+  assert relclose((0.1 * s).exp().eval(vs), np.exp(0.1 * s.eval(vs)), 1e-4)
 
 
 def test_pointwiseOperations_onTheCircle():
   c = S1FunHarmonic(S1FejerKernel(4))
   xs = rng.random(10) * 2 * pi
-  assert relclose((c * c)(xs), c(xs) ** 2, 1e-8)
+  assert relclose((c * c).eval(xs), c.eval(xs) ** 2, 1e-8)
 
 
 # the Laplacian of a list of functions on the sphere acts on every one

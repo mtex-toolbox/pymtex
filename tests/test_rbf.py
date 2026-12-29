@@ -12,7 +12,7 @@ rng = np.random.default_rng(41)
 def test_uniformODF_isOneEverywhere():
   cs, ss = crystalFrame("m-3m"), specimenFrame("222")
   u = uniformODF(cs, ss)
-  assert np.isclose(mean(u), 1) and u(rotation.rand(rng=rng)) == 1 and u.CS is cs
+  assert np.isclose(mean(u), 1) and u.eval(rotation.rand(rng=rng)) == 1 and u.CS is cs
   assert SO3FunHarmonic(u).isclose(SO3FunHarmonic([1.0], cs, ss))
 
 
@@ -31,17 +31,17 @@ def test_unimodalODF_isTheMeanOfTheKernelOverTheEquivalentsOfTheCentres():
   L, R = reductionGroups(o)
   L, R = rotation(L), rotation(R)
   for r in rotation.rand(4, rng=rng):
-    direct = np.sum([psi(L[j] * o[k] * R[i], r) for k in range(5) for i in range(R.size) for j in range(L.size)]) / (5 * L.size * R.size * psi.mean())
-    assert np.isclose(f(r), direct, rtol=1e-4)
-    assert f(orientation(r, cs, ss)) == f(r)
+    direct = np.sum([psi.eval(L[j] * o[k] * R[i], r) for k in range(5) for i in range(R.size) for j in range(L.size)]) / (5 * L.size * R.size * psi.mean())
+    assert np.isclose(f.eval(r), direct, rtol=1e-4)
+    assert f.eval(orientation(r, cs, ss)) == f.eval(r)
 
 
 def test_unimodalODF_evaluatesOnStrippedFramesAndRefusesAnotherFrame():
   # the frames stripped of their groups are the same frames, another frame is not
   cs, ss, o, f = unimodal()
-  assert np.isclose(f(orientation(rotation.id, cs.stripSym(), ss.stripSym())), f(rotation.id))
+  assert np.isclose(f.eval(orientation(rotation.id, cs.stripSym(), ss.stripSym())), f.eval(rotation.id))
   with pytest.raises(ValueError):
-    f(orientation(rotation.id, cs, specimenFrame.rolling))
+    f.eval(orientation(rotation.id, cs, specimenFrame.rolling))
 
 
 def test_unimodalODF_agreesWithItsHarmonicForm():
@@ -50,8 +50,8 @@ def test_unimodalODF_agreesWithItsHarmonicForm():
   h = SO3FunHarmonic(f)
   assert np.isclose(mean(h), 1) and h.CS is cs and h.isReal
   rs = rotation.rand(200, rng=rng)
-  assert np.max(np.abs(h(rs) - f(rs))) < 2e-2 * np.max(f(rs))
-  assert f(rs.reshape(20, 10)).shape == (20, 10)
+  assert np.max(np.abs(h.eval(rs) - f.eval(rs))) < 2e-2 * np.max(f.eval(rs))
+  assert f.eval(rs.reshape(20, 10)).shape == (20, 10)
 
 
 def test_unimodalODF_weightsScaleTheComponents():
@@ -67,7 +67,7 @@ def test_unimodalODF_exchangeSymmetryAveragesWithTheInverses():
   cs = crystalFrame("m-3m")
   fx = unimodalODF(orientation(rotation.rand(3, rng=rng), cs, cs, antipodal=True), halfwidth=15 * degree)
   for r in rotation.rand(3, rng=rng):
-    assert np.isclose(fx(r), fx(r.inv()), rtol=1e-8)
+    assert np.isclose(fx.eval(r), fx.eval(r.inv()), rtol=1e-8)
   assert SO3FunHarmonic(fx).antipodal
 
 
@@ -80,10 +80,10 @@ def test_unimodalODF_antipodalWithUnequalWeightsKeepsEachWeightOnItsInverse():
   L, R = reductionGroups(o)
   L, R = rotation(L), rotation(R)
   r = rotation.rand(rng=rng)
-  direct = sum(w * psi(L[j] * c * R[i], r) for w, k in zip(f.weights, range(4)) for c in (o[k], o[k].inv())
+  direct = sum(w * psi.eval(L[j] * c * R[i], r) for w, k in zip(f.weights, range(4)) for c in (o[k], o[k].inv())
                for i in range(R.size) for j in range(L.size)) / (2 * L.size * R.size)
   # the sum leaves out the terms below 1e-9 of the kernel's peak
-  assert np.isclose(f(r), direct, rtol=1e-8)
+  assert np.isclose(f.eval(r), direct, rtol=1e-8)
 
 
 def test_eval_ofManyCentresSearchesTheirTreeAsTheBlocksSum(monkeypatch):
@@ -93,10 +93,10 @@ def test_eval_ofManyCentresSearchesTheirTreeAsTheBlocksSum(monkeypatch):
   f = SO3FunRBF(orientation(rotation.rand(300, rng=rng), cs, cs, antipodal=True), SO3DeLaValleePoussinKernel(halfwidth=5 * degree),
                 rng.random(300))
   r = rotation.rand(60, rng=rng)
-  blocks = f(r)
+  blocks = f.eval(r)
   monkeypatch.setattr(rbf, "BLOCK", 1000)
   monkeypatch.setattr(rbf, "HITS", 50)
-  assert np.allclose(f(r), blocks, rtol=1e-12, atol=1e-12)
+  assert np.allclose(f.eval(r), blocks, rtol=1e-12, atol=1e-12)
 
 
 def test_unimodalODF_takesAKernelPositionalTheIdentityAsDefaultAndTheAlgebra():
@@ -106,8 +106,8 @@ def test_unimodalODF_takesAKernelPositionalTheIdentityAsDefaultAndTheAlgebra():
   rs = rotation.rand(200, rng=rng)
   assert isinstance(unimodalODF(o, psi).psi, SO3DeLaValleePoussinKernel)
   assert unimodalODF(cs, ss).center.size == 1
-  assert np.isclose((2 * f + 1)(rs[0]), 2 * f(rs[0]) + 1)
-  assert np.isclose(f.inv()(rs[0].inv()), f(rs[0])) and f.inv().CS is ss
+  assert np.isclose((2 * f + 1).eval(rs[0]), 2 * f.eval(rs[0]) + 1)
+  assert np.isclose(f.inv().eval(rs[0].inv()), f.eval(rs[0])) and f.inv().CS is ss
 
 
 # the central difference of f at o along v on one side
@@ -115,7 +115,7 @@ def fd(f, o, v, side, d=0.005 * degree):
   r = rotation(o)
   a = rotation.byAxisAngle(v, d) * r if side == "left" else r * rotation.byAxisAngle(v, d)
   b = rotation.byAxisAngle(v, -d) * r if side == "left" else r * rotation.byAxisAngle(v, -d)
-  return (f(a) - f(b)) / (2 * d)
+  return (f.eval(a) - f.eval(b)) / (2 * d)
 
 
 def test_grad_ofAUnimodalODFIsTheFiniteDifferenceOnBothSides():
@@ -163,11 +163,11 @@ def test_fibreODF_isTheMeanOfTheS2KernelOverTheEquivalentsAndInvariant():
   L, R = rotation(L), rotation(R)
   hn = vector3d(h.data).normalize()
   for g in rotation.rand(4, rng=rng):
-    direct = np.sum([psi((L[j] * g * R[i] * hn).dot(r)) for i in range(R.size) for j in range(L.size)]) / (L.size * R.size * psi.mean())
-    assert np.isclose(f(g), direct, rtol=1e-8)
+    direct = np.sum([psi.eval((L[j] * g * R[i] * hn).dot(r)) for i in range(R.size) for j in range(L.size)]) / (L.size * R.size * psi.mean())
+    assert np.isclose(f.eval(g), direct, rtol=1e-8)
     for i in range(0, R.size, 5):
       for j in range(0, L.size, 3):
-        assert np.isclose(f(L[j] * g * R[i]), f(g), rtol=1e-8)
+        assert np.isclose(f.eval(L[j] * g * R[i]), f.eval(g), rtol=1e-8)
 
 
 def test_fibreODF_agreesWithItsHarmonicFormWhichIsFourierODF():
@@ -180,7 +180,7 @@ def test_fibreODF_agreesWithItsHarmonicFormWhichIsFourierODF():
   # FourierODF(odf, L) cuts at the bandwidth L
   assert FourierODF(f, 8).bandwidth == 8
   rs = rotation.rand(100, rng=rng)
-  assert np.max(np.abs(H(rs) - f(rs))) < 2e-2 * np.max(f(rs))
+  assert np.max(np.abs(H.eval(rs) - f.eval(rs))) < 2e-2 * np.max(f.eval(rs))
 
 
 def test_fibreODF_ofAFibreOrOfSeveralFibres():
@@ -200,7 +200,7 @@ def test_fibreODF_ofALaueGroupIsTheFibreOfHAndMinusH():
   # takes the same value where g h and where -g h meet r (MATLAB 15.31 on both)
   laue = fibreODF(Miller(1, 1, 0, crystalFrame("-3m")), zvector)
   o = fibre(Miller(1, 0, 0, crystalFrame("-3m")), vector3d.X).orientation(360)[[90, 270]]
-  assert np.allclose(laue(o), 15.3, atol=0.1) and np.allclose(SO3FunHarmonic(laue)(o), laue(o), atol=0.1)
+  assert np.allclose(laue.eval(o), 15.3, atol=0.1) and np.allclose(SO3FunHarmonic(laue).eval(o), laue.eval(o), atol=0.1)
 
 
 # a 15 degree unimodal ODF under 432 and 1, its (100) pole figure and twenty directions
@@ -214,7 +214,7 @@ def cubicPoleFigure():
 def test_poleFigure_ofAUnimodalODFAgreesWithTheHarmonicRouteAndIsAxisValued():
   cs, ss, odf, h, P, vs = cubicPoleFigure()
   Ph = radon(SO3FunHarmonic(odf), h)
-  assert np.max(np.abs(P(vs) - Ph(vs))) < 2e-2 * np.max(P(vs))
+  assert np.max(np.abs(P.eval(vs) - Ph.eval(vs))) < 2e-2 * np.max(P.eval(vs))
   assert P.antipodal and P.frame is ss   # a two-fold axis of 432 sends (100) to (-100)
   assert radon(unimodalODF(orientation(rotation.rand(rng=rng), crystalFrame("m-3m"), ss)), Miller(1, 0, 0, crystalFrame("m-3m"))).antipodal
   assert odf.radon(h, bandwidth=4).bandwidth <= 4
@@ -223,7 +223,7 @@ def test_poleFigure_ofAUnimodalODFAgreesWithTheHarmonicRouteAndIsAxisValued():
 def test_poleFigure_ofTheUniformODFIsOne():
   # the pole figure is the S2 kernel at the images of h, and the uniform ODF gives one
   cs, ss, odf, h, P, vs = cubicPoleFigure()
-  assert np.allclose(radon(uniformODF(cs, ss), h)(vs), 1)
+  assert np.allclose(radon(uniformODF(cs, ss), h).eval(vs), 1)
 
 
 def test_inversePoleFigure_radonAndTheMeanOfAPoleFigure():
@@ -231,7 +231,7 @@ def test_inversePoleFigure_radonAndTheMeanOfAPoleFigure():
   cs, ss, odf, h, P, vs = cubicPoleFigure()
   I = radon(odf, r=vs[0])
   assert I.frame is cs and np.isclose(mean(P), 1) and np.isclose(mean(I), 1)
-  assert np.isclose(radon(odf, h, vs[0]), P(vs[0]))
+  assert np.isclose(radon(odf, h, vs[0]), P.eval(vs[0]))
 
 
 def test_radon_superposesThePoleFiguresOfAList():
@@ -240,12 +240,12 @@ def test_radon_superposesThePoleFiguresOfAList():
   vs = vector3d.rand(20, rng=rng)
   odf3 = unimodalODF(orientation(rotation.rand(rng=rng), cs3), halfwidth=15 * degree)
   hs = Miller(vector3d.cat(Miller(1, 0, 0, cs3), Miller(0, 0, 1, cs3)), cs3)
-  ref = 0.5 * radon(odf3, hs[0])(vs) + 0.5 * radon(odf3, hs[1])(vs)
+  ref = 0.5 * radon(odf3, hs[0]).eval(vs) + 0.5 * radon(odf3, hs[1]).eval(vs)
   assert np.max(np.abs(radon(odf3, hs, vs) - ref)) < 1e-10
-  ref2 = 0.52 * radon(odf3, hs[0])(vs) + 1.23 * radon(odf3, hs[1])(vs)
+  ref2 = 0.52 * radon(odf3, hs[0]).eval(vs) + 1.23 * radon(odf3, hs[1]).eval(vs)
   assert np.max(np.abs(radon(odf3, hs, vs, superposition=[0.52, 1.23]) - ref2)) < 1e-10
-  assert np.allclose(radon(odf3, hs[0], vs), radon(odf3, hs[0])(vs))
-  assert np.max(np.abs(radon(odf3, hs, superposition=[0.52, 1.23])(vs) - ref2)) < 1e-10
+  assert np.allclose(radon(odf3, hs[0], vs), radon(odf3, hs[0]).eval(vs))
+  assert np.max(np.abs(radon(odf3, hs, superposition=[0.52, 1.23]).eval(vs) - ref2)) < 1e-10
   assert np.max(np.abs(radon(SO3FunHarmonic(odf3), hs, vs, superposition=[0.52, 1.23]) - ref2)) < 2e-2 * np.max(ref2)
   with pytest.raises(ValueError):
     radon(odf3, hs, vs, superposition=[1.0])
@@ -255,7 +255,7 @@ def test_poleFigure_ofAFibreODFGoesThroughItsHarmonicForm():
   # the fibre ODF goes through its harmonic form
   cs, ss, odf, h, P, vs = cubicPoleFigure()
   fodf = fibreODF(Miller(1, 1, 1, cs), zvector, ss)
-  assert np.allclose(radon(fodf, h)(vs), radon(SO3FunHarmonic(fodf), h)(vs))
+  assert np.allclose(radon(fodf, h).eval(vs), radon(SO3FunHarmonic(fodf), h).eval(vs))
 
 
 # a narrow kernel is summed over the centres within its support through a cell list: the sum of
@@ -300,7 +300,7 @@ def test_SO3FunCBF_compiledSumIsTheKernelAtEveryFibrePair():
   q = orientation.rand(200, cs, rng=rng)
   H, Rv, w = f._expandedFibres()
   t = np.einsum("nij,ki,kj->nk", quat2mat(q.data.reshape(-1, 4)), Rv, H)
-  assert np.allclose(f.eval(q), f.psi(np.clip(t, -1, 1)) @ w, rtol=1e-12)
+  assert np.allclose(f.eval(q), f.psi.eval(np.clip(t, -1, 1)) @ w, rtol=1e-12)
 
 
 # the harmonic form kept for evaluating many terms follows the function when its weights change

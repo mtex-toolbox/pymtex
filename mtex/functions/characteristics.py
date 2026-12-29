@@ -14,6 +14,7 @@ import math
 import numpy as np
 
 from ..geometry._array import MtexArray
+from ..geometry.arguments import asFunction
 from ..geometry.display import framesLabel
 from ..geometry.fibre import _uniqueDirections, directionOrbits, fibre
 from ..geometry.frames import crystalFrame, referenceFrame
@@ -92,11 +93,11 @@ def entropy(f, bandwidth=None):
     L0 = max(2 * f.bandwidth, 64) if bandwidth is None else int(bandwidth)
     L = bandwidthFor(min(L0, 2 * getMTEXpref("maxSO3Bandwidth")), f.CS, f.SS)
     g = quadratureSO3Grid(L, f.CS, f.SS)
-    v = np.real(f(g if isinstance(f, SO3FunHarmonic) else g.nodes()))
+    v = np.real(f.eval(g if isinstance(f, SO3FunHarmonic) else g.nodes()))
     return float(np.sum(g.weights * _negEntropy(v)))
   L0 = max(2 * f.bandwidth, 128) if bandwidth is None else int(bandwidth)
   g = quadratureS2Grid(min(L0, 2 * getMTEXpref("maxS2Bandwidth")))
-  v = np.real(f(g if isinstance(f, S2FunHarmonic) else g.nodes()))
+  v = np.real(f.eval(g if isinstance(f, S2FunHarmonic) else g.nodes()))
   return float(np.sum(g.weights * _negEntropy(v)) / (4 * np.pi))
 
 
@@ -161,7 +162,7 @@ def volume(f, center, radius, resolution=None):
     copies = np.concatenate([copies, qconj(copies)])
   m = _coverCount(q, copies, center.data.reshape(4), radius)
   share = len(copies) * (radius - math.sin(radius)) / math.pi
-  return float(np.sum(w * np.real(f(g)).reshape(-1) / m) / np.sum(w) * share)
+  return float(np.sum(w * np.real(f.eval(g)).reshape(-1) / m) / np.sum(w) * share)
 
 
 # the ball of a radius about the rotation c as shells of equal width, the axes of a shell a
@@ -221,7 +222,7 @@ def _volumeS2(f, center, radius, resolution=None):
   dirs = orbit.normalize().data.reshape(-1, 3)
   dirs = _uniqueDirections(np.concatenate([dirs, -dirs]) if f.antipodal else dirs)
   cover = np.count_nonzero(u @ dirs.T >= math.cos(radius) - 1e-12, axis=1)
-  vals = np.real(f(center._new(u))).reshape(-1)
+  vals = np.real(f.eval(center._new(u))).reshape(-1)
   return float(np.sum(w * vals / np.maximum(cover, 1)) / np.sum(w) * len(dirs) * (1 - math.cos(radius)) / 2)
 
 
@@ -289,7 +290,7 @@ def _tubeMean(f, hd, rd, hs, rs, radius, res):
   turn = rotation.byAxisAngle(vector3d(hd), np.linspace(0, 2 * np.pi, n, endpoint=False)).data.reshape(1, n, 4)
   q = qmul(rotation.map(np.broadcast_to(hd, u.shape), u).data.reshape(-1, 1, 4), turn).reshape(-1, 4)
   g = orientation._fromRotation(q, (f.CS, f.SS), getattr(f, "antipodal", False))
-  vals = (np.real(f(g)).reshape(-1) / _tubeCoverCount(q, hs, rs, hd, rd, radius)).reshape(len(u), n).mean(axis=1)
+  vals = (np.real(f.eval(g)).reshape(-1) / _tubeCoverCount(q, hs, rs, hd, rd, radius)).reshape(len(u), n).mean(axis=1)
   return np.sum(wcap * vals) / np.sum(wcap)
 
 
@@ -436,7 +437,7 @@ def calcAngleDistribution(f, *args, omega=None, edges=None, resolution=0.5 * deg
   q, which = np.concatenate(rots), np.concatenate(which)
   inside = _minimalAngle(q, L, R)
   v = np.zeros(len(q))
-  v[inside] = np.maximum(np.real(f(_ori(q[inside], f))), 0)
+  v[inside] = np.maximum(np.real(f.eval(_ori(q[inside], f))), 0)
   counts = np.bincount(which, minlength=len(w))
   uniform = np.sin(w / 2) ** 2 * np.bincount(which, weights=inside.astype(float), minlength=len(w)) / counts
   density = np.sin(w / 2) ** 2 * np.bincount(which, weights=v, minlength=len(w)) / counts
@@ -492,7 +493,7 @@ def _axisDensity(f, resolution=2.5 * degree, minAngle=0.0, maxAngle=np.pi):
     v = np.zeros((len(omega), d.size))
     idx = np.flatnonzero(use.ravel())
     if idx.size:
-      v.ravel()[idx] = np.real(f(_ori(q[idx], f)))
+      v.ravel()[idx] = np.real(f.eval(_ori(q[idx], f)))
     out = 2 * copies / np.pi * np.sum(v * np.sin(omega / 2)[:, None] ** 2, axis=0) * resolution
     return out.reshape(vs.shape)
 
@@ -616,8 +617,8 @@ def calcError(f, g, mode=None, resolution=5 * degree, epsilon=None):
   if f.CS.sym.Laue() != g.CS.sym.Laue() or f.SS.sym.Laue() != g.SS.sym.Laue():
     raise ValueError(f"the functions have different symmetries, {framesLabel(f.CS, f.SS)} and {framesLabel(g.CS, g.SS)}")
   grid = equispacedSO3Grid(f.CS, f.SS, resolution=resolution)
-  d1 = np.real(f(grid))
-  d2 = np.real(g(orientation._fromRotation(grid.data, (g.CS, g.SS), g.antipodal)))
+  d1 = np.real(f.eval(grid))
+  d2 = np.real(g.eval(orientation._fromRotation(grid.data, (g.CS, g.SS), g.antipodal)))
   if mode == "l1":
     return float(np.sum(np.abs(d1 - d2)) / d1.size / 2)
   if mode == "l2":
@@ -727,7 +728,7 @@ def _copiesS2(cand, fr):
 def _localMaximaSO3(f, numLocal=1, resolution=5 * degree, accuracy=0.25 * degree, startingNodes=None):
   g = equispacedSO3Grid(f.CS, f.SS, resolution=resolution) if startingNodes is None else startingNodes
   cand = rotation(g).data.reshape(-1, 4)
-  v = np.real(f(_ori(cand, f))).ravel()
+  v = np.real(f.eval(_ori(cand, f))).ravel()
   keep = _bestSeeds(cand, v, numLocal, math.cos(1.5 * resolution / 2), _copiesSO3(cand, f))
   modes, vals = cand[keep].copy(), v[keep].copy()
   res = resolution
@@ -736,7 +737,7 @@ def _localMaximaSO3(f, numLocal=1, resolution=5 * degree, accuracy=0.25 * degree
     shifts = rotation(localOrientationGrid(f.CS, f.SS, maxAngle=2 * res, resolution=res / 2, respectSymmetry=False)).data.reshape(-1, 4)
     # the shifted grids of every mode in one evaluation, a row per mode
     trial = qmul(shifts[None, :, :], modes[:, None, :])
-    tv = np.real(f(_ori(trial.reshape(-1, 4), f))).reshape(len(modes), -1)
+    tv = np.real(f.eval(_ori(trial.reshape(-1, 4), f))).reshape(len(modes), -1)
     i = np.argmax(tv, axis=1)
     better = tv[np.arange(len(modes)), i] > vals
     modes[better], vals[better] = trial[better, i[better]], tv[better, i[better]]
@@ -748,14 +749,14 @@ def _localMaximaSO3(f, numLocal=1, resolution=5 * degree, accuracy=0.25 * degree
   # the values of the modes found, from the function itself: a sum of many kernels is
   # searched through its harmonic form, which can undershoot the function
   best = _ori(modes[sel], f)
-  return np.real(f(best)).ravel(), best
+  return np.real(f.eval(best)).ravel(), best
 
 
 def _localMaximaS2(f, numLocal=1, resolution=2.5 * degree, accuracy=0.05 * degree):
   fr, antipodal = f.frame, f.antipodal
   g = equispacedS2Grid(resolution=resolution, antipodal=antipodal) if fr is None else equispacedS2Grid(fr, resolution=resolution, antipodal=antipodal)
   cand = g.data.reshape(-1, 3)
-  v = np.real(f(vector3d(cand))).ravel()
+  v = np.real(f.eval(vector3d(cand))).ravel()
   keep = _bestSeeds(cand, v, numLocal, math.cos(1.5 * resolution), _copiesS2(cand, fr))
   modes, vals = cand[keep].copy(), v[keep].copy()
   res = resolution
@@ -764,7 +765,7 @@ def _localMaximaS2(f, numLocal=1, resolution=2.5 * degree, accuracy=0.05 * degre
     for k in range(len(modes)):
       cap = localS2Grid(vector3d(modes[k]), maxTheta=2 * res, resolution=res / 2, respectSymmetry=False)
       trial = cap.data.reshape(-1, 3)
-      tv = np.real(f(vector3d(trial))).ravel()
+      tv = np.real(f.eval(vector3d(trial))).ravel()
       i = int(np.argmax(tv))
       if tv[i] > vals[k]:
         modes[k], vals[k] = trial[i], tv[i]
@@ -793,7 +794,7 @@ def _localMaximaS2(f, numLocal=1, resolution=2.5 * degree, accuracy=0.05 * degre
 def _pointwiseS2(op, f, g):
   isFun = isinstance(g, S2Fun)
   L = max(f.bandwidth, g.bandwidth) if isFun else f.bandwidth
-  fun = (lambda v: op(np.real(f(v)), np.real(g(v)))) if isFun else (lambda v: op(np.real(f(v)), g))
+  fun = (lambda v: op(np.real(f.eval(v)), np.real(g.eval(v)))) if isFun else (lambda v: op(np.real(f.eval(v)), g))
   antipodal = f.antipodal and (g.antipodal if isFun else True)
   return S2FunHarmonic(fun, f.frame, bandwidth=L, antipodal=antipodal, real=True)
 
@@ -928,10 +929,10 @@ def _gradientField(f):
     from .rbf import HARMONIC_EVAL
     L, R = functionGroups(f.CS, f.SS)
     if f.center.size ** 2 * len(L) * len(R) > HARMONIC_EVAL and f.psi.bandwidth <= getMTEXpref("maxSO3Bandwidth"):
-      return f._harmonicForm().grad()
+      return f._harmonicForm().grad().eval
   if isinstance(f, (SO3FunRBF, SO3FunCBF)):
     return f.grad
-  return (f if isinstance(f, SO3FunHarmonic) else SO3FunHarmonic(f)).grad()
+  return (f if isinstance(f, SO3FunHarmonic) else SO3FunHarmonic(f)).grad().eval
 
 
 # the step ladder from the modes along the gradient field fg, the modes that meet joined; labels
@@ -960,7 +961,7 @@ def _ascend(f, fg, modes, vals, labels, w, steps, exact, tol, maxIter):
     t1, t2 = rotation(trial1).data.reshape(-1, 4), rotation(trial2).data.reshape(-1, 4)
     # the modes and both trials in one evaluation: a large one goes through the harmonic form
     # and a small one is summed, and a step must be judged by values of one kind
-    v0, v1, v2 = np.split(np.real(f(_ori(np.concatenate([modes[idx], t1, t2]), f))).ravel(), 3)
+    v0, v1, v2 = np.split(np.real(f.eval(_ori(np.concatenate([modes[idx], t1, t2]), f))).ravel(), 3)
     vals[idx] = v0
     best = np.argmax(np.stack([vals[idx], v1, v2]), axis=0)
     # on a tie in a flat region the gradient still says where the mass is
@@ -1045,7 +1046,7 @@ def calcComponents(f, seed=None, weights=None, tol=1.5 * degree, maxIter=100, ra
   if len(rots) == 0:
     return _ori(rots, f), np.zeros(0), np.zeros(0, dtype=int)
   if weights is None:
-    w = np.ones(len(rots)) if grid is not None else np.real(f(_ori(rots, f))).ravel()
+    w = np.ones(len(rots)) if grid is not None else np.real(f.eval(_ori(rots, f))).ravel()
   else:
     w = np.asarray(weights, dtype=float).ravel()
   keep = w > 0
@@ -1055,12 +1056,12 @@ def calcComponents(f, seed=None, weights=None, tol=1.5 * degree, maxIter=100, ra
   # working set shrinks as the ascent proceeds. The nodes of the grid climb to their peaks on
   # the grid first, and only the peaks ascend
   if grid is not None:
-    v = np.real(f(grid)).ravel()
+    v = np.real(f.eval(grid)).ravel()
     peaks, labels = np.unique(_gridBasins(grid, v, 1.5 * grid.res), return_inverse=True)
     modes, vals = rots[peaks], v[peaks]
   else:
     modes, labels = rots.copy(), np.arange(len(rots))
-    vals = np.real(f(_ori(modes, f))).ravel()
+    vals = np.real(f.eval(_ori(modes, f))).ravel()
   if verbose:
     print(f"  finding ODF components: {len(modes)} seeds ascending")
   modes, vals, labels = _ascend(f, fg, modes, vals, labels, w, np.full(len(modes), 5 * degree), exact, tol, maxIter)
@@ -1180,9 +1181,9 @@ def discreteSample(f, n, resolution=None, rng=None, withoutReplacement=False, ra
     return _discreteSampleS2(f, n, 1 * degree if resolution is None else resolution, rng)
   # any other callable that is no function on SO(3) is a density of real numbers, sampled on
   # 10000 points of range
-  if callable(f) and not isinstance(f, SO3Fun):
+  if callable(asFunction(f)) and not isinstance(f, SO3Fun):
     x = np.linspace(range[0], range[1], 10000)
-    p = np.maximum(np.real(np.asarray(f(x))).astype(float).ravel(), 0)
+    p = np.maximum(np.real(np.asarray(asFunction(f)(x))).astype(float).ravel(), 0)
     return x[rng.choice(len(x), size=n, p=p / p.sum())]
   if isinstance(f, SO3FunComposition) and all(isinstance(t, SO3FunRBF) for t in f.components):
     m = np.array([t.mean() for t in f.components])
@@ -1192,7 +1193,7 @@ def discreteSample(f, n, resolution=None, rng=None, withoutReplacement=False, ra
   L, R = _framesOf(f)
   if isinstance(f, SO3FunRBF):
     omega = np.linspace(0, np.pi, 4001)
-    pdf = f.psi(np.cos(omega / 2)) * np.sin(omega / 2) ** 2
+    pdf = f.psi.eval(np.cos(omega / 2)) * np.sin(omega / 2) ** 2
     cdf = np.cumsum(pdf)
     cdf /= cdf[-1]
     probs = np.concatenate([f.weights * f.psi.mean(), [f.c0]])
@@ -1210,7 +1211,7 @@ def discreteSample(f, n, resolution=None, rng=None, withoutReplacement=False, ra
   else:
     res = 1.5 * degree if resolution is None else resolution
     g = equispacedSO3Grid(f.CS, f.SS, resolution=res)
-    p = np.maximum(np.real(f(g)).ravel(), 0)
+    p = np.maximum(np.real(f.eval(g)).ravel(), 0)
     idx = rng.choice(g.size, size=n, p=p / p.sum())
     w = 1.5 * res * np.cbrt(rng.random(n))
     out = (rotation.byAxisAngle(vector3d.rand(n, rng=rng), w) * rotation(g.data.reshape(-1, 4)[idx])).data
@@ -1227,7 +1228,7 @@ def _discreteSampleS2(f, n, resolution, rng):
   fr, antipodal = f.frame, f.antipodal
   g = equispacedS2Grid(resolution=resolution) if fr is None else equispacedS2Grid(fr, resolution=resolution, antipodal=antipodal)
   cand = g.data.reshape(-1, 3)
-  p = np.maximum(np.real(f(vector3d(cand))).ravel(), 0)
+  p = np.maximum(np.real(f.eval(vector3d(cand))).ravel(), 0)
   idx = rng.choice(len(cand), size=n, p=p / p.sum())
   v = rotation.byAxisAngle(vector3d.rand(n, rng=rng), 1.5 * resolution * np.sqrt(rng.random(n))) * vector3d(cand[idx])
   if fr is not None:
@@ -1346,7 +1347,7 @@ def calcKernel(o, method="UCV", samplingSize=1000, rng=None, *, groups=None, wei
     t = np.stack([np.cos(o.angle(o[j]).ravel() / 2) for j in range(sN)])
     scores = []
     for psi in candidates:
-      vals = psi(t)
+      vals = psi.eval(t)
       vals[np.arange(sN), np.arange(sN)] = 0
       fj = np.sum(vals, axis=1) / n / nR
       scores.append(np.mean(np.log(np.maximum(fj, np.finfo(float).tiny))))
