@@ -5,6 +5,7 @@ import pytest
 
 import mtex
 from mtex import crystalFrame, equispacedSO3Grid, orientation, specimenFrame, superfibonacciSO3Grid
+from mtex.geometry.grids.orientationtree import OrientationTree
 from scipy.spatial import cKDTree
 
 rng = np.random.default_rng(9)
@@ -33,6 +34,20 @@ def test_knn_matches_brute(name):
     dall = mtex.angle(o[:, None], g[None, :])
     assert ind.shape == (200, 4)
     assert np.allclose(np.sort(d, axis=1), np.sort(dall, axis=1)[:, :4], atol=1e-9)
+
+
+@pytest.mark.parametrize("name", ["1", "2", "432"])
+def test_few_orientations_are_found_at_any_distance(name):
+  cs, ss = crystalFrame(name), specimenFrame()
+  w = orientation.rand(300, cs, ss, rng=rng)
+  half = np.vstack([np.eye(4), orientation.rand(5, cs, ss, rng=rng).data])
+  v = w._new(half)
+  w = w._new(np.vstack([w.data, half]))
+  dall = np.sort(mtex.angle(w[:, None], v[None, :]), axis=1)
+  ind, c = OrientationTree(v).knn(w, 12)
+  assert np.array_equal(np.sort(ind, axis=1), np.tile(np.arange(9), (len(ind), 1)))
+  assert np.allclose(c, np.cos(dall / 2), atol=1e-9)
+  assert np.allclose(OrientationTree(v[4:5]).nearest(w)[1], np.cos(mtex.angle(w, v[4:5]) / 2), atol=1e-9)
 
 
 @pytest.mark.parametrize("name", ["m-3m", "222", "-3m"])

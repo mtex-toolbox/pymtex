@@ -56,10 +56,10 @@ class OrientationTree:
     best = np.full(nq, np.inf)
     idx = np.zeros(nq, dtype=int)
     todo = np.ones(nq, dtype=bool)
-    delta = 2.5 * self.res
+    delta = min(2.5 * self.res, np.pi)
     while True:
       rows = np.repeat(todo, S)
-      dist, ii = self.tree.query(flat[rows], k=1, distance_upper_bound=2 * np.sin(delta / 4), workers=threads())
+      dist, ii = self.tree.query(flat[rows], k=1, distance_upper_bound=2 * np.sin(delta / 4) + 1e-9, workers=threads())
       dist = dist.reshape(-1, S)
       ii = (ii % self.n).reshape(-1, S)
       k = np.argmin(dist, axis=1)
@@ -70,24 +70,27 @@ class OrientationTree:
       best[where[hit]] = d[hit]
       idx[where[hit]] = g[hit]
       todo[where[hit]] = False
-      delta *= 1.7
-      if not todo.any() or delta >= np.pi:
+      if not todo.any() or delta == np.pi:
         break
+      delta = min(1.7 * delta, np.pi)
     return idx, _cosFromChord(np.where(np.isfinite(best), best, 2.0))
 
   def knn(self, o, k):
-    """the k nearest grid rotations of each query and cos(w/2) of their reduced angles, distinct grid points"""
+    """the k nearest grid rotations of each query and cos(w/2) of their reduced angles, distinct grid points,
+    all of them where the grid has fewer"""
+    k = min(k, self.n)
     imgs = self._images(o)
     nq, S = imgs.shape[0], imgs.shape[1]
     flat = imgs.reshape(-1, 4)
     outI = np.zeros((nq, k), dtype=int)
     outD = np.zeros((nq, k))
     todo = np.ones(nq, dtype=bool)
-    delta = 3.0 * self.res * np.cbrt(k)
+    delta = min(3.0 * self.res * np.cbrt(k), np.pi)
     while True:
       rows = np.repeat(todo, S)
-      dist, ii = self.tree.query(flat[rows], k=min(k, 2 * self.n),
-                                 distance_upper_bound=2 * np.sin(min(delta, np.pi) / 4), workers=threads())
+      # at 180 degrees q and -q are equally far, so the last round takes twice as many
+      dist, ii = self.tree.query(flat[rows], k=k if delta < np.pi else 2 * k,
+                                 distance_upper_bound=2 * np.sin(delta / 4) + 1e-9, workers=threads())
       m = int(todo.sum())
       dist = np.atleast_2d(dist.reshape(m, -1))
       gg = np.atleast_2d(ii.reshape(m, -1)) % self.n
@@ -109,9 +112,9 @@ class OrientationTree:
       where = np.flatnonzero(todo)[done]
       outI[where], outD[where] = g[at], _cosFromChord(d[at])
       todo[where] = False
-      delta *= 1.7
-      if not todo.any() or delta >= np.pi:
+      if not todo.any() or delta == np.pi:
         break
+      delta = min(1.7 * delta, np.pi)
     return outI, outD
 
   def radius(self, o, eps):
