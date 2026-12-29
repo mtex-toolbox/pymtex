@@ -11,7 +11,7 @@
 # | | MATLAB | Python |
 # |---|---|---|
 # | Start MTEX | `startup_mtex`, once per session | `from mtex import *`, in every script |
-# | Editor | the MATLAB desktop | VS Code with the Python and Jupyter extensions |
+# | Editor | the MATLAB desktop | Spyder, or VS Code with the Python and Jupyter extensions |
 # | Section of a script | `%%`, run with Ctrl+Enter | `# %%`, run with Shift+Enter |
 # | Comment | `% text` | `# text` |
 # | Suppress output | `;` at the end of a line | not needed, only the last line of a cell prints |

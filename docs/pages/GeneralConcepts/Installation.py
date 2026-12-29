@@ -5,9 +5,13 @@
 # installs them one after the other:
 #
 # 1. **Python**, the language that runs your scripts,
-# 2. **VS Code**, the editor in which you write and run them, playing the part of the MATLAB
-#    desktop,
-# 3. **MTEX**, installed into a folder of its own for your project.
+# 2. an **editor**, in which you write and run them, playing the part of the MATLAB desktop,
+# 3. **MTEX** itself, installed into an environment, a folder of its own.
+#
+# Two editors are described. **Spyder** is made for scientists and laid out like the MATLAB
+# desktop, with the script, the console, the variables and the figures in one window; take it
+# if you are new to Python. **VS Code** is a general editor for many languages, which also
+# opens Jupyter notebooks. Both run the same scripts, so follow the section of one of them.
 #
 # It takes about fifteen minutes and needs an internet connection. No previous knowledge of
 # Python is assumed; if you already work with Python, the short version is
@@ -43,7 +47,93 @@
 #
 # on Windows, or `python3 --version` on macOS and Linux. It should answer `Python 3.14.x`.
 #
-# ## Step 2: Install VS Code
+# ## Step 2 with Spyder
+#
+# **Install Spyder.** Download the installer for your system from
+# [spyder-ide.org](https://www.spyder-ide.org/download) and run it with its default settings.
+# On Linux it is a script, started in a terminal with `bash Spyder-Linux-x86_64.sh`.
+#
+# Spyder brings a Python of its own, which runs Spyder itself. MTEX goes into an
+# **environment** made from the Python of step 1: a folder holding a copy of MTEX and
+# everything MTEX needs. Spyder is then told to run your scripts with it.
+#
+# **Install MTEX.** Open a terminal and type, each line followed by Enter, on Windows
+#
+# ```
+# python -m venv mtex-env
+# mtex-env\Scripts\pip install "mtex[all]" spyder-kernels
+# mtex-env\Scripts\python -c "import sys; print(sys.executable)"
+# ```
+#
+# and on macOS and Linux
+#
+# ```
+# python3 -m venv mtex-env
+# mtex-env/bin/pip install "mtex[all]" spyder-kernels
+# mtex-env/bin/python -c "import sys; print(sys.executable)"
+# ```
+#
+# The first line makes the environment, the folder `mtex-env` in your home folder. The second
+# installs MTEX with every optional part and `spyder-kernels`, through which Spyder runs your
+# code, about 300 MB; wait until pip reports *Successfully installed*. The third prints the
+# full path of the Python in the environment, for instance
+# `C:\Users\Ada\mtex-env\Scripts\python.exe`. Copy this path.
+#
+# **Connect the two.** Start Spyder and click the wrench in its toolbar, which opens the
+# *Preferences*. Choose **Python interpreter** on the left, then **Selected interpreter**,
+# paste the path into the field below it and click **OK**. The console at the bottom right
+# restarts with the Python of the environment. This is done once; every project uses it.
+#
+# **Make a project.** Choose *Projects > New Project...*, enter `mtex-first-steps` as *Project
+# directory* and your documents folder as *Location*, and click **Create**. Spyder makes the
+# folder, lists its files on the left and lets the console work in it.
+#
+# **Your first script.** Choose *File > New file...*. Spyder puts a few comment lines at the
+# top; below them type
+#
+# ```python
+# # %%
+# from mtex import *
+#
+# # %%
+# ebsd = mtexdata('forsterite')
+# ebsd
+#
+# # %%
+# plot(ebsd)
+# ```
+#
+# and save the file as `first.py` in the project folder. A line `# %%` starts a **cell**, as
+# `%%` starts a section in the MATLAB editor. Click into the first cell and press
+# **Shift+Enter**: the cell runs in the *IPython Console* at the bottom right, and the cursor
+# moves to the next cell. Press Shift+Enter twice more. The second cell downloads a sample
+# EBSD map and shows its summary, the third draws the phase map in the *Plots* pane at the top
+# right. The first run of many MTEX commands takes a few seconds longer than later ones: MTEX
+# compiles its fast routines on first use and keeps them on disk for the next time.
+#
+# What you know from the MATLAB desktop is here:
+#
+# * **The command window** is the *IPython Console*. Type a command, for instance
+#   `ebsd['Forsterite']`, and press Enter. It knows the variables of the cells you ran, the up
+#   arrow brings back earlier commands, and `ebsd.` followed by the Tab key lists what `ebsd`
+#   offers.
+# * **The workspace** is the *Variable Explorer*, beside *Plots* at the top right.
+# * **Run a section** is Ctrl+Enter, which stays in the cell, or Shift+Enter, which moves on.
+#   **Run** is F5, which runs the whole script.
+# * **Figure windows** that zoom and turn come after typing `%matplotlib qt` once in the
+#   console; `%matplotlib inline` returns to the *Plots* pane.
+# * **`clear all`** is *Consoles > Restart kernel*.
+#
+# **Orange triangles** beside the lines come from Spyder's check of the code, which does not
+# look up the names `from mtex import *` brings along. The script runs all the same. To switch
+# the check off, open the *Preferences*, choose *Completion and linting*, the tab *Linting*,
+# and there **Disable linting**.
+#
+# Continue with *Working through the documentation* below.
+#
+# ## Step 2 with VS Code
+#
+# ### Install VS Code
 #
 # Download Visual Studio Code from [code.visualstudio.com](https://code.visualstudio.com/)
 # and install it with its default settings. VS Code is a general editor; Python support
@@ -58,7 +148,7 @@
 # script runs piece by piece and shows its figures, as MATLAB's editor does with its
 # sections.
 #
-# ## Step 3: A project folder with MTEX
+# ### A project folder with MTEX
 #
 # Python keeps the packages a project uses in an **environment**: a folder, called `.venv`,
 # inside the project folder, holding its own copy of MTEX and everything MTEX needs. It is
@@ -100,7 +190,7 @@
 # import wizard (PySide6). A bare `pip install mtex` installs the computations only.
 # `ipykernel` is what the interactive window runs your code with.
 #
-# ## Step 4: Your first script
+# ### Your first script
 #
 # Choose *File > New File...*, then *Python File*, and save it as `first.py` in the project
 # folder. Type
@@ -140,7 +230,7 @@
 # * **Start afresh.** *Restart* in the toolbar of the interactive window clears all
 #   variables, like MATLAB's `clear all`.
 #
-# ## The Python prompt: MATLAB's command window
+# ### The Python prompt: MATLAB's command window
 #
 # In MATLAB you type a command into the command window, press Enter and see the answer. In
 # VS Code the same place is the input box at the bottom of the interactive window, marked
@@ -177,7 +267,8 @@
 # page yourself, section by section, and change it. MATLAB MTEX users know this from opening
 # a documentation script in the MATLAB editor.
 #
-# **Get the page as a script.** In the interactive window type
+# **Get the page as a script.** In the console of Spyder, or the interactive window of VS
+# Code, type
 #
 # ```python
 # openDoc('EBSDTutorial')
@@ -192,8 +283,9 @@
 # `openDoc('EBSDTutorial', notebook=True)` writes the page as `EBSDTutorial.ipynb` instead,
 # which VS Code, JupyterLab and Jupyter Notebook open with the results below each cell.
 #
-# If the file does not open by itself (on macOS VS Code needs *Shell Command: Install 'code'
-# command in PATH* from Ctrl+Shift+P for that), click it in the file list on the left.
+# If the file does not open by itself, double-click it in the file list on the left. On macOS
+# VS Code needs *Shell Command: Install 'code' command in PATH* from Ctrl+Shift+P to open files
+# this way.
 #
 # **Read the script.** The page is cut into cells, each starting with a line `# %%`:
 #
@@ -202,15 +294,15 @@
 # * above each cell VS Code shows the small links *Run Cell*, *Run Above* and *Debug Cell*.
 #
 # **Run it cell by cell.** Click into the first cell and press **Shift+Enter** again and
-# again. Every press runs one cell in the interactive window and moves on to the next: a text
-# cell appears there as formatted text, a code cell prints its results and draws its figures.
-# So the interactive window rebuilds the page as you go, and you can compare it with the page
-# on the website. The first cell that needs sample data downloads it, which takes a moment
-# once.
+# again. Every press runs one cell and moves on to the next. A code cell prints its results
+# and draws its figures. A text cell appears as formatted text in the interactive window of VS
+# Code; in Spyder you read it in the editor. So you rebuild the page as you go, and can
+# compare it with the page on the website. The first cell that needs sample data downloads it,
+# which takes a moment once.
 #
 # **Keep the order.** A cell uses the variables of the cells above it. When you jump ahead
 # and a cell fails with `NameError: name 'ebsd' is not defined`, a cell above it has not
-# run: click *Run Above* on the cell, then run it again.
+# run. Run the cells above it first; in VS Code *Run Above* on the cell does that.
 #
 # **Change things.** The script is your copy; edit a number, an option or a colour and press
 # **Ctrl+Enter**, which runs the cell again without moving on. To see the effect of a change
@@ -218,8 +310,8 @@
 # script you have already, so your changes are safe; `openDoc('EBSDTutorial',
 # overwrite=True)` brings back the original.
 #
-# **Start over.** *Restart* in the toolbar of the interactive window forgets all variables;
-# run the cells from the top again.
+# **Start over.** *Consoles > Restart kernel* in Spyder, or *Restart* in the toolbar of the
+# interactive window in VS Code, forgets all variables; run the cells from the top again.
 #
 # **Where to start.** The chapter *Tutorials* goes through a whole analysis:
 # [EBSD Tutorial](EBSDTutorial.html), [Grain Tutorial](GrainTutorial.html),
@@ -231,31 +323,48 @@
 # ## The import wizard
 #
 # The import wizard opens EBSD files in a window and writes the Python script that imports
-# them; see [EBSD Import](EBSDImport.html). Start it in the terminal of VS Code, with the
-# environment active, by
+# them; see [EBSD Import](EBSDImport.html). Start it from the console of Spyder, the
+# interactive window of VS Code or a script with
 #
 # ```
-# mtex-wizard
+# ebsd = importWizard()
 # ```
 #
-# or from a script with `importWizard()`. Without `(.venv)` in the prompt, type
+# or from a terminal. With the environment of the Spyder section type
+# `mtex-env/bin/mtex-wizard` on macOS and Linux and `mtex-env\Scripts\mtex-wizard` on Windows.
+# In the terminal of VS Code, with `(.venv)` in the prompt, type `mtex-wizard`; without it
 # `.venv/bin/mtex-wizard` on macOS and Linux and `.venv\Scripts\mtex-wizard` on Windows.
 #
 # ## Updating MTEX
 #
-# In the terminal of VS Code, with `(.venv)` in the prompt, type
+# **Spyder.** Open a terminal, type
+#
+# ```
+# mtex-env/bin/pip install --upgrade "mtex[all]"
+# ```
+#
+# on macOS and Linux, or `mtex-env\Scripts\pip install --upgrade "mtex[all]"` on Windows, and
+# choose *Consoles > Restart kernel* in Spyder.
+#
+# **VS Code.** In its terminal, with `(.venv)` in the prompt, type
 #
 # ```
 # pip install --upgrade "mtex[all]"
 # ```
 #
-# and restart the interactive window. `pip show mtex` tells the version you have. Without
-# `(.venv)` in the prompt, call pip by its path as in step 3.
+# and restart the interactive window. Without `(.venv)` in the prompt, call pip by its path as
+# when installing.
+#
+# `pip show mtex` in place of the `pip install` command tells the version you have.
 #
 # ## A second project
 #
-# A new project folder needs its own environment: repeat step 3 there. To use one
-# environment for several folders instead, choose *Python: Select Interpreter* from
+# **Spyder.** Choose *Projects > New Project...* again. The new project uses the same
+# environment.
+#
+# **VS Code.** A new project folder needs its own environment: repeat *A project folder with
+# MTEX* there. To use one environment for several folders instead, choose *Python: Select
+# Interpreter* from
 # Ctrl+Shift+P in the new folder and pick *Enter interpreter path...*, then the file
 # `.venv/Scripts/python.exe` (Windows) or `.venv/bin/python` (macOS, Linux) of the first
 # project.
@@ -264,13 +373,21 @@
 #
 # **`python` is not recognized, or opens the Microsoft Store (Windows).** The tick *Add
 # python.exe to PATH* was missed. Run the installer again, choose *Modify*, then *Next*, and
-# tick *Add Python to environment variables*. Close and reopen every terminal and VS Code
+# tick *Add Python to environment variables*. Close and reopen every terminal and the editor
 # afterwards.
 #
 # **`ModuleNotFoundError: No module named 'mtex'`.** The code runs in another Python than
-# the one MTEX was installed into. For the interactive window, click the kernel name at its
-# top right and choose `.venv`. For the terminal, look at the bottom right of the VS Code
-# window: it names the Python in use; click it and choose the one in `.venv`.
+# the one MTEX was installed into. In Spyder, the bottom of the window names the Python in
+# use; set the path of the environment again under *Python interpreter* in the *Preferences*.
+# In VS Code, click the kernel name at the top right of the interactive window and choose
+# `.venv`. For its terminal, look at the bottom right of the VS Code window: it names the
+# Python in use; click it and choose the one in `.venv`.
+#
+# **The console of Spyder reports that `spyder-kernels` is missing or has the wrong version.**
+# Each version of Spyder needs a matching `spyder-kernels` in the environment. The message
+# ends with the command that installs it. Type it in a terminal with
+# `mtex-env\Scripts\pip` (Windows) or `mtex-env/bin/pip` (macOS, Linux) in place of `pip`, and
+# restart the kernel.
 #
 # **The terminal refuses to activate the environment: *running scripts is disabled on this
 # system* (Windows).** Windows forbids the activation script by default. Type once
@@ -299,13 +416,13 @@
 # `libxcb-cursor.so.0`, the one most often missing, is in `xcb-util-cursor` on Fedora and
 # Arch Linux.
 #
-# **The interactive window asks to install `ipykernel`.** It was left out of step 3. Click
+# **The interactive window asks to install `ipykernel`.** It was left out of the installation. Click
 # *Install*, or type `pip install ipykernel` in the terminal.
 #
 # ## Other ways
 #
-# Nothing on this page is tied to VS Code: MTEX runs in any Python environment, and the
-# same `pip install "mtex[all]"` works in Spyder, PyCharm, JupyterLab or a plain terminal.
+# Nothing on this page is tied to an editor: MTEX runs in any Python environment, and the
+# same `pip install "mtex[all]"` works in PyCharm, JupyterLab or a plain terminal.
 #
 # **Anaconda or Miniforge.** Create an environment and install MTEX into it with pip:
 #
@@ -315,7 +432,9 @@
 # pip install "mtex[all]" ipykernel
 # ```
 #
-# In VS Code choose the interpreter or kernel named `mtex`.
+# In VS Code choose the interpreter or kernel named `mtex`. For Spyder, install
+# `spyder-kernels` as well and choose the environment from the list under *Selected
+# interpreter*.
 #
 # **uv.** [uv](https://docs.astral.sh/uv/) installs Python and the packages in one tool. In
 # the project folder:
