@@ -162,7 +162,7 @@ Version 1.0.0 keeps version 2 of the license.
   instead of 2.3 seconds for the 5 nearest of 10000 cubic orientations to 10000 others
 - `calcQuadratureWeights` of scattered directions that cover less than a hemisphere: some weights
   were negative, so that `v.interp(values, 'harmonic')` returned NaN and the mean of an `S2FunTri`
-  was slightly off. Regular grids are not affected
+  was slightly off. Grids of rings around the pole are not affected
 - `calcGND` works through the map in blocks and takes much less memory: 0.18 instead of 1.26 GB for
   250000 pixels and the 52 systems of bcc. The values are unchanged
 - `calcGrains` on a slightly distorted map: a map given without its notIndexed pixels no longer
