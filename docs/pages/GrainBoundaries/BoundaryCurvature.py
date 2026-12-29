@@ -190,7 +190,7 @@ hold(True)
 plot(grains.boundary, lineWidth=4)
 
 # select the grain containing this position and put it in the first column
-grain = grains[596.0, 466.0]
+grain = grains[596, 466]
 gB = flip(grain.boundary, grain.boundary.grainId[:, 1] == grain.id[0])
 
 # use five scalar-smoothing passes for the highlighted boundary
@@ -265,9 +265,8 @@ mtexColorbar(title=f'grain-relative curvature in 1/{gB.scanUnit}')
 # ## Technical Details
 #
 # `curvature()` is a method with parentheses, and `curvature(0)` asks for the unsmoothed
-# three-point values. `grains[596.0, 466.0]` is the grain a position lies in, MATLAB's
-# `grains(596,466)`; a pair of floats names a position where a pair of integers would
-# index the list. `gB.scanUnit` carries the unit of the map the grains came from.
+# three-point values. `grains[596, 466]` is the grain a position lies in, MATLAB's
+# `grains(596,466)`. `gB.scanUnit` carries the unit of the map the grains came from.
 #
 # MATLAB's `testgrains` is a stored map of forty artificial shapes; this port draws its own
 # map of fifteen, so the page follows grain 4 where the MATLAB page follows grain 2, and

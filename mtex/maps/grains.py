@@ -4,7 +4,7 @@
 #   grains.id, grains.phaseId, grains.numPixel, grains.meanOrientation, grains.GOS
 #   grains.boundary, grains.innerBoundary, grains.triplePoints, grains.loops
 #   grains.area, grains.perimeter, grains.centroid, grains.diameter, grains.hasHole, grains.isInclusion (polygonSet)
-#   grains.neighbors(), grains.numNeighbors, grains.isBoundary, grains.checkInside(xy), grains(x, y)
+#   grains.neighbors(), grains.numNeighbors, grains.isBoundary, grains.checkInside(xy), grains[x, y]
 #   grains[k], grains[mask], grains['Forsterite'], grains.selectByGrainId(ids), ebsd[grains]
 #   grains.merge(pairs), grains.merge(gB), grains.merge(threshold=...)
 #
@@ -258,10 +258,6 @@ class grain2d(polygonSet):
 
   # ------------------------------------------------------------------ the polygons
 
-  # the grains containing the point (x, y) in map coordinates
-  def __call__(self, x, y):
-    return self[self._containing([x, y])]
-
   @property
   def isInclusion(self):
     """a grain that sits inside the hole of another one: where the grain lies, not what it touches"""
@@ -424,8 +420,7 @@ class grain2d(polygonSet):
 
   # grains[x, y]: the grain the position lies in, MATLAB's grains(x, y)
   def __getitem__(self, key):
-    if isinstance(key, tuple) and len(key) == 2 and all(isinstance(k, (int, float, np.integer, np.floating)) for k in key) \
-       and any(isinstance(k, (float, np.floating)) for k in key):
+    if isinstance(key, tuple) and len(key) == 2 and all(isinstance(k, (int, float, np.integer, np.floating)) for k in key):
       return self._subset(self._containing([float(key[0]), float(key[1])]))
     if isinstance(key, str):
       return self._subset(self._phaseMask([key]))

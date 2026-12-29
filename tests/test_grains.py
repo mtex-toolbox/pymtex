@@ -135,8 +135,8 @@ def test_checkInside_pointIsInsideTheGrainThatCoversIt():
   inside = g.checkInside([[10.0, 10.0], [2.0, 2.0], [-5.0, -5.0]])
   assert inside.shape == (3, 2)
   assert inside[0, small] and not inside[0, big] and inside[1, big] and not inside[1, small] and not inside[2].any()
-  assert np.array_equal(g._containing([10.0, 10.0]), [small]) and np.array_equal(g(10, 10).id, g.id[[small]])
-  assert g(-5, -5).size == 0 and np.array_equal(g._containing([2.0, 2.0]), [big]) and np.array_equal(g[2.0, 2.0].id, g.id[[big]])
+  assert np.array_equal(g._containing([10.0, 10.0]), [small]) and np.array_equal(g[10, 10].id, g.id[[small]])
+  assert g[-5, -5].size == 0 and np.array_equal(g._containing([2.0, 2.0]), [big]) and np.array_equal(g[2.0, 2.0].id, g.id[[big]])
   assert g.checkInside(vector3d(10.0, 10.0, 0.0)).shape == (1, 2)
   assert g.checkInside(np.zeros((0, 2))).shape == (0, 2)
 
@@ -236,7 +236,7 @@ def test_merge_refusesRepeatedGrains():
 # two interior grains merged carry no border and no outside
 def test_merge_ofInteriorGrainsHasNoOutside():
   inner = calcGrains(mapOf(SQ5, 20, lambda i, j: i // 5 + 4 * (j // 5)), angle=5 * degree)
-  ids = [inner(7, 7).id[0], inner(12, 7).id[0]]
+  ids = [inner[7, 7].id[0], inner[12, 7].id[0]]
   ins = inner.selectByGrainId(ids)
   mi = ins.merge([tuple(ids)])
   assert not mi.isBoundary[0] and not (mi.boundary.grainId == 0).any() and close(mi.area, [ins.area.sum()])
