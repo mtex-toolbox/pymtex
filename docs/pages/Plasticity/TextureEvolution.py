@@ -55,7 +55,7 @@ oriNew = oriSingle.exp(-W)
 rotationAngle = angle(oriSingle, oriNew) / degree
 rotationAngle
 
-# One percent strain gives a Taylor factor of 2.3153 and rotates this crystal by 0.4975
+# One percent strain gives a Taylor factor of 2.3153 and rotates this crystal by 0.5027
 # degrees. Spin depends on orientation, so crystals in a polycrystal follow different
 # paths and this example develops texture.
 
@@ -138,7 +138,7 @@ for s, t in zip([0, 20, 40, 60], textureIndex):
   print(f'{s:13d}  {t:12.4f}')
 # -
 
-# The index rises from 1.0010 initially to 1.1499, 1.4984, and 1.9160. This steady
+# The index rises from about 1.00 initially to about 1.18, 1.58, and 2.04. This steady
 # increase quantifies the sharpening seen in the pole figures, although the ODF is not
 # yet extremely concentrated at 60 percent strain.
 
@@ -172,12 +172,11 @@ previousFrame.makeDefault()
 # ## Technical Details
 #
 # The Taylor factor 2.3153 is unique, but the slip amounts that reach it are not: the
-# optimal face of the linear program has many points. The port's simplex returns a vertex
-# of that face and MATLAB's interior-point solver a point inside it, so the single crystal
-# turns by 0.5320 degrees here where MATLAB reports 0.4975, and the spin field, which
-# takes the minimum-norm point, is a third choice. The texture indices at 20, 40 and 60
-# percent strain, 1.158, 1.490 and 1.847 for MATLAB's run 1.143, 1.482 and 1.892, differ
-# by that and by the random start.
+# optimal face of the linear program has many points. Both ports take its analytic centre,
+# so the single crystal turns by the same angle. MATLAB then smooths the spin field with a
+# kernel of 5 degrees halfwidth, which slows the texture down: its indices at 20, 40 and 60
+# percent strain are about 1.15, 1.50 and 1.93. `calcTaylor` does the same with
+# `smoothing=5 * degree`.
 
 # ## References
 #
