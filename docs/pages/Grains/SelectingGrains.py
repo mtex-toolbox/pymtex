@@ -51,7 +51,7 @@ hold(False)
 # position in the list `id2ind` looks up from its id.
 
 # +
-indSelected = grains.id2ind(grains(9000, 3500).id)
+indSelected = grains.id2ind(grains[9000, 3500].id)
 
 mouseGrains = grains[indSelected]
 mouseGrains
@@ -66,7 +66,7 @@ hold(False)
 
 # ## By position
 #
-# The expression `grains(x, y)` returns the grain containing the point `(x, y)` in map
+# The expression `grains[x, y]` returns the grain containing the point `(x, y)` in map
 # coordinates. It needs neither a figure nor a mouse click.
 
 # +
@@ -74,7 +74,7 @@ x = 12000
 y = 4000
 
 hold(True)
-plot(grains(x, y).boundary, lineWidth=4, lineColor='blue')
+plot(grains[x, y].boundary, lineWidth=4, lineColor='blue')
 plt.plot(x, y, marker='s', markerfacecolor='k', markersize=10, markeredgecolor='w', label='A')
 hold(False)
 # -

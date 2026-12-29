@@ -148,6 +148,8 @@ Version 1.0.0 keeps version 2 of the license.
 - `merge` removes the boundary between the merged grains instead of turning it into inner
   boundary, so `reduceBoundary` and `smoothBoundary` give the merged grains smooth outlines
 - `quaternion.dot` has a sign. `rotation.dot` and `orientation.dot` are unchanged
+- `grains[x, y]` gives the grain at a position and replaces `grains(x, y)`. Grains are no longer
+  callable, so variable explorers such as Spyder's list them
 
 ### Corrections
 
@@ -158,6 +160,8 @@ Version 1.0.0 keeps version 2 of the license.
   where they are more than about 125 degrees away, and all orientations where `k` is larger
   than their number. Under a crystal symmetry it takes a tenth of the time, for example 0.2
   instead of 2.3 seconds for the 5 nearest of 10000 cubic orientations to 10000 others
+- `calcGND` works through the map in blocks and takes much less memory: 0.18 instead of 1.26 GB for
+  250000 pixels and the 52 systems of bcc. The values are unchanged
 - `calcGrains` on a slightly distorted map: a map given without its notIndexed pixels no longer
   stops with "the boundary of grain N does not close", and two pixels that touch only at a corner
   are joined as in MATLAB.
