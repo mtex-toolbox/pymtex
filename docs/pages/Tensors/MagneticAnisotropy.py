@@ -123,10 +123,10 @@ directionalResults = np.column_stack([fieldAngle[selectedDirections], np.round(m
 directionalResults
 # -
 
-# At RD the mean energy is 0.1628 in units of $10^4$ J/m$^3$, and the predicted $J_{50}$
-# is 1.9095 T. The sampled maximum occurs at 55 degrees: 1.2566 in the same energy units
-# and 1.5 T. Toward TD the energy falls to 0.9833 and the predicted polarization recovers
-# to 1.6024 T.
+# At RD the mean energy is about 0.16 in units of $10^4$ J/m$^3$, and the predicted
+# $J_{50}$ is about 1.91 T. The sampled maximum occurs at 55 degrees: about 1.26 in the
+# same energy units and 1.50 T. Toward TD the energy falls to about 0.98 and the predicted
+# polarization recovers to about 1.60 T.
 
 # ## Plot the directional result
 
