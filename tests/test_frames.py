@@ -281,8 +281,8 @@ def test_specimenFrame_withAGroupIsAnAlignedSibling():
 
 def test_specimenFrame_rollingWithAGroup():
   sF = specimenFrame.rolling
-  assert specimenFrame.rolling("mmm") is not sF and specimenFrame.rolling("mmm").numSym() == 8 and specimenFrame.rolling("mmm").name == "rolling"
-  assert specimenFrame.rolling("mmm") is specimenFrame.rolling("mmm") and specimenFrame.rolling() is sF
+  ss = sF.withSymmetry("mmm")
+  assert ss is not sF and ss.numSym() == 8 and ss.name == "rolling" and sF.withSymmetry("mmm") is ss
 
 
 def test_specimenFrame_warnsOfACubicGroup():

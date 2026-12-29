@@ -133,8 +133,11 @@ Version 1.0.0 keeps version 2 of the license.
 - `merge` removes the boundary between the merged grains instead of turning it into inner
   boundary, so `reduceBoundary` and `smoothBoundary` give the merged grains smooth outlines
 - `quaternion.dot` has a sign. `rotation.dot` and `orientation.dot` are unchanged
-- `grains[x, y]` gives the grain at a position and replaces `grains(x, y)`. Grains are no longer
-  callable, so variable explorers such as Spyder's list them
+- `grains[x, y]` gives the grain at a position and replaces `grains(x, y)`,
+  `specimenFrame.rolling.withSymmetry('mmm')` replaces `specimenFrame.rolling('mmm')`, and
+  `tP['Iron', 'Iron', 'Iron']` replaces the same call with round brackets. Grains, crystal and
+  specimen frames and triple points are no longer callable, so variable explorers such as
+  Spyder's list them
 
 ### Corrections
 

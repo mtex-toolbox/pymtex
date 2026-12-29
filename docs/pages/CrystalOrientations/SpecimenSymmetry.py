@@ -116,7 +116,7 @@ ss
 # Asking it for the same point group therefore declares that the twofold $z$ axis is ND,
 # and those names appear in summaries and plots.
 
-ss = specimenFrame.rolling('112')
+ss = specimenFrame.rolling.withSymmetry('112')
 ss
 
 # Assigning a frame does not rotate an ODF or correct a mounting error. Use

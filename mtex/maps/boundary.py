@@ -719,7 +719,7 @@ class triplePointList:
   grains, their phases, the three boundary segments and the angles between them
 
     tP = grains.triplePoints
-    tP('Iron bcc', 'Iron bcc', 'Iron bcc')
+    tP['Iron bcc', 'Iron bcc', 'Iron bcc']
 
   Input
     V - array of triple-point coordinates in the map plane
@@ -763,10 +763,6 @@ class triplePointList:
     for p in set(ids):
       out &= np.sum(self.phaseId == p, axis=1) >= ids.count(p)
     return out
-
-  # tP('Iron bcc', 'Iron bcc', 'Iron bcc'): the points of those phases, MATLAB's call form
-  def __call__(self, *names):
-    return self[self.hasPhase(*names)]
 
   # the names tP['...'] and tP['...', '...'] take, which IPython completes inside the brackets
   def _ipython_key_completions_(self):

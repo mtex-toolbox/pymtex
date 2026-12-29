@@ -10,7 +10,7 @@ forsterite are one frame while ferrite and martensite with one cell are two.
   crystalFrame('m-3m', [4.05, 4.05, 4.05], mineral='Aluminium')
   crystalFrame('2/m', [8.6, 13, 7.2], [90, 116, 90]*degree, 'X||a')
   specimenFrame('222')                  the session frame in that sample symmetry
-  specimenFrame.rolling, specimenFrame.rolling('mmm')    the named specimen frames
+  specimenFrame.rolling                 a named specimen frame, .withSymmetry('mmm') in a sample symmetry
 
 A registered frame is sealed: basis, axes names and group cannot change under the
 datasets holding it. Name, colour and the plotting convention stay open, as in MATLAB."""
@@ -404,10 +404,6 @@ class referenceFrame:
 
   def __gt__(self, other):
     return other.sym < self.sym
-
-  # a frame called with a group name is that frame in that group: specimenFrame.rolling('mmm')
-  def __call__(self, *group):
-    return withGroup(self, group)
 
   # ------------------------------------------------------------------ regions
 
@@ -1157,7 +1153,7 @@ class specimenFrame(referenceFrame):
     ss = specimenFrame(otherFrame)               # that frame, claiming no symmetry
     ss = specimenFrame('rolling', axesNames=('RD', 'TD', 'ND'), how2plot='y←↑x')  # a fresh named frame
     ss = specimenFrame.rolling                   # a named session frame
-    ss = specimenFrame.rolling('mmm')            # in a sample symmetry
+    ss = specimenFrame.rolling.withSymmetry('mmm')   # in a sample symmetry
 
   The named frames, specimenFrame.specimen (X, Y, Z), .measurement, .rolling (RD, TD, ND),
   .geological and .default, are the session's instances, so that moving between specimen
@@ -1193,7 +1189,7 @@ class specimenFrame(referenceFrame):
       self._registered = specimenFrame.default
     elif isinstance(name, str):
       # the group on the frame that carries the convention asked for
-      self._registered = withGroup(specimenFrame.default if how2plot is None else specimenFrame.frameFor(how2plot), name)
+      self._registered = (specimenFrame.default if how2plot is None else specimenFrame.frameFor(how2plot)).withSymmetry(name)
     elif isinstance(name, plottingConvention):
       self._registered = specimenFrame.frameFor(name)
     elif isinstance(name, specimenFrame):
@@ -1204,6 +1200,25 @@ class specimenFrame(referenceFrame):
       self._registered = specimenFrame.default.sibling(symmetry(name))
     else:
       raise TypeError(f"specimenFrame does not understand {name!r}")
+
+  def withSymmetry(self, group: PointGroupName | Any):
+    """this frame in a sample symmetry, with its axes names and its plotting convention
+
+      ss = specimenFrame.rolling.withSymmetry('mmm')
+      ss = specimenFrame.rolling.withSymmetry('orthorhombic')   # the same by the crystal system
+
+    A group above orthorhombic is no sample symmetry and warns.
+
+    Input
+      group - a point group symbol, a crystal system or a symmetry
+    Output
+      ss - specimenFrame
+    See also
+      specimenFrame, referenceFrame.stripSym"""
+    s = group if isinstance(group, symmetry) else symmetry(group)
+    if s.id > 16:
+      warnings.warn(f"{s.pointGroup} is not a suitable specimen symmetry")
+    return self.sibling(s)
 
   # ------------------------------------------------------------------ the named frames
 
@@ -1290,18 +1305,6 @@ class specimenFrame(referenceFrame):
     base = self.name if self.name else self.conventionChar()
     g = self.sym.char()
     return base if g in ("1", "") else f"{base} ({g})"
-
-
-def withGroup(fr, group):
-  """a frame in a group: its sibling, which the register owns; a specimen symmetry above
-  orthorhombic is not a sample symmetry"""
-  group = group[0] if isinstance(group, (tuple, list)) and len(group) == 1 else group
-  if isinstance(group, (tuple, list)) and len(group) == 0:
-    return fr
-  s = group if isinstance(group, symmetry) else symmetry(group)
-  if s.id > 16:
-    warnings.warn(f"{s.pointGroup} is not a suitable specimen symmetry")
-  return fr.sibling(s)
 
 
 # the constructors answer with the registered instance: the object built is discarded

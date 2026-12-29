@@ -19,7 +19,7 @@ from mtex import *
 # (TD), and normal direction (ND), and every pole figure below is drawn and annotated in
 # those axes. Here the tension axis is RD.
 
-ss = specimenFrame.rolling('orthorhombic')
+ss = specimenFrame.rolling.withSymmetry('orthorhombic')
 ss
 
 # Load the lattice parameters and hexagonal symmetry from the magnesium
