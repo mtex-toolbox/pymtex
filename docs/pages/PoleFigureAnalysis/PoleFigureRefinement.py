@@ -173,16 +173,13 @@ for k in range(nsteps):
 # single value summarises an irregular sampling pattern; it does not mean that
 # neighbouring points are that far apart everywhere.
 #
-# The mean resolution falls from 15.3 to 4.3 degrees. The four interim ODF errors are
-# 0.82, 1.01, 0.66, and 0.47. They do not fall monotonically: the second round concentrates
-# the new directions on the predicted maxima before the reconstruction has located them
-# accurately. A real experiment could not compute these errors because its true ODF is
-# unknown.
+# The mean resolution falls from 15.3 to 3.0 degrees. The four interim ODF errors are
+# 0.82, 0.74, 0.63, and 0.41. A real experiment could not compute these errors because its
+# true ODF is unknown.
 #
-# That non-monotonicity is the point of the demonstration. The measurement is now dense
-# where the texture is strong and coarse everywhere else. An ordinary fine-grid
-# reconstruction then puts ODF components at orientations that the sparse regions do not
-# constrain.
+# The measurement is now dense where the texture is strong and coarse everywhere else. An
+# ordinary fine-grid reconstruction then puts ODF components at orientations that the
+# sparse regions do not constrain.
 
 # ## What was measured
 #
@@ -215,13 +212,13 @@ print(f'  error true -- estimated odf   : {calcError(odf_true, odf_recalc):f}')
 odf_recalc_iterative = calcODFIterative(pf_measured, halfwidth=2.5 * degree)
 print(f'  error true -- iter. est. odf  : {calcError(odf_true, odf_recalc_iterative):f}')
 
-# The errors are 0.22 for the direct reconstruction and 0.12 for the iterative one. The
-# iterative error is about half the direct error from the same measurements. The L1
-# distance below shows how much the two estimated ODFs distribute differently.
+# The errors are 0.75 for the direct reconstruction and about 0.25 for the iterative one,
+# a third of the direct error from the same measurements. The L1 distance below shows how
+# much the two estimated ODFs distribute differently.
 
 calcError(odf_recalc, odf_recalc_iterative, 'l1')
 
-# About a sixth of the volume is placed differently. On an unevenly sampled measurement,
+# More than half of the volume is placed differently. On an unevenly sampled measurement,
 # the choice between a direct fine-scale solve and successive refinement is therefore part
 # of the model, not an implementation detail.
 
@@ -255,11 +252,7 @@ calcError(odf_recalc, odf_recalc_iterative, 'l1')
 # MATLAB's `pf_measured{l}`. `calcODFIterative` prints its ladder of grids and fit errors
 # with `verbose=True`.
 #
-# Two things make the refinement loop take a different path from MATLAB's. A pole figure
-# derives the resolution of its specimen directions from the points, as the square root of
-# the median area of their Voronoi cells, where MATLAB remembers the spacing the grid was
-# built with, so the first round reports 15.3 degrees rather than 14.5. And `refine` keeps
-# a cap a cap: it returns the centroids of the Delaunay triangles of the points, none below
-# the lowest one, where MATLAB closes the hull with the south pole and keeps the centroids
-# of the skirt triangles as well. The accumulated measurement therefore ends at 327
-# directions per pole figure rather than 367, all of them inside the measured cap.
+# The refinement loop takes a different path from MATLAB's, since a pole figure derives the
+# resolution of its specimen directions from the points, as the square root of the median
+# area of their Voronoi cells, where MATLAB remembers the spacing the grid was built with:
+# the first round reports 15.3 degrees rather than 14.5.

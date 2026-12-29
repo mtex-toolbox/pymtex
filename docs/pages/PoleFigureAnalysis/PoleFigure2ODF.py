@@ -56,7 +56,7 @@ odf
 
 # The result is an [SO3FunRBF](SO3FunRBF.SO3FunRBF.html). It represents the ODF as a
 # weighted superposition of unimodal kernel functions on a grid in orientation space. The
-# display reports 20,224 grid centres for this reconstruction. The object can be analysed
+# display reports 20,040 grid centres for this reconstruction. The object can be analysed
 # like any other ODF; continue to [ODF Analysis](ODFAnalysis.html) after validating the
 # reconstruction.
 
@@ -79,7 +79,7 @@ plotPF(odf, pf.allH, antipodal=True, superposition=pf.c)
 rpError = calcError(pf, odf, 'RP')
 rpError
 
-# The seven RP values range from 0.36 to 0.86. Because RP is relative, weak regions can
+# The seven RP values range from 0.36 to 0.85. Because RP is relative, weak regions can
 # dominate even when their absolute differences are small.
 #
 # Called without a measure, `calcError` uses a regularised relative error. It divides by
@@ -89,7 +89,7 @@ rpError
 regularisedError = calcError(pf, odf)
 regularisedError
 
-# The regularised values range from 0.24 to 0.40. They are not smaller RP values; they
+# The regularised values range from 0.24 to 0.39. They are not smaller RP values; they
 # answer a different question. Compare reconstructions with the same measure and threshold
 # throughout. The other available measures are `'l1'` and `'l2'`.
 #
@@ -158,7 +158,7 @@ print(f'Default: {defaultTime:.2f} s, peak {defaultPeak:.1f} mrd, mean RP {meanD
 # -
 
 # The 15 degree result keeps the main maxima but broadens them. The timing printed above
-# shows the speed-up. Its peak is 27.2 mrd instead of 95.2 mrd, and the mean RP error
+# shows the speed-up. Its peak is 26.3 mrd instead of 94.4 mrd, and the mean RP error
 # rises from 0.59 to 0.75. A coarse grid cannot represent a sharp texture. A finer grid
 # costs more time and, once it exceeds the information in the measurements, can give a
 # false impression of resolved detail.
@@ -187,13 +187,13 @@ print(f'Zero range: {zeroTime:.2f} s, peak {zeroPeak:.1f} mrd, mean RP {meanZero
       f'default: {defaultTime:.2f} s, peak {defaultPeak:.1f} mrd, mean RP {meanDefaultRP:.2f}')
 # -
 
-# On this data set the method does change the reconstruction. The peak rises from 95.2 to
-# 109.4 mrd and the mean RP error falls from 0.59 to 0.51. The timings printed above show
+# On this data set the method does change the reconstruction. The peak rises from 94.4 to
+# 106.9 mrd and the mean RP error falls from 0.59 to 0.51. The timings printed above show
 # that it also runs faster here, because the solver keeps far fewer grid nodes. The
 # sharper recalculated maxima are the visible difference to look for. Try the method
 # rather than assuming it will help. The
-# [zeroRangeMethod](zeroRangeMethod.zeroRangeMethod.html) reference lists the threshold
-# and smoothing options that decide what counts as zero.
+# [zeroRangeMethod](zeroRangeMethod.zeroRangeMethod.html) reference lists the options that
+# decide which region counts as measured and what counts as zero.
 
 # ## Ghost correction
 #

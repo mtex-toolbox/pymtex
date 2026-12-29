@@ -30,7 +30,7 @@ from ..geometry.units import degree
 from ..geometry.vector3d import vector3d
 from ..functions.funops import conv
 from ..functions.kernelfunctions import S2DeLaValleePoussinKernel, S2Kernel, SO3DeLaValleePoussinKernel, SO3Kernel
-from ..functions.polefigure import PoleFigure, calcError, calcQuadratureWeights
+from ..functions.polefigure import PoleFigure, _resolutionOf, calcError, calcQuadratureWeights
 from ..functions.rbf import SO3FunRBF, uniformODF
 from ..functions.s2fun import S2FunHarmonic
 from ..functions.transforms import S2FourierPlan
@@ -108,11 +108,11 @@ class zeroRangeMethod:
     isZero = zrm.checkZeroRange(ori)                              # the orientations ruled out
     isZero = zrm.checkZeroRange(v, i)                             # the zero positions of the i-th pole figure
 
-  A direction of a pole figure is in its zero range where enough measurements surround it
-  and most of them lie below the background. Both are kernel sums over the measured
-  directions: their density, which must exceed the threshold, and a sum weighting an
-  intensity above the background bg by alpha - 1 and one below it by -1, which must be
-  below -0.1 times the density.
+  A direction of a pole figure is in its zero range where it was measured, its nearest
+  measured direction lying within maxAngle, and most intensities around it lie below the
+  background. The latter compares two kernel sums over the measured directions: one
+  weighting an intensity above the background bg by alpha - 1 and one below it by -1 must be
+  below -0.1 times their density.
 
   An orientation is ruled out when one of its symmetric poles falls into the zero range of
   some pole figure. calcODF(pf, zeroRange=True) drops those orientations from the grid of
@@ -127,8 +127,8 @@ class zeroRangeMethod:
     halfwidth - the halfwidth of the de la Vallee Poussin smoothing kernel, by default twice
         the resolution of the pole figures
     kernel - S2Kernel, the smoothing kernel instead
-    threshold - the density below which the data says nothing, by default a tenth of the
-        kernel's maximum
+    maxAngle - the largest angle to the nearest measured direction that counts as measured, one
+        number or one per pole figure, by default the resolution of each pole figure
     delta - the background as a fraction of the largest intensity, when bg is not given
     bg - the background intensity, one number or one per pole figure
     alpha - the weight of an intensity above the background against one below it
@@ -136,7 +136,7 @@ class zeroRangeMethod:
   See also
     calcODF, MLSSolver, PoleFigureDubna"""
 
-  def __init__(self, pf, *args, halfwidth=None, kernel=None, threshold=None, delta=0.001, bg=None, alpha=10, bandwidth=None):
+  def __init__(self, pf, *args, halfwidth=None, kernel=None, maxAngle=None, delta=0.001, bg=None, alpha=10, bandwidth=None):
     self.pf = pf
     kernels = [a for a in args if isinstance(a, S2Kernel)]
     if kernels:
@@ -145,7 +145,7 @@ class zeroRangeMethod:
       self.psi = kernel
     else:
       self.psi = S2DeLaValleePoussinKernel(halfwidth=2 * pf.resolution if halfwidth is None else halfwidth)
-    self.threshold = 0.1 * float(self.psi.eval(1.0)) if threshold is None else float(threshold)
+    self.maxAngle = np.broadcast_to([_resolutionOf(r) for r in pf.allR] if maxAngle is None else maxAngle, (pf.numPF,))
     self.delta, self.alpha = float(delta), float(alpha)
     self.bg = self.delta * pf.max() if bg is None else np.broadcast_to(np.asarray(bg, dtype=float), (pf.numPF,))
     L = min(self.psi.bandwidth, getMTEXpref("maxS2Bandwidth")) if bandwidth is None else int(bandwidth)
@@ -165,9 +165,9 @@ class zeroRangeMethod:
       isZero = zrm.checkZeroRange(ori)     # the orientations ruled out by any pole figure
       isZero = zrm.checkZeroRange(v, i)    # the directions the i-th pole figure is zero at
 
-    A direction is in the zero range of a pole figure where the kernel density of its
-    measured directions exceeds the threshold and the kernel sum, positive at intensities
-    above the background and negative below, is negative there.
+    A direction is in the zero range of a pole figure where its nearest measured direction lies
+    within maxAngle and the kernel sum, positive at intensities above the background and
+    negative below, is negative there.
 
     Input
       zrm - zeroRangeMethod
@@ -179,10 +179,8 @@ class zeroRangeMethod:
       zeroRangeMethod, MLSSolver, calcODF"""
     if i is not None:
       v = vector3d(x.flatten().normalize().data)
-      d = np.real(self.density[i].eval(v))
-      p = np.real(self.pdf[i].eval(v))
-      with np.errstate(divide="ignore", invalid="ignore"):
-        return (d > self.threshold) & (p / d < -0.1)
+      isMeasured = self.pf.allR[i].find(v)[1] <= self.maxAngle[i]
+      return isMeasured & (np.real(self.pdf[i].eval(v)) < -0.1 * np.real(self.density[i].eval(v)))
     q = x.flatten().data.reshape(-1, 4)
     isZero = np.zeros(len(q), dtype=bool)
     for i, hs in enumerate(self._h):
@@ -195,7 +193,7 @@ class zeroRangeMethod:
     return isZero
 
   def __repr__(self):
-    return display("zeroRangeMethod", [("pole figures", self.pf.numPF), ("kernel", self.psi), ("threshold", f"{self.threshold:.4g}")])
+    return display("zeroRangeMethod", [("pole figures", self.pf.numPF), ("kernel", self.psi)])
 
 
 # ------------------------------------------------------------------ the solver

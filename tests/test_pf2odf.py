@@ -168,6 +168,15 @@ def test_checkZeroRange_ofOnePoleFigure(zeroRange):
   assert zrm.checkZeroRange(v, 0).shape == (v.size,)
 
 
+def test_checkZeroRange_staysWithinMaxAngleOfTheMeasurement(zeroRange):
+  # measured up to 60 degree only, the pole figure says nothing beyond 65 degree
+  ref, odf, pfs, zrm, g = zeroRange
+  cap = zeroRangeMethod(pfs[pfs.r.theta < 61 * degree], delta=0.02, maxAngle=5 * degree)
+  v = equispacedS2Grid(resolution=4 * degree, maxTheta=90 * degree).flatten()
+  zero = cap.checkZeroRange(v, 0)
+  assert np.any(zero) and np.max(v.theta[zero]) < 67 * degree
+
+
 def test_checkZeroRange_inSmallChunksIsTheSame(zeroRange, monkeypatch):
   # the orientations split into chunks that end inside the list give the same answer
   import mtex.analysis.pf2odf as pf2odf
