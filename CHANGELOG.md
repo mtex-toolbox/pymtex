@@ -1,6 +1,6 @@
 # MTEX for Python release notes
 
-## 7.3.0 (unreleased)
+## 7.3.0 (29 December 2026)
 
 The version number now follows MTEX for MATLAB. The first two numbers name the MATLAB release
 whose functions the package follows, the third counts the Python releases. 7.3.0 is the
