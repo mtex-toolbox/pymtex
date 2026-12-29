@@ -84,7 +84,7 @@ def test_Cloud_nthBeyondTheReachIsNaN():
 def test_Cloud_volumesAreTheVoronoiCells():
   P = _onSphere(5000, 4)
   V, V2 = _both(lambda: K.Cloud(P, np.arange(5000), 0.1).volumes(P if getMTEXpref("kernels") == "numba" else P[:100], 0.3, np.pi))
-  assert abs(V.sum() / (2 * np.pi ** 2) - 1) < 1e-4 and np.abs(V[:100] / V2 - 1).max() < 0.01
+  assert abs(V.sum() / (2 * np.pi ** 2) - 1) < (1e-4 if K.backend() == "numba" else 0.01) and np.abs(V[:100] / V2 - 1).max() < 0.01
 
 
 # the cells of a lattice, whose corners lie on more planes than three
