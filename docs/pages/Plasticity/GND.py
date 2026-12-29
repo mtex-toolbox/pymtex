@@ -210,10 +210,9 @@ dS[0].tensor()
 # curvature components while minimizing
 # $\sum_j u_j\lvert\rho_j\rvert$ over the candidate systems.
 #
-# The port solves the programs with its own simplex, all pixels in parallel,
-# where MATLAB needs the Optimization Toolbox function `linprog`. The result
-# `rho` has one row per EBSD pixel and one column per dislocation system. Its
-# signs distinguish the two line senses represented internally during the fit.
+# The port solves the programs with its own simplex, all pixels in parallel. The
+# result `rho` has one row per EBSD pixel and one column per dislocation system.
+# Its signs distinguish the two line senses represented internally during the fit.
 
 rhoWorked, factor = fitDislocationSystems(kappaMeasured, dSRot)
 rhoWorked.shape

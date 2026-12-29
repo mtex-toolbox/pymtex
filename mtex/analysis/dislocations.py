@@ -7,9 +7,8 @@
 #
 # The fit of the densities is a linear program, the least total line energy that
 # reproduces the curvature, solved by the dense two phase simplex of the maps kernels over
-# all pixels in parallel, with SciPy's HiGHS per pixel as the fallback and the oracle; MTEX
-# needs the Optimization Toolbox for the same step. The equations are the components of
-# the curvature the map actually
+# all pixels in parallel, with SciPy's HiGHS per pixel as the fallback and the oracle.
+# The equations are the components of the curvature the map actually
 # knows, read off the tensor's own NaNs. The densities come out in the units the map and
 # the crystal are given in, a density per length of the scan unit times a length of the
 # Burgers vector, and the factor MATLAB returns beside them turns them into 1/m^2.
