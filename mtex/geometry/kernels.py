@@ -246,14 +246,15 @@ def _parallel(name, f):
 # a serial loop over row chunks, one per thread of the preference: the loops release the GIL and
 # compute every row alone, so the result is the serial one. call(a, b) runs rows a:b; work is
 # rows times (images + ROW_COST), a row costing about as much as 16 image dots besides them;
-# below PARALLEL_WORK, about 0.6 ms of one core, it runs as one, since the pool costs 0.2 ms.
+# below PARALLEL_WORK, about 0.6 ms of one core, it runs as one, since the pool costs 0.2 ms;
+# with several chunks per thread, for rows of uneven work, a thread takes the next when done.
 # A twin compiled with prange would share the serial loop's disk cache, which numba keys by
 # bytecode and signature, not by parallel=True
 PARALLEL_WORK, ROW_COST = 1 << 19, 16
 _pool, _poolSize = None, 0
 
 
-def _overRows(n, work, call):
+def _overRows(n, work, call, chunks=1):
   t = min(threads(), n)
   if t < 2 or work < PARALLEL_WORK:
     call(0, n)
@@ -266,7 +267,7 @@ def _overRows(n, work, call):
         _pool.shutdown()
       _pool, _poolSize = ThreadPoolExecutor(t, thread_name_prefix="mtex-kernel"), t
     pool = _pool
-  bounds = np.linspace(0, n, t + 1).astype(np.int64)
+  bounds = np.linspace(0, n, min(chunks * t, n) + 1).astype(np.int64)
   for f in [pool.submit(call, bounds[k], bounds[k + 1]) for k in range(len(bounds) - 1)]:
     f.result()
 

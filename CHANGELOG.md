@@ -4,8 +4,7 @@
 
 The version number now follows MTEX for MATLAB. The first two numbers name the MATLAB release
 whose functions the package follows, the third counts the Python releases. 7.3.0 is the
-release after 1.0.0. The moving least squares functions `S2FunMLS` and `SO3FunMLS` and the
-surface meshes of DREAM.3D are in MATLAB only.
+release after 1.0.0. The surface meshes of DREAM.3D are in MATLAB only.
 
 ### Parent grains from the agreement of neighbours
 
@@ -93,6 +92,22 @@ kinds on `mtexdata('peridotite')`.
 `fill` and `smooth` treat a pixel missing from the map like a notIndexed one, and
 `fill(ebsd, mask=mask)` restricts the filling to a mask. `smooth(ebsd, fixed=mask)` keeps the
 orientations of the pixels in the mask.
+
+### Functions from scattered values
+
+`S2FunMLS` and `SO3FunMLS` are functions given by values at scattered directions or
+orientations. At every point a polynomial is fitted to the values at the nodes near it, so no
+global system is solved and noisy values are smoothed:
+
+```python
+sF = S2FunMLS(v, values)
+SO3F = SO3FunMLS(ori, values, degree=3, oF=5)
+values, fits = SO3F.eval(ori2, withInfo=True)   # and how good the local fits are
+```
+
+Crystal and specimen symmetry and axes are respected, and where the nodes surround a point
+badly the fit is damped so that it does not amplify noise. `v.interp(values, 'MLS')` reaches
+the function on the sphere by name.
 
 ### Import and the import wizard
 

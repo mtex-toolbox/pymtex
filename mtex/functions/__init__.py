@@ -26,6 +26,7 @@ from .rbfinterpolation import interpolateRBF, summationMatrix, mlsq, interpSO3
 from .kde import Gaussian, griddedDensity, kde1d, kdeN
 from .density import *  # noqa: F401,F403
 from .handles import SO3FunHandle, SO3FunComposition, S2FunHandle, S2FunSum, S1FunHandle
+from .mls import S2FunMLS, SO3FunMLS
 from .bingham import mhyper, SO3FunBingham, BinghamODF, calcBinghamODF, S2FunBingham
 from .so3vectorfield import (SO3VectorFieldHarmonic, SO3VectorFieldHandle, SO3VectorFieldRBF, componentFrames, mapField,
                              differentiate, equivariantProjection)
@@ -59,14 +60,15 @@ __all__ = ["deg2dim", "dim2deg", "degreeRange", "degreeBlock", "wignerd", "wigne
            "S2FunTri", "S1FunHarmonic", "silvermanWidth", "mapFun", "transformODF", "SO3FunRBF", "SO3FunCBF",
            "uniformODF", "unimodalODF", "fibreODF", "FourierODF", "supportCosine", "SantaFe", "interpolateRBF",
            "summationMatrix", "mlsq", "interpSO3", "Gaussian", "griddedDensity", "kde1d", "kdeN", "calcDensity",
-           "interpolate", "SO3FunHandle", "SO3FunComposition", "S2FunHandle", "S2FunSum", "S1FunHandle", "mhyper",
-           "SO3FunBingham", "BinghamODF", "calcBinghamODF", "S2FunBingham", "SO3VectorFieldHarmonic",
-           "SO3VectorFieldHandle", "SO3VectorFieldRBF", "componentFrames", "component", "curl", "div", "antiderivative",
-           "mapField", "differentiate", "equivariantProjection", "S2VectorFieldHarmonic", "S2VectorFieldHandle",
-           "thetaVector", "rhoVector", "angularDerivatives", "S2AxisFieldHarmonic", "S2AxisFieldHandle", "textureIndex",
-           "entropy", "volume", "fibreVolume", "calcMDF", "calcAngleDistribution", "calcMIndex", "calcAxisDistribution",
-           "calcError", "calcComponents", "discreteSample", "calcKernel", "centerSpecimen", "PoleFigure",
-           "calcPoleFigure", "calcQuadratureWeights", "calcNormalization", "calcErrorPF", "correct", "noisepf",
-           "isOutlier", "refine", "SchulzDefocusingKernel", "conv", "radon", "grad", "laplace", "invRadon", "halfwidth",
-           "calcFourier", "truncate", "withExchange", "even", "sqrt", "diff", "max", "min", "SO3Fun", "S2Fun",
-           "discrepancy", "sphericalDiscrepancy", "rotationalDiscrepancy"]
+           "interpolate", "SO3FunHandle", "SO3FunComposition", "S2FunHandle", "S2FunSum", "S1FunHandle", "S2FunMLS",
+           "SO3FunMLS", "mhyper", "SO3FunBingham", "BinghamODF", "calcBinghamODF", "S2FunBingham",
+           "SO3VectorFieldHarmonic", "SO3VectorFieldHandle", "SO3VectorFieldRBF", "componentFrames", "component",
+           "curl", "div", "antiderivative", "mapField", "differentiate", "equivariantProjection",
+           "S2VectorFieldHarmonic", "S2VectorFieldHandle", "thetaVector", "rhoVector", "angularDerivatives",
+           "S2AxisFieldHarmonic", "S2AxisFieldHandle", "textureIndex", "entropy", "volume", "fibreVolume", "calcMDF",
+           "calcAngleDistribution", "calcMIndex", "calcAxisDistribution", "calcError", "calcComponents",
+           "discreteSample", "calcKernel", "centerSpecimen", "PoleFigure", "calcPoleFigure", "calcQuadratureWeights",
+           "calcNormalization", "calcErrorPF", "correct", "noisepf", "isOutlier", "refine", "SchulzDefocusingKernel",
+           "conv", "radon", "grad", "laplace", "invRadon", "halfwidth", "calcFourier", "truncate", "withExchange",
+           "even", "sqrt", "diff", "max", "min", "SO3Fun", "S2Fun", "discrepancy", "sphericalDiscrepancy",
+           "rotationalDiscrepancy"]

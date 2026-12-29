@@ -409,15 +409,16 @@ def interpS2(v, y, *args, symmetry=True, **kwargs):
   MATLAB's vector3d/interp; with directions vi after the values, its values there; symmetry=False
   interpolates a function of a crystal frame without its group"""
   from .handles import S2FunHandle
+  from .mls import S2FunMLS
   from .s2funtri import S2FunTri
   vi = next((a for a in args if isinstance(a, vector3d)), None)
-  methods = ("linear", "nearest", "harmonic", "spline", "inverseDistance")
+  methods = ("linear", "nearest", "harmonic", "spline", "inverseDistance", "MLS")
   refuseFlags(args, "interp", names=methods)
   flags = {a for a in args if isinstance(a, str)}
   symmetric = symmetry and getattr(v.frame, "sym", None) is not None and v.frame.sym.rotations().size > 1
-  if symmetric and not flags & {"linear", "nearest", "inverseDistance"}:
+  if symmetric and not flags & {"linear", "nearest", "inverseDistance", "MLS"}:
     flags.add("harmonic")
-  if vi is not None and "linear" not in flags and not flags & {"harmonic", "nearest", "inverseDistance"}:
+  if vi is not None and "linear" not in flags and not flags & {"harmonic", "nearest", "inverseDistance", "MLS"}:
     flags.add("spline")
   if isinstance(y, vector3d):
     if "harmonic" not in flags:
@@ -439,6 +440,8 @@ def interpS2(v, y, *args, symmetry=True, **kwargs):
       sF = S2FunHandle(nearest, v.frame)
     elif "harmonic" in flags:
       sF = interpolate(v, y, **kwargs)
+    elif "MLS" in flags:
+      sF = S2FunMLS(nodes, y, **kwargs)
     elif flags & {"spline", "inverseDistance"}:
       from .kernelfunctions import S2DeLaValleePoussinKernel
       psi = S2DeLaValleePoussinKernel(halfwidth=nodes.resolution / 2)

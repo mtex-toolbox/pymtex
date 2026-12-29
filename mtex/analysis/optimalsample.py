@@ -506,8 +506,9 @@ def optimalSample(f, n, *args, optimizeWeights=False, bandwidth=None, maxIter=No
 def _install():
   from ..functions.bingham import S2FunBingham, SO3FunBingham
   from ..functions.handles import S2FunHandle, S2FunSum, SO3FunGeneric
+  from ..functions.mls import S2FunMLS
   from ..functions.rbf import SO3FunCBF, SO3FunRBF
-  install((SO3FunHarmonic, SO3FunGeneric, SO3FunRBF, SO3FunCBF, SO3FunBingham, S2FunHarmonic, S2FunHandle, S2FunSum, S2FunBingham), optimalSample)
+  install((SO3FunHarmonic, SO3FunGeneric, SO3FunRBF, SO3FunCBF, SO3FunBingham, S2FunHarmonic, S2FunHandle, S2FunSum, S2FunBingham, S2FunMLS), optimalSample)
 
 
 _install()

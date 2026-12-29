@@ -447,6 +447,15 @@ def _symmetrisedS2(fun, frame, antipodal):
 # functions as handles evaluated when asked, as MATLAB's
 class _S2Direct(S2Fun):
 
+  def _vectorsFor(self, x):
+    v = asVector3d(x)
+    if self.frame is not None and v.frame is not None and v.frame is not self.frame:
+      try:
+        SESSION.joinFrames(v.frame, self.frame)
+      except ValueError:
+        raise ValueError("the directions live in another frame than the function") from None
+    return vector3d(v.normalize().data, frame=self.frame)
+
   def sum(self):
     """the surface integral, 4 pi times the mean, MATLAB's sum"""
     return 4 * np.pi * self.mean()
@@ -490,6 +499,14 @@ class _S2Direct(S2Fun):
   def sqrt(self):
     """the pointwise square root, a handle evaluated when asked"""
     return self._mapped(np.sqrt)
+
+  def exp(self):
+    """the pointwise exponential, a handle evaluated when asked"""
+    return self._mapped(np.exp)
+
+  def log(self):
+    """the pointwise logarithm, a handle evaluated when asked"""
+    return self._mapped(np.log)
 
   def __pow__(self, p):
     return self._mapped(lambda x: x ** p)
@@ -550,15 +567,6 @@ class S2FunHandle(_S2Direct):
     """the frame of the function, MATLAB's sF.CS"""
     return self.frame
 
-  def _vectorsFor(self, x):
-    v = asVector3d(x)
-    if self.frame is not None and v.frame is not None and v.frame is not self.frame:
-      try:
-        SESSION.joinFrames(v.frame, self.frame)
-      except ValueError:
-        raise ValueError("the directions live in another frame than the function") from None
-    return vector3d(v.normalize().data, frame=self.frame)
-
   def __call__(self, x):
     return self.eval(x)
 
@@ -599,14 +607,6 @@ class S2FunHandle(_S2Direct):
   def rotate(self, r):
     """the function rotated by r, through the harmonic form"""
     return S2FunHarmonic(self).rotate(r)
-
-  def exp(self):
-    """the pointwise exponential, a handle evaluated when asked"""
-    return self._mapped(np.exp)
-
-  def log(self):
-    """the pointwise logarithm, a handle evaluated when asked"""
-    return self._mapped(np.log)
 
   def __repr__(self):
     info = "" if self.frame is None else f" ({frameLabel(self.frame)})"
