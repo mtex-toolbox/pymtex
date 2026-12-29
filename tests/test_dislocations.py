@@ -89,6 +89,18 @@ def test_fitDislocationSystems_withRotatedSystemsIsCalcGND():
   assert np.array_equal(factor * np.sum(np.abs(rho * dS.u), axis=1), gnd2.reshape(-1))
 
 
+def test_calcGND_inBlocksIsTheFitOfTheWholeMap(monkeypatch):
+  # blocks of 7 pixels, the last one a single pixel whose neighbours have no orientation
+  monkeypatch.setattr("mtex.analysis.dislocations.GND_BLOCK", 7)
+  dS = dislocationSystem.fcc(CS)
+  e = linearMap(np.eye(2), 6, phases=phaseList(CS))
+  e.rotations.data[[29, 34]] = np.nan
+  gnd2, dens2 = calcGND(e, dS)
+  rho, factor = fitDislocationSystems(curvature(e), e.orientations.reshape(-1, 1) * dS)
+  assert np.isnan(gnd2.reshape(-1)[35]) and np.array_equal(rho, dens2, equal_nan=True)
+  assert np.array_equal(factor * np.sum(np.abs(rho * dS.u), axis=1), gnd2.reshape(-1), equal_nan=True)
+
+
 def test_the_simplex_and_HiGHS_agree_on_the_dislocation_fit():
   cs = crystalFrame("m-3m", mineral="test")
   dS = dislocationSystem.fcc(cs)

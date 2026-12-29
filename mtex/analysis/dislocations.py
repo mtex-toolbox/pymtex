@@ -48,13 +48,19 @@ def fitDensities(M, known, b, l, u):
 UNIT_SCALE = {"m": 1.0, "mm": 1e-3, "um": 1e-6, "µm": 1e-6, "nm": 1e-9, "au": 1e-10, "A": 1e-10}
 
 
-def fitDislocationSystems(kappa, dS):
+def measuredComponents(K):
+  """the indices of the components of the curvature known at any pixel, one row of K per pixel"""
+  return np.flatnonzero(~np.all(np.isnan(K), axis=0))
+
+
+def fitDislocationSystems(kappa, dS, known=None):
   """rho, factor = fitDislocationSystems(kappa, dS): the dislocation densities that account for
   the curvature with the least total line energy, one signed density per system, NaN where no
   combination of them reproduces it. The curvature is one tensor or a map of them, the systems
   one list for all or, rotated by the orientations of the map, a (pixels, systems) array; both
   in one frame. The factor turns the densities into 1/m^2, from the units of the curvature
-  and of the Burgers vectors"""
+  and of the Burgers vectors. known are the indices of the components to fit, by default those
+  measured at any pixel"""
   from ..tensors.tensor import tensor
   M = kappa.M if isinstance(kappa, tensor) else np.asarray(kappa, dtype=float)
   single = M.shape == (3, 3)
@@ -63,7 +69,8 @@ def fitDislocationSystems(kappa, dS):
   b = np.ascontiguousarray(dS.b.data.reshape(-1, ns, 3), dtype=float)
   l = np.ascontiguousarray(unitRows(dS.l.data).reshape(-1, ns, 3))
   u = np.ascontiguousarray(np.broadcast_to(dS.u, dS.shape).reshape(-1, ns), dtype=float)
-  known = np.flatnonzero(~np.all(np.isnan(K), axis=0))  # the components measured at any pixel
+  if known is None:
+    known = measuredComponents(K)
   rho = np.full((len(K), ns), np.nan)
   loop = None
   if backend() == "numba":
@@ -84,6 +91,10 @@ def fitDislocationSystems(kappa, dS):
   unit = getattr(kappa, "unit", None)
   factor = 1 / UNIT_SCALE["au"] / UNIT_SCALE[unit.replace("1/", "")] if unit else 1.0
   return (rho[0] if single else rho), factor
+
+
+# the pixels calcGND rotates the systems into at once
+GND_BLOCK = 10000
 
 
 def calcGND(ebsd, dS, stencil="oneSided"):
@@ -115,10 +126,16 @@ def calcGND(ebsd, dS, stencil="oneSided"):
   See also
     GND, curvature, dislocationSystem, fitDislocationSystems"""
   # the curvature of the map, or of the volume, whose curvature is complete
-  kappa = ebsd.curvature(stencil=stencil)
-  dSRot = ebsd.orientations.reshape(-1, 1) * dS
-  rho, factor = fitDislocationSystems(kappa, dSRot)
-  gnd = factor * np.sum(np.abs(rho * dSRot.u), axis=1)
+  kappa = ebsd.curvature(stencil=stencil).reshape(-1)
+  known = measuredComponents(kappa.M.reshape(-1, 9))
+  ori = ebsd.orientations.reshape(-1, 1)
+  gnd, rho = np.empty(len(ori)), np.empty((len(ori), len(dS)))
+  # blocks of pixels, to bound the memory of the rotated systems
+  for k in range(0, len(ori), GND_BLOCK):
+    s = slice(k, k + GND_BLOCK)
+    dSRot = ori[s] * dS
+    rho[s], factor = fitDislocationSystems(kappa[s], dSRot, known)
+    gnd[s] = factor * np.sum(np.abs(rho[s] * dSRot.u), axis=1)
   return gnd.reshape(ebsd.shape), rho
 
 
