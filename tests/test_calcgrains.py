@@ -283,6 +283,18 @@ def test_the_compiled_grain_table_is_the_numpy_one():
   assert np.max(np.abs(np.asarray(a.GOS) - np.asarray(b.GOS))) < 1e-12 and np.asarray(a.GOS).max() > 0
 
 
+def test_the_mean_orientation_does_not_follow_a_misindexed_last_pixel():
+  # the last pixel is 45 degrees about a fourfold axis off, halfway between two equivalents of the others
+  o0 = orientation.byEuler(20 * degree, 35 * degree, 10 * degree, CS)
+  w = np.where(np.arange(25) % 2, 1.0, -1.0)
+  w[-1] = 45
+  for backend in ("numba", "numpy"):
+    e = blockMap(SQ3, 1, 5)
+    e = EBSD(e.pos, rotation(o0.data) * rotation.byAxisAngle(zvector, w * degree), e.phaseId, phaseList(CS))
+    g = calcGrains(e, angle=100 * degree, backend=backend)
+    assert g.size == 1 and angle(g.meanOrientation, o0).max() < 3 * degree
+
+
 def test_the_default_angle_is_matlabs_15_degrees():
   from mtex.io.sampledata import testGrainsMap as grainsMap
   assert np.isclose(gbcAngle().threshold, 15 * degree)

@@ -1728,15 +1728,8 @@ def _toReferenceLoop(rot, ph, gid, refs, Gall, nG, indexed, chord, q, dev):
       q[k, 0], q[k, 1], q[k, 2], q[k, 3] = p0, p1, p2, p3
 
 
-# the last measurement of every grain, the images summed per grain in the order of the
-# measurements, and the chord angles summed likewise: the serial halves of the grain table
-def _lastPixelLoop(gid, rank, last):
-  for k in range(len(gid)):
-    g = gid[k]
-    if last[g] < 0 or rank[k] > rank[last[g]]:
-      last[g] = k
-
-
+# the images summed per grain in the order of the measurements, and the chord angles summed
+# likewise: the serial half of the grain table
 def _sumByGrainLoop(gid, ph, indexed, x, acc):
   for k in range(len(gid)):
     g = gid[k]
@@ -2206,7 +2199,7 @@ def _ridgeLoop(c1, c2, isFree, F, mid, dxy, rel, ptr, out):
 
 _GRAIN_LOOPS = {"ridge": (_ridgeLoop, True), "coverCells": (_coverCellsLoop, False),
                 "angleCriterion": (_angleCriterionLoop, True), "toReference": (_toReferenceLoop, True),
-                "lastPixel": (_lastPixelLoop, False), "sumByGrain": (_sumByGrainLoop, False), "relabel": (_relabelLoop, False),
+                "sumByGrain": (_sumByGrainLoop, False), "relabel": (_relabelLoop, False),
                 "fmcSeeds": (_fmcSeedsLoop, False), "loopSums": (_loopSumsLoop, False), "projectionLength": (_projectionLengthLoop, True),
                 "insideOutlines": (_insideOutlinesLoop, True), "innerPaths": (_innerPathsLoop, False),
                 "hullChains": (_hullChainsLoop, False), "removeSlope": (_removeSlopeLoop, False), "edgePreserving": (_edgePreservingLoop, False)}
