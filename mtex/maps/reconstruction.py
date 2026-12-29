@@ -320,7 +320,7 @@ class parentGrainReconstructor:
     reportFit - show the quantiles of the misfit of the boundaries to p2c when the job is
         displayed
   References
-    R. Hielscher, Parent grain reconstruction by energy minimisation, arXiv (2026)
+    R. Hielscher, Parent grain reconstruction by energy minimisation, arXiv:2612.43864 (2026)
     R. Hielscher, T. Nyyssönen, F. Niessen, A. A. Gazder, The variant graph approach to
         improved parent grain reconstruction, Materialia 22 (2022) 101399
     F. Niessen, T. Nyyssönen, A. A. Gazder, R. Hielscher, Parent grain reconstruction from
@@ -1199,7 +1199,7 @@ class parentGrainReconstructor:
       retained - whether the parent grains of the map take part (default True)
       variant - the child grains take their variant P_i in place of the parent field
     References
-      R. Hielscher, Parent grain reconstruction by energy minimisation, arXiv (2026)
+      R. Hielscher, Parent grain reconstruction by energy minimisation, arXiv:2612.43864 (2026)
     See also
       parentGrainReconstructor.calcParentFromRegionEnergy, parentGrainReconstructor.calcTwinPixels,
       parentGrainReconstructor.calcParentFromVote"""

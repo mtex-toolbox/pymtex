@@ -243,8 +243,9 @@ print(numParentGrains)
 #
 # ## References
 #
-# * R. Hielscher, Parent grain reconstruction by energy minimisation, *arXiv* (2026), introduces
-#   the neighbour energy, its rule for twins and the pixel step.
+# * R. Hielscher,
+#   [Parent grain reconstruction by energy minimisation](https://arxiv.org/abs/2612.43864),
+#   *arXiv* (2026), introduces the neighbour energy, its rule for twins and the pixel step.
 # * R. Hielscher, T. Nyyssönen, F. Niessen, and A. A. Gazder,
 #   [The variant graph approach to improved parent grain reconstruction](https://doi.org/10.1016/j.mtla.2022.101399),
 #   *Materialia* 22 (2022), 101399, introduces the candidates of the child grains as the

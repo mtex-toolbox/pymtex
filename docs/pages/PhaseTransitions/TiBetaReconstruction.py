@@ -170,8 +170,9 @@ hold(False)
 #
 # ## References
 #
-# * R. Hielscher, Parent grain reconstruction by energy minimisation, *arXiv* (2026), introduces
-#   the neighbour energy used here.
+# * R. Hielscher,
+#   [Parent grain reconstruction by energy minimisation](https://arxiv.org/abs/2612.43864),
+#   *arXiv* (2026), introduces the neighbour energy used here.
 # * F. Niessen, T. Nyyssönen, A. A. Gazder, and R. Hielscher,
 #   [Parent grain reconstruction from partially or fully transformed microstructures in MTEX](https://doi.org/10.1107/S1600576721011560),
 #   *Journal of Applied Crystallography* 55 (2022), 180-194, defines the generic MTEX
