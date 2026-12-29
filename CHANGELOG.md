@@ -116,6 +116,8 @@ the function on the sphere by name.
   the second on were interchanged
 - the acquisition surface stated in an Oxford `.h5oina` file no longer turns the orientations,
   since the Euler angles of the file refer to that surface; `ebsd.meta['surface']` holds it in degree
+- an Oxford `.ctf` file whose acquisition surface is turned about its normal, `AcqE1` other than
+  zero, gives a warning: the turn is not undone, so verify the alignment of such a map
 - EDAX HDF5 maps on a hexagonal grid load as hexagonal maps
 - EMSphInx phases without a name are named after their master pattern file, and DREAM.3D
   phases take their names and lattice constants from the file

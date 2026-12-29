@@ -86,6 +86,16 @@ def test_a_tilted_surface_is_undone_with_a_warning(tmp_path):
   assert e.meta["surface"] == (0.0, 90.0, 0.0)
 
 
+def test_a_surface_turned_about_its_normal_changes_nothing_but_gives_a_warning(tmp_path):
+  with open(FORSTERITE, "rb") as f:
+    data = f.read()
+  p = tmp_path / "turned.ctf"
+  p.write_bytes(data.replace(b"AcqE1\t0", b"AcqE1\t-90"))
+  with pytest.warns(UserWarning, match="rotation about the surface normal, is not undone"):
+    e = loadEBSD(p, grid=False)
+  assert np.array_equal(e.rotations.data, loadEBSD(FORSTERITE, grid=False).rotations.data, equal_nan=True)
+
+
 def test_oxfordCorrection_isHalfATurnAboutY_whateverTheFirstSurfaceAngle():
   assert mtex.angle(oxfordCorrection(None), rotation.byAxisAngle(yvector, np.pi)) < 1e-12
   assert mtex.angle(oxfordCorrection((30.0, 0.0, 0.0)), rotation.byAxisAngle(yvector, np.pi)) < 1e-12

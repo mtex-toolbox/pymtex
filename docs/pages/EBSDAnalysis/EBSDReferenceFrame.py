@@ -287,7 +287,9 @@ hold(False)
 # pairs: the .ctf loader undoes the tilt of a stated surface and then applies the half turn
 # about y of every Oxford map (X1 west, Y1 south and Z1 out of the surface for a map drawn
 # x east, y south), so that the angles are back in CS1 with the map; a rotation about the
-# surface normal is never applied. A .ctf with a tilted surface says so in a warning, and
+# surface normal is never applied. In [another pair](https://doi.org/10.5281/zenodo.14532401)
+# with the surface (-90, 0, 0) the .ctf angles are reported to be turned by it. A .ctf that
+# states a surface other than (0, 0, 0) therefore says so in a warning: verify its alignment,
 # `eulerCorrection` overrides the rule.
 #
 # For a .cpr/.crc and an .h5oina the stated surface changes no orientation. The loaders of

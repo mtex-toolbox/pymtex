@@ -114,8 +114,9 @@ def _ctfHead(data, fname):
 #   loadEBSD('map.ctf')                        the Euler angles half a turn about y from the map
 #   loadEBSD('map.ctf', eulerCorrection=rot)   the alignment stated outright
 #
-# A stated acquisition surface with a tilt is undone before the half turn, with a warning;
-# the surface is kept in ebsd.meta['surface'].
+# The tilt of a stated acquisition surface is undone before the half turn, a rotation about its
+# normal is not; a surface other than (0, 0, 0) gives a warning and is kept in
+# ebsd.meta['surface'].
 def _loadEBSD_ctf(fname, *, eulerCorrection=None, frame=None, scanUnit="um"):
   data = readFile(fname)
   if b"Channel Text File" not in data[:200].split(b"\n")[0]:
@@ -123,10 +124,11 @@ def _loadEBSD_ctf(fname, *, eulerCorrection=None, frame=None, scanUnit="um"):
   header, phases, acq, offset = _ctfHead(data, fname)
   if eulerCorrection is None:
     eulerCorrection = oxfordCorrection(acq)
-    if _surfaceTilt(acq) is not None:
-      warnings.warn(f"{fname} states an acquisition surface of {acq} degree; its tilt is undone before the half turn "
-                    "about y, since the file refers its angles to CS0 and the map lies in CS1. Pass eulerCorrection "
-                    "to state the alignment yourself.", stacklevel=2)
+    if acq is not None and max(map(abs, acq)) > 1e-6:
+      warnings.warn(f"{fname} states an acquisition surface of {acq} degree. Its tilt, the second and third angle, is "
+                    "undone before the half turn about y, since the file refers its angles to CS0 and the map lies in "
+                    "CS1. The first angle, a rotation about the surface normal, is not undone, although some exports "
+                    "apply it. Verify the alignment, eulerCorrection states it explicitly.", stacklevel=2)
   # the line after the phases names the columns; names pair with columns from the left
   (nameLine,), offset = linesFrom(data, offset, 1)
   names = [s.strip().lower() for s in text(nameLine).split("\t")]
