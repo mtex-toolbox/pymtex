@@ -41,13 +41,14 @@ from .rbf import SO3FunCBF, SO3FunRBF, _rotationsFor, uniformODF
 from .s1fun import S1FunHarmonic
 from .s2fun import S2FunHarmonic
 from .s2funclass import S2Fun
+from .mls import S2FunMLS
 from .s2funtri import S2FunTri
 from .so3fun import SO3FunHarmonic
 from .so3funclass import SO3Fun
 from ..geometry.install import install
 
 SO3_KINDS = (SO3FunHarmonic, SO3FunRBF, SO3FunCBF, SO3FunGeneric)
-S2_KINDS = (S2FunHarmonic, S2FunHandle, S2FunSum, S2FunBingham, S2FunTri)
+S2_KINDS = (S2FunHarmonic, S2FunHandle, S2FunSum, S2FunBingham, S2FunTri, S2FunMLS)
 
 
 def _ori(r, f):

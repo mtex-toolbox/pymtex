@@ -4,8 +4,7 @@
 
 The version number now follows MTEX for MATLAB. The first two numbers name the MATLAB release
 whose functions the package follows, the third counts the Python releases. 7.3.0 is the
-release after 1.0.0. The moving least squares functions `S2FunMLS` and `SO3FunMLS` and the
-surface meshes of DREAM.3D are in MATLAB only.
+release after 1.0.0. The surface meshes of DREAM.3D are in MATLAB only.
 
 ### Parent grains from the agreement of neighbours
 
@@ -94,6 +93,22 @@ kinds on `mtexdata('peridotite')`.
 `fill(ebsd, mask=mask)` restricts the filling to a mask. `smooth(ebsd, fixed=mask)` keeps the
 orientations of the pixels in the mask.
 
+### Functions from scattered values
+
+`S2FunMLS` and `SO3FunMLS` are functions given by values at scattered directions or
+orientations. At every point a polynomial is fitted to the values at the nodes near it, so no
+global system is solved and noisy values are smoothed:
+
+```python
+sF = S2FunMLS(v, values)
+SO3F = SO3FunMLS(ori, values, degree=3, oF=5)
+values, fits = SO3F.eval(ori2, withInfo=True)   # and how good the local fits are
+```
+
+Crystal and specimen symmetry and axes are respected, and where the nodes surround a point
+badly the fit is damped so that it does not amplify noise. `v.interp(values, 'MLS')` reaches
+the function on the sphere by name.
+
 ### Import and the import wizard
 
 - Oxford `.h5oina` phases stored without a valid space group take their stored Laue class
@@ -151,6 +166,9 @@ Version 1.0.0 keeps version 2 of the license.
   where they are more than about 125 degrees away, and all orientations where `k` is larger
   than their number. Under a crystal symmetry it takes a tenth of the time, for example 0.2
   instead of 2.3 seconds for the 5 nearest of 10000 cubic orientations to 10000 others
+- `calcQuadratureWeights` of scattered directions that cover less than a hemisphere: some weights
+  were negative, so that `v.interp(values, 'harmonic')` returned NaN and the mean of an `S2FunTri`
+  was slightly off. Grids of rings around the pole are not affected
 - `calcGND` works through the map in blocks and takes much less memory: 0.18 instead of 1.26 GB for
   250000 pixels and the 52 systems of bcc. The values are unchanged
 - `calcGrains` on a slightly distorted map: a map given without its notIndexed pixels no longer

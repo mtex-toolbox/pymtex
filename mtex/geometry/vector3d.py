@@ -449,15 +449,15 @@ class vector3d(MtexArray):
       f = v.interp(values, 'harmonic', bandwidth=16)
       result = v.interp(values, queryDirections, 'nearest')
 
-    Supply one value per direction. The methods are 'linear', 'harmonic', 'nearest' and
-    'inverseDistance'. Without query directions, return a callable spherical function;
-    with query directions, return its values there. Additional options are passed to
-    the selected interpolation method.
+    Supply one value per direction. The methods are 'linear', 'harmonic', 'nearest',
+    'inverseDistance' and 'MLS', moving least squares. Without query directions, return a
+    spherical function; with query directions, return its values there. Additional
+    options are passed to the selected interpolation method.
 
     Input
       y - values sampled at the directions in v
     See also
-      interpolate, S2FunTri, S2FunHarmonic.interpolate"""
+      interpolate, S2FunTri, S2FunMLS, S2FunHarmonic.interpolate"""
     from ..functions.density import interpS2
     return interpS2(self, y, *args, **kwargs)
 

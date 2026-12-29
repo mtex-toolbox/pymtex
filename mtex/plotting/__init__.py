@@ -77,6 +77,7 @@ __all__ = ["sphericalProjection", "eareaProjection", "eangleProjection", "edistP
 def _install():
   from ..functions.bingham import S2FunBingham, SO3FunBingham
   from ..functions.handles import S2FunHandle, S2FunSum, SO3FunGeneric
+  from ..functions.mls import S2FunMLS
   from ..functions.s2funtri import S2FunTri
   from ..functions.rbf import SO3FunCBF, SO3FunRBF
   from ..functions.s2axisfield import S2AxisField
@@ -106,7 +107,7 @@ def _install():
     install(vector3d, f)
   install(vector3d, sp.pcolor, "smooth")
   for f in (sp.plot, sp.contourf, sp.contour, sp.pcolor):
-    install((S2FunHarmonic, S2FunHandle, S2FunSum, S2FunBingham, S2FunTri), f)
+    install((S2FunHarmonic, S2FunHandle, S2FunSum, S2FunBingham, S2FunTri, S2FunMLS), f)
   for f in (sp.plot, sp.quiver):
     install((S2VectorField, S2AxisField), f)
   for f in (sp.plotPF, sp.plotIPF, plotSection):
@@ -150,7 +151,7 @@ def _install():
   from ..functions.handles import S1FunHandle
   from ..functions.kernelfunctions import S2Kernel, SO3Kernel
   from .kernelplot import plotSpectrum
-  install((S1FunHarmonic, S1FunHandle, S2FunHarmonic, S2FunHandle, S2FunSum, S2FunBingham, S2FunTri, SO3FunHarmonic, SO3FunGeneric,
+  install((S1FunHarmonic, S1FunHandle, S2FunHarmonic, S2FunHandle, S2FunSum, S2FunBingham, S2FunTri, S2FunMLS, SO3FunHarmonic, SO3FunGeneric,
            SO3FunBingham, SO3FunRBF, SO3FunCBF, S2Kernel, SO3Kernel), plotSpectrum)
   install((grain2d, vector3d), gp.histogram)
   install(plane3d, shp.plotPlane, "plot")

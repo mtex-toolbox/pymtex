@@ -131,11 +131,12 @@ def _triangleArea(a, b, c):
 def _cellAreas(u):
   from scipy.spatial import ConvexHull
   u = np.asarray(u, dtype=float).reshape(-1, 3)
-  T = ConvexHull(u).simplices
+  hull = ConvexHull(u)
+  T = hull.simplices
   # every triangle anticlockwise seen from outside, its circumcentre the outer normal
   a, b, c = u[T[:, 0]], u[T[:, 1]], u[T[:, 2]]
   o = np.cross(b - a, c - a)
-  flip = np.einsum("ij,ij->i", o, a) < 0
+  flip = np.einsum("ij,ij->i", o, hull.equations[:, :3]) < 0
   T = np.where(flip[:, None], T[:, [0, 2, 1]], T)
   o[flip] *= -1
   o /= np.sqrt(np.einsum("ij,ij->i", o, o))[:, None]

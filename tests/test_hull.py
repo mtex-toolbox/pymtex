@@ -68,3 +68,10 @@ def test_the_cell_areas_sum_to_the_sphere():
   from mtex.geometry.hull import _cellAreas
   u = np.random.default_rng(8).normal(size=(500, 3))
   assert np.isclose(np.sum(_cellAreas(u / np.linalg.norm(u, axis=1)[:, None])), 4 * np.pi, rtol=1e-13)
+
+
+# points on one side only have cells that reach around the sphere
+def test_the_cells_of_points_in_a_cap_fill_the_sphere():
+  from mtex.geometry.hull import _cellAreas
+  u = np.random.default_rng(5).normal(size=(200, 3)) * [0.3, 0.3, 0.1] + [0, 0, 1]
+  assert np.isclose(np.sum(_cellAreas(u / np.linalg.norm(u, axis=1)[:, None])), 4 * np.pi, rtol=1e-12)
