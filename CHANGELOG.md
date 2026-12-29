@@ -139,6 +139,10 @@ Version 1.0.0 keeps version 2 of the license.
 - `volume` and `fibreVolume` count every orientation once, also where the symmetric copies of
   the ball or the fibre overlap
 - `findByLocation` searches by a tree instead of scanning the map for every position
+- `ori.find(w, k)` returns the `k` nearest of a few orientations with symmetry 1 or 2 also
+  where they are more than about 125 degrees away, and all orientations where `k` is larger
+  than their number. Under a crystal symmetry it takes a tenth of the time, for example 0.2
+  instead of 2.3 seconds for the 5 nearest of 10000 cubic orientations to 10000 others
 - `calcGrains` on a slightly distorted map: a map given without its notIndexed pixels no longer
   stops with "the boundary of grain N does not close", and two pixels that touch only at a corner
   are joined as in MATLAB.
