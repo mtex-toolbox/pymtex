@@ -85,7 +85,8 @@ class OrientationTree:
     outI = np.zeros((nq, k), dtype=int)
     outD = np.zeros((nq, k))
     todo = np.ones(nq, dtype=bool)
-    delta = min(3.0 * self.res * np.cbrt(k), np.pi)
+    # the angle within which k of the n S images lie if they are uniform, with three standard deviations to spare
+    delta = min(np.cbrt(6 * np.pi * (k + 3 * np.sqrt(k)) / (self.n * S)), np.pi)
     while True:
       rows = np.repeat(todo, S)
       # at 180 degrees q and -q are equally far, so the last round takes twice as many
@@ -101,7 +102,8 @@ class OrientationTree:
       row, d, g = row[fin], d[fin], g[fin]
       o = np.lexsort((d, g, row))
       row, d, g = row[o], d[o], g[o]
-      first = np.concatenate([[True], (row[1:] != row[:-1]) | (g[1:] != g[:-1])])
+      first = np.ones(len(row), dtype=bool)
+      first[1:] = (row[1:] != row[:-1]) | (g[1:] != g[:-1])
       row, d, g = row[first], d[first], g[first]
       o = np.lexsort((g, d, row))
       row, d, g = row[o], d[o], g[o]
