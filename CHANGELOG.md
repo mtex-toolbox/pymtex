@@ -159,6 +159,8 @@ Version 1.0.0 keeps version 2 of the license.
 
 ### Corrections
 
+- setting a colour key's `inversePoleFigureDirection` changes its `ipfDirection`, so the
+  colours follow the chosen specimen direction
 - `volume` and `fibreVolume` count every orientation once, also where the symmetric copies of
   the ball or the fibre overlap
 - `findByLocation` searches by a tree instead of scanning the map for every position

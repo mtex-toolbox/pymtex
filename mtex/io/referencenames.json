@@ -1345,6 +1345,7 @@
 "inversePoles": "inversePoles",
 "ipfColorKey": "ipfColorKey_index",
 "ipfColorKey.crystalDirection": "ipfColorKey.crystalDirection",
+"ipfColorKey.inversePoleFigureDirection": "ipfColorKey.inversePoleFigureDirection",
 "ipfColorKey.orientation2color": "ipfColorKey.orientation2color",
 "ipfColorKey.plot": "ipfColorKey.plot",
 "ipfColorKey.precompute": "ipfColorKey.precompute",

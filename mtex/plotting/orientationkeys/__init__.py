@@ -137,6 +137,16 @@ class ipfColorKey(orientationColorKey):
     self.dirMap = HSVDirectionKey(self.frameA) if dirMap is None else dirMap
     self._grid = None
 
+  @property
+  def inversePoleFigureDirection(self):
+    """the specimen direction used for colouring, also called ipfDirection"""
+    return self.ipfDirection
+
+  @inversePoleFigureDirection.setter
+  def inversePoleFigureDirection(self, value):
+    """sets the specimen direction of the inverse pole figure"""
+    self.ipfDirection = vector3d(value)
+
   def crystalDirection(self, ori):
     """the crystal directions along the specimen direction of every orientation"""
     q = ori.data.reshape(-1, 4)

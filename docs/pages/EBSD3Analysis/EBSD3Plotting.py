@@ -178,7 +178,7 @@ mtexColorbar()
 nextAxis()
 quartz = ebsdZ['Quartz']
 ipfKey = ipfColorKey(quartz.CS)
-ipfKey.inversePoleFigureDirection = vector3d.Z
+ipfKey.ipfDirection = vector3d.Z
 plot(quartz, ipfKey.orientation2color(quartz.orientations), micronbar='off')
 mtexTitle('Quartz: IPF along specimen z')
 # -

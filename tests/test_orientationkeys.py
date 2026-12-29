@@ -60,6 +60,20 @@ def test_ipfHSVKey_ipfDirectionIsAnySpecimenDirection():
   assert d.frame is cs and np.allclose(d.data, (rotation(o).inv() * xvector).data)
 
 
+def test_ipfHSVKey_inversePoleFigureDirectionSetsTheColouringDirection():
+  cs, key, o = _cubicKey()
+  key.inversePoleFigureDirection = xvector
+  expected = ipfHSVKey(cs, ipfDirection=xvector)
+  assert np.allclose(key.orientation2color(o), expected.orientation2color(o))
+
+
+def test_ipfColorKey_inversePoleFigureDirectionFollowsIpfDirection():
+  cs, _, _ = _cubicKey()
+  key = ipfColorKey(cs)
+  key.ipfDirection = vector3d.Y
+  assert np.array_equal(key.inversePoleFigureDirection.data, vector3d.Y.data)
+
+
 def test_ipfColorKey_ofOrientationsTakesAnIpfDirectionSetAfterwards():
   cs, _, o = _cubicKey()
   kx = ipfHSVKey(cs, ipfDirection=xvector)
