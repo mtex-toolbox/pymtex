@@ -1,6 +1,7 @@
 # the documentation pages as scripts to run section by section: openDoc('EBSDTutorial') writes
 # the page as a cell script, a "# %%" line before every section, into the current folder and
-# opens it in VS Code, or with notebook=True as a Jupyter notebook. A function, class or method,
+# opens it in Spyder when called from its console, else in VS Code, or with notebook=True as a
+# Jupyter notebook. A function, class or method,
 # by name or itself, opens its page of the function reference in the browser: openDoc('fibre.angle'),
 # openDoc(calcGrains); referencenames.json, written by docs/reference.py, names the page of every
 # Python name. The pages are the sources of the documentation, shipped in the wheel as
@@ -15,6 +16,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from typing import TYPE_CHECKING, Any
 
 from ..geometry.display import aligned
@@ -163,15 +165,16 @@ def openDoc(name: DocPageName | Any = None, folder=None, overwrite=False, edit=T
 
     pages = openDoc()                            # the list of the documentation pages
     openDoc('EBSDAnalysis')                      # the pages of one chapter
-    path = openDoc('EBSDTutorial')               # the page as a script, opened in VS Code
+    path = openDoc('EBSDTutorial')               # the page as a script, opened in the editor
     path = openDoc('EBSDTutorial', notebook=True)  # the page as a Jupyter notebook
     url = openDoc('fibre.angle')                 # the reference page of a function by its name
     url = openDoc(calcGrains)                    # the reference page of a function itself
     url = openDoc(ori.mean)                      # the reference page of a method
 
   A documentation page is written as <Page>.py, a "# %%" line before every section, into the
-  current folder, and opened in VS Code, where every section runs on its own; with
-  notebook=True it is written as the Jupyter notebook <Page>.ipynb. A file already there is
+  current folder, and opened in Spyder when called from its console, else in VS Code, where
+  every section runs on its own; with notebook=True it is written as the Jupyter notebook
+  <Page>.ipynb, which opens in VS Code. A file already there is
   kept unless overwrite=True. A function, class or method, by its name or itself, opens its
   page of the function reference on the MTEX website.
 
@@ -184,7 +187,7 @@ def openDoc(name: DocPageName | Any = None, folder=None, overwrite=False, edit=T
   Keywords
     folder - the folder the script is written into, by default the current one
     overwrite - write the page again over a file of its name
-    edit - open the script in VS Code, or the reference page in the browser; False only
+    edit - open the script in the editor, or the reference page in the browser; False only
         writes the file or returns the address
     notebook - write a Jupyter notebook instead of a script
   See also
@@ -217,11 +220,22 @@ def openDoc(name: DocPageName | Any = None, folder=None, overwrite=False, edit=T
       fh.write((asNotebook if notebook else cellScript)(src, [p for _, p, _ in pages]))
   if edit:
     code = shutil.which("code")
-    if code:
+    spyder = None if notebook else _spyderShell()
+    if spyder is not None:
+      # the request of IPython's %edit, which Spyder answers by opening the file in its editor
+      spyder.payload_manager.write_payload({"source": "edit_magic", "filename": path, "line_number": 1})
+    elif code:
       subprocess.Popen([code, "--reuse-window", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:
       print(f"wrote {path}; open it from the file list of your editor")
   return path
+
+
+# the IPython shell when this runs in the console of Spyder, else None
+def _spyderShell():
+  ipython = sys.modules.get("IPython")
+  shell = ipython.get_ipython() if ipython else None
+  return shell if type(shell).__module__.startswith("spyder_kernels.") else None
 
 
 # the address of a reference page, opened in the browser unless edit=False

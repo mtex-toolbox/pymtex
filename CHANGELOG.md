@@ -128,6 +128,13 @@ Every public function and class has a help text with its calling forms, inputs, 
 keywords, and a page in the
 [function reference](https://mtex-toolbox.github.io/FunctionReference_py.html).
 
+### Spyder
+
+`openDoc('EBSDTutorial')`, called from the console of Spyder, opens the page in Spyder's editor
+and in VS Code otherwise. The page
+[Installation](https://mtex-toolbox.github.io/Installation_py.html) describes both editors, from
+the download to the first script.
+
 ### Licence
 
 MTEX is now licensed under the GNU General Public License, version 3 or any later version.

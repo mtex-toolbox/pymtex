@@ -1,6 +1,8 @@
 import ast
 import json
 import os
+import sys
+import types
 
 import pytest
 
@@ -69,6 +71,29 @@ def test_a_page_is_written_once_and_kept(tmp_path):
   assert open(path).read() == "edited"
   openDoc("EBSDTutorial", folder=tmp_path, edit=False, overwrite=True)
   assert open(path).read() != "edited"
+
+
+def test_a_page_opens_in_the_editor_it_is_called_from(tmp_path, monkeypatch):
+  started, asked = [], []
+  monkeypatch.setattr("mtex.io.opendoc.shutil.which", lambda name: name)
+  monkeypatch.setattr("mtex.io.opendoc.subprocess.Popen", lambda args, **_: started.append(args[-1]))
+
+  def shellOf(module):
+    shell = type("Shell", (), {"__module__": module})()
+    shell.payload_manager = types.SimpleNamespace(write_payload=asked.append)
+    monkeypatch.setitem(sys.modules, "IPython", types.SimpleNamespace(get_ipython=lambda: shell))
+
+  # the interactive window of VS Code
+  shellOf("ipykernel.zmqshell")
+  path = openDoc("EBSDTutorial", folder=tmp_path)
+  assert (started, asked) == ([path], [])
+  # the console of Spyder, which has no viewer for a notebook
+  shellOf("spyder_kernels.console.shell")
+  openDoc("EBSDTutorial", folder=tmp_path)
+  assert started == [path]
+  assert [(a["source"], a["filename"]) for a in asked] == [("edit_magic", path)]
+  notebook = openDoc("EBSDTutorial", folder=tmp_path, notebook=True)
+  assert started == [path, notebook] and len(asked) == 1
 
 
 def test_a_page_as_a_notebook(tmp_path):

@@ -104,7 +104,7 @@ Every page is a script, and the pages come with the package, so they also work o
 ```python
 openDoc()                                  # every page, by chapter
 openDoc('Tutorials')                       # the pages of one chapter
-openDoc('EBSDTutorial')                    # the page as EBSDTutorial.py, opened in VS Code
+openDoc('EBSDTutorial')                    # the page as EBSDTutorial.py, opened in Spyder or VS Code
 openDoc('EBSDTutorial', notebook=True)     # the page as the Jupyter notebook EBSDTutorial.ipynb
 ```
 
