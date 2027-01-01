@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from numpy import pi
 
-from mtex import (conv, crystalFrame, transformODF, unimodalODF, degree, deg2dim, degreeBlock, dot, grad, invRadon, laplace, Miller, norm, orientation, quadratureS2Grid, quadratureSO3Grid, radon, rotate, rotation, S1FejerKernel, S1FunHarmonic, S2DeLaValleePoussinKernel, S2FunHarmonic, SO3DeLaValleePoussinKernel, SO3FunHarmonic, SO3TangentVector, specimenFrame, vector3d, xvector, yvector, zvector)
+from mtex import (calcDensity, conv, crystalFrame, transformODF, uniformODF, unimodalODF, degree, deg2dim, degreeBlock, dot, grad, invRadon, laplace, Miller, norm, orientation, quadratureS2Grid, quadratureSO3Grid, radon, rotate, rotation, S1FejerKernel, S1FunHarmonic, S2DeLaValleePoussinKernel, S2FunHarmonic, SO3DeLaValleePoussinKernel, SO3FunHandle, SO3FunHarmonic, SO3TangentVector, specimenFrame, vector3d, xvector, yvector, zvector)
 
 rng = np.random.default_rng(36)
 
@@ -282,9 +282,30 @@ def test_laplace_ofAListOfSphericalFunctions():
   assert np.array_equal(laplace(f)._fhat, -np.eye(9)[:3] * [0, 2, 2, 2, 6, 6, 6, 6, 6])
 
 
-def test_transformODF_withAVariantSelectionIsADensityOfTheParentsMean():
+# random parents, one child of each, its variant drawn with the chances w(g inv(q)) / sum over q
+def test_transformODF_withAVariantSelectionIsTheTextureOfVariantsDrawnByTheirChances():
+  rng = np.random.default_rng(3)
+  csP, csC = crystalFrame("432", mineral="Iron fcc"), crystalFrame("432", mineral="Iron bcc")
+  m, b, l = np.array([1, 1, 1]) / 3 ** 0.5, np.array([-1, 0, 1]) / 2 ** 0.5, np.array([1, 2, 4]) / 21 ** 0.5
+  w = SO3FunHandle(lambda o: np.exp(6 * (l @ rotation(o).matrix() @ m) * (l @ rotation(o).matrix() @ b)), csP.stripSym())
+  p2c, psi, n = orientation.NishiyamaWassermann(csP, csC), SO3DeLaValleePoussinKernel(halfwidth=15 * degree), 50000
+  odfC = transformODF(uniformODF(csP), p2c, w, bandwidth=24)
+  Q = csP.sym.properGroup().rotations().flatten()
+  g = orientation(rotation.rand(n, rng=rng), csP)
+  forms = np.stack([(g * Q[k].inv()).data for k in range(Q.size)], axis=1)
+  chance = w.eval(orientation(rotation._fromData(forms), csP))
+  v = np.argmax(np.cumsum(chance, axis=1) > rng.random((n, 1)) * np.sum(chance, axis=1, keepdims=True), axis=1)
+  children = orientation(rotation._fromData(forms[np.arange(n), v]), csP) * p2c.inv()
+  x = orientation(rotation.rand(1000, rng=rng), csC)
+  simulated, direct = calcDensity(children, kernel=psi).eval(x), conv(odfC, psi).eval(x)
+  assert np.isclose(np.real(odfC.mean()), 1)
+  assert np.std(direct) > 0.05 and np.sqrt(np.mean((simulated - direct) ** 2)) < 0.02
+
+
+def test_transformODF_withASelectionOfTheParentSymmetryGivesAllVariantsEqualChances():
   csP, csC = crystalFrame("432", mineral="Iron fcc"), crystalFrame("432", mineral="Iron bcc")
   p2c = orientation.KurdjumovSachs(csP, csC)
-  odfP = unimodalODF(orientation(rotation.rand(rng=rng), csP), halfwidth=15 * degree)
+  odfP = unimodalODF(orientation(rotation.rand(rng=rng), csP), halfwidth=25 * degree)
   vSel = unimodalODF(orientation(rotation.rand(rng=rng), csP), halfwidth=20 * degree)
-  assert np.isclose(np.real(transformODF(odfP, p2c, vSel).mean()), np.real(odfP.mean()))
+  x = orientation(rotation.rand(20, rng=rng), csC)
+  assert np.allclose(transformODF(odfP, p2c, vSel, bandwidth=24).eval(x), transformODF(odfP, p2c).eval(x), atol=1e-3)

@@ -144,19 +144,22 @@ def _rotateS2(f, r):
 #   S2 x kernel: (s * psi)(v) = (1/4pi) int s(xi) psi(<xi, v>) dxi, shat_l <- A_l / (2l+1) shat_l
 
 
-def transformODF(odfP, p2c, vSel=None):
+def transformODF(odfP, p2c, vSel=None, bandwidth=None):
   """the child texture of a parent texture, the transformation texture; MATLAB's transformODF,
   called as variants(p2c, odf)
 
     odfC = transformODF(odfP, p2c)          # every variant equally likely
-    odfC = transformODF(odfP, p2c, vSel)    # the parents weighted by a function vSel
+    odfC = transformODF(odfP, p2c, vSel)    # the chances of the variants by a function vSel
 
-  The child ODF at a child orientation is the mean of the parent ODF over the parent
-  orientations it can come from, one per variant of p2c, expanded to the bandwidth of the
-  parent ODF. With vSel the parents are weighted by its values at them, normalised to mean
-  one per child orientation, and the child ODF is scaled to the mean of the parent ODF, a
-  density again, where MATLAB leaves it unscaled. MATLAB's 'variantSelection' takes a weight per variant or the
-  number of one variant instead; the port has no such form.
+  The child ODF at a child orientation is the mean of the parent ODF over all parent
+  orientations it can originate from. With vSel each of them is weighted by the chance of the
+  variant that leads to the child orientation, relative to equal chances.
+
+  vSel lives on the parent orientations without crystal symmetry, in the frame
+  p2c.frameA.stripSym(). The parent g forms its variants g * inv(q) * inv(p2c), q running through
+  the parent group, with the chances vSel(g * inv(q)) divided by their sum over all q. A function
+  with the symmetry of the parent gives all variants equal chances. MATLAB's 'variantSelection'
+  takes a weight per variant or the number of one variant too; the port has no such form.
 
   Input
     odfP - SO3Fun, the parent ODF
@@ -165,22 +168,26 @@ def transformODF(odfP, p2c, vSel=None):
     odfC - SO3FunHarmonic, the child ODF in the child crystal frame
   Keywords
     vSel - an SO3Fun over the parent orientations, the variant selection
+    bandwidth - of the child ODF, by default the one of the parent ODF, with vSel at least the
+        preference 'defaultSO3Bandwidth'
   See also
     orientation.variants, calcParent2Child, unimodalODF"""
-  from ..geometry.quaternion import qmul
-  PV = p2c.variants(parent=True).data.reshape(-1, 4)
+  if vSel is None:
+    f = SO3FunHarmonic(odfP, bandwidth=odfP.bandwidth if bandwidth is None else bandwidth)
+  else:
+    Q = p2c.frameA.sym.properGroup().rotations().flatten()
 
-  def f(cori):
-    q = qmul(cori.data.reshape(-1, 1, 4), PV[None]).reshape(-1, 4)
-    pori = orientation._fromRotation(q, (p2c.frameA, odfP.SS))
-    val = np.asarray(odfP.eval(pori)).reshape(-1, len(PV))
-    if vSel is not None:
-      w = np.asarray(vSel.eval(pori)).reshape(-1, len(PV))
-      val = val * w / np.mean(w, axis=1, keepdims=True)
-    return np.mean(val, axis=1).reshape(cori.shape)
+    # the parent ODF times the chance of the variant ori * inv(p2c) relative to equal chances
+    def weighted(ori):
+      w = np.asarray(vSel.eval(ori))
+      return np.asarray(odfP.eval(ori)) * w / np.mean([vSel.eval(ori * Q[k]) for k in range(Q.size)], axis=0)
 
-  odfC = SO3FunHarmonic(f, p2c.frameB, odfP.SS, bandwidth=odfP.bandwidth)
-  return odfC if vSel is None else odfC * (np.real(odfP.mean()) / np.real(odfC.mean()))
+    L = max(odfP.bandwidth, getMTEXpref("defaultSO3Bandwidth")) if bandwidth is None else bandwidth
+    # neither the selection nor the product is invariant under the groups
+    f = SO3FunHarmonic(weighted, p2c.frameA.stripSym(), odfP.SS.stripSym(), bandwidth=L)
+    f = f._rebuild(f._fhat, CS=p2c.frameA)
+  # the mean over all parents a child orientation can originate from
+  return f.rotate(p2c.inv(), side="right").symmetrise()
 
 
 def conv(f, g, *args, inverse=False):
