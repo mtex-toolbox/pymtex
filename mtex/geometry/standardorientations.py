@@ -179,7 +179,7 @@ def variants(p2c, second=None, ids=None, parent=False):
     second - orientation, the parent orientations, or the child orientations; SO3Fun, a parent
         texture; or 'parent', 'child'
     ids - the variant ids, one per orientation, broadcast against them; for a texture an SO3Fun
-        of the parent orientations weighting the parents
+        of the parent orientations, the variant selection of transformODF
   Output
     p2cVariants - orientation, the variants, a list
     oriChild - orientation, oriParent.shape + (numVariants,), or oriParent.shape with ids
