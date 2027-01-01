@@ -29,7 +29,7 @@ from ..geometry.tangent import SO3TangentVector
 from ..geometry.units import degree
 from ..geometry.vector3d import vector3d, asVector3d
 from ..geometry.display import fields, framesLabel, numString
-from .funops import _antipodalPole, _rotatedFrame, _side, conv
+from .funops import _antipodalPole, _side, _turnedCentres, _turnedSide, conv
 from .harmonics import _so3PerDegree, deg2dim, degreeBlock, _sphericalY
 from .kernelfunctions import S2DeLaValleePoussinKernel, S2Kernel, SO3DeLaValleePoussinKernel, SO3Kernel, SO3vonMisesFisherKernel
 from .quadrature import folds
@@ -451,24 +451,21 @@ class SO3FunRBF(SO3Fun):
       SO3F = rotate(SO3F, rot)                # f(rot^-1 g), the specimen side turned
       SO3F = SO3F.rotate(rot, side='right')   # f(g rot^-1), the crystal side turned
 
-    A rotation that is no symmetry of the rotated side's group strips that group from its
-    frame, with a warning.
+    An orientation turns the function into its other frame. Where the rotated function does not
+    have the symmetry of the frame of that side, the group is stripped from the frame, with a
+    warning, and the equivalents of the centres become centres of their own.
 
     Input
       SO3F - SO3FunRBF
-      r - rotation, one
+      r - rotation or orientation, one
     Output
       SO3F - SO3FunRBF
     Keywords
       side - 'left' or 'right'
     See also
       SO3FunHarmonic.rotate, rotate"""
-    rot = rotation(r.data.reshape(4)) if not isinstance(r, orientation) else rotation(r)
-    if _side(side) == "left":
-      center = orientation._fromRotation((rot * rotation(self.center)).data, (self.CS, _rotatedFrame(self.SS, rot)), self.antipodal)
-    else:
-      center = orientation._fromRotation((rotation(self.center) * rot).data, (_rotatedFrame(self.CS, rot), self.SS), self.antipodal)
-    return SO3FunRBF(center, self.psi, self.weights, self.c0)
+    q, n, CS, SS, antipodal = _turnedCentres(self, self.center.data.reshape(-1, 4), r, side)
+    return SO3FunRBF(orientation._fromRotation(q, (CS, SS), antipodal), self.psi, np.tile(self.weights, n) / n, self.c0)
 
   def conv(self, psi):
     """the convolution with a kernel psi, again a kernel sum when psi is an SO(3) kernel, otherwise
@@ -757,22 +754,30 @@ class SO3FunCBF(SO3Fun):
       SO3F = rotate(SO3F, rot)                # f(rot^-1 g), the specimen side turned
       SO3F = SO3F.rotate(rot, side='right')   # f(g rot^-1), the crystal side turned
 
-    A rotation that is no symmetry of the rotated side's group strips that group from its
-    frame, with a warning.
+    An orientation turns the function into its other frame. Where the rotated function does not
+    have the symmetry of the frame of that side, the group is stripped from the frame, with a
+    warning, and the equivalents of the fibres become fibres of their own.
 
     Input
       SO3F - SO3FunCBF
-      r - rotation, one
+      r - rotation or orientation, one
     Output
       SO3F - SO3FunCBF
     Keywords
       side - 'left' or 'right'
     See also
       SO3FunHarmonic.rotate, rotate"""
-    rot = rotation(r.data.reshape(4)) if not isinstance(r, orientation) else rotation(r)
-    if _side(side) == "left":
-      return SO3FunCBF(vector3d(self.h.data, frame=self.CS), rot * self.r, self.weights, self.psi, _rotatedFrame(self.SS, rot))
-    return SO3FunCBF(vector3d((rot.inv() * self.h).data, frame=_rotatedFrame(self.CS, rot)), self.r, self.weights, self.psi, self.SS)
+    _, CS, SS, _, moves = _turnedSide(self, r, side)
+    n, h, v = len(moves), self.h.data, self.r.data
+    if side == "left":
+      h, v = np.tile(h, (n, 1)), (rotation(moves)[:, None] * self.r[None]).data.reshape(-1, 3)
+    else:
+      h, v = (rotation(qconj(moves))[:, None] * self.h[None]).data.reshape(-1, 3), np.tile(v, (n, 1))
+    w = np.tile(self.weights, n) / n
+    # without the inversion of a Laue group the fibre of -h is another one
+    if self._laue and not (CS.sym.isLaue or SS.sym.isLaue):
+      h, v, w = np.concatenate([h, -h]), np.concatenate([v, v]), np.concatenate([w, w]) / 2
+    return SO3FunCBF(vector3d(h, frame=CS), vector3d(v), w, self.psi, SS)
 
   # the pole figure of one crystal direction, from the harmonic expansion
   def _poleFigure(self, h, bandwidth=None):

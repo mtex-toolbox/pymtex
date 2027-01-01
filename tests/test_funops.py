@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from numpy import pi
 
-from mtex import (conv, crystalFrame, transformODF, unimodalODF, degree, deg2dim, degreeBlock, dot, grad, invRadon, laplace, Miller, norm, orientation, quadratureS2Grid, quadratureSO3Grid, radon, rotate, rotation, S1FejerKernel, S1FunHarmonic, S2DeLaValleePoussinKernel, S2FunHarmonic, SO3DeLaValleePoussinKernel, SO3FunHarmonic, SO3TangentVector, specimenFrame, vector3d, xvector, yvector, zvector)
+from mtex import (conv, crystalFrame, transformODF, unimodalODF, degree, deg2dim, degreeBlock, dot, grad, invRadon, laplace, Miller, norm, orientation, quadratureS2Grid, quadratureSO3Grid, radon, rotate, rotation, S1FejerKernel, S1FunHarmonic, S2DeLaValleePoussinKernel, S2FunHarmonic, SO3DeLaValleePoussinKernel, SO3FunBingham, SO3FunCBF, SO3FunHarmonic, SO3FunMLS, SO3FunRBF, SO3TangentVector, specimenFrame, vector3d, xvector, yvector, zvector)
 
 rng = np.random.default_rng(36)
 
@@ -50,10 +50,74 @@ def test_rotate_byAnOrientationMovesTheFrameOfTheRotatedSide():
   rs = rotation.rand(8, rng=rng)
   ss2 = specimenFrame("mmm")
   o = orientation(r, ss, ss2)
-  assert rotate(f, o).SS is ss2
+  assert rotate(f, o).SS is ss2.stripSym()
   assert relclose(rotate(f, o).eval(rs), rotate(f, r).eval(rs))
   with pytest.raises(ValueError):
     rotate(f, orientation(r, ss2, ss))
+
+
+# one function of every representation, its centres of no special symmetry
+def everyKind(cs, ss):
+  rbf = SO3FunRBF(orientation(rotation.rand(3, rng=rng), cs, ss), SO3DeLaValleePoussinKernel(halfwidth=20 * degree), [0.2, 0.3, 0.5], 0.1)
+  cbf = SO3FunCBF(vector3d(np.array([[1.0, 2, 3], [0, 0, 1]]), frame=cs), vector3d.rand(2, rng=rng), [0.3, 0.7], S2DeLaValleePoussinKernel(halfwidth=20 * degree), ss)
+  nodes = orientation(rotation.rand(300, rng=rng), cs, ss)
+  return {"RBF": rbf, "CBF": cbf, "Bingham": SO3FunBingham([20.0, 10, 5, 0], (rotation.rand(rng=rng) * rotation(np.eye(4))).data.T, cs, ss),
+          "MLS": SO3FunMLS(nodes, rbf.eval(nodes), degree=2, regularise=False, useSmoothDelta=False),
+          "harmonic": SO3FunHarmonic(rbf), "composition": rbf + cbf + SO3FunHarmonic(cbf)}
+
+
+KINDS = ["RBF", "CBF", "Bingham", "MLS", "harmonic", "composition"]
+# the groups of the side turned and of the frame an orientation leads to, None for a rotation, the
+# turn, and the group the result has
+TURNS = {"plain": ("432", None, "general", "1"), "element": ("432", None, "fourfold", "432"), "normaliser": ("222", None, "fourfold", "222"),
+         "Nishiyama-Wassermann": ("432", "432", "NW", "1"), "frame change": ("432", "432", "fourfold", "432"),
+         "to a subgroup": ("432", "4", "fourfold", "4"), "to a larger group": ("222", "432", "fourfold", "1"),
+         "without the inversion": ("m-3m", "432", "fourfold", "432")}
+
+
+@pytest.mark.filterwarnings("ignore:Rotating a function")
+@pytest.mark.parametrize("side", ["left", "right"])
+@pytest.mark.parametrize("turn", TURNS)
+@pytest.mark.parametrize("kind", KINDS)
+def test_rotate_ofEveryKindIsTheFunctionOfTheMovedArgument(kind, turn, side):
+  # the symmetry of the turned side stays where the rotated function has it, and where it does not
+  # the symmetric equivalents are not lost
+  old, new, name, left = TURNS[turn]
+  cs, other = crystalFrame(old, mineral="parent"), crystalFrame("1", mineral="other")
+  q = {"general": rotation.byAxisAngle(vector3d(1, 2, 3), 40 * degree), "fourfold": rotation.byAxisAngle(zvector, 90 * degree),
+       "NW": rotation(orientation.NishiyamaWassermann(crystalFrame("m-3m", mineral="g"), crystalFrame("m-3m", mineral="a")))}[name]
+  target = cs if new is None else crystalFrame(new, mineral="child")
+  r = q if new is None else orientation(q, cs, target) if side == "left" else orientation(q, target, cs)
+  f = everyKind(*((other, cs) if side == "left" else (cs, other)))[kind]
+  g = rotation.rand(20, rng=rng)
+  h = rotate(f, r, side)
+  frame, rest = (h.SS, h.CS) if side == "left" else (h.CS, h.SS)
+  assert frame is (target if left != "1" else target.stripSym()) and rest is other
+  assert relclose(h.eval(g), f.eval(q.inv() * g if side == "left" else g * q.inv()))
+
+
+@pytest.mark.filterwarnings("ignore:Rotating a function")
+@pytest.mark.parametrize("side", ["left", "right"])
+@pytest.mark.parametrize("kind", ["RBF", "Bingham", "MLS", "harmonic"])
+def test_rotate_keepsExchangeSymmetryForAnElementOfTheGroupOnly(kind, side):
+  # f(g r^-1) of an antipodal f is antipodal where it is f itself
+  cs = crystalFrame("222")
+  rbf = SO3FunRBF(orientation(rotation.rand(3, rng=rng), cs, cs, antipodal=True), SO3DeLaValleePoussinKernel(halfwidth=20 * degree))
+  if kind == "RBF":
+    f = rbf
+  elif kind == "Bingham":
+    f = SO3FunBingham([20.0, 10, 5, 0], (rotation.rand(rng=rng) * rotation(np.eye(4))).data.T, cs, cs, antipodal=True)
+  elif kind == "harmonic":
+    f = SO3FunHarmonic(rbf)
+  else:
+    o = orientation(rotation.rand(300, rng=rng), cs, cs, antipodal=True)
+    f = SO3FunMLS(o, rbf.eval(o), degree=2, regularise=False, useSmoothDelta=False)
+  g = rotation.rand(20, rng=rng)
+  for q, kept in ((rotation.byAxisAngle(vector3d(1, 2, 3), 40 * degree), False), (rotation.byAxisAngle(zvector, 90 * degree), False),
+                  (rotation.byAxisAngle(zvector, 180 * degree), True)):
+    h = rotate(f, q, side)
+    assert h.antipodal == kept
+    assert relclose(h.eval(g), f.eval(q.inv() * g if side == "left" else g * q.inv()))
 
 
 def test_rotate_onTheSphere():

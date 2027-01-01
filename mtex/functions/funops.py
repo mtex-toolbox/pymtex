@@ -10,8 +10,10 @@ import numpy as np
 from ..geometry.arguments import refuseFlags
 
 from ..geometry.orientation import orientation
+from ..geometry.kernels import qconj, qmul
 from ..geometry.quaternion import orthogonalTransform, quaternion, rotation
 from ..geometry.session import getMTEXpref
+from ..geometry.symreduce import _firstOfClusters
 from ..geometry.vector3d import vector3d, asVector3d
 from ..geometry.representations import quat2euler
 from .harmonics import _WignerD, deg2dim, degreeBlock, dim2deg, _s2Degrees, _s2PerDegree, _so3Degrees, _so3PerDegree, _sphericalY, wignerdDegrees
@@ -32,8 +34,10 @@ def _side(side):
 # ------------------------------------------------------------------ rotation
 # f'(R) = f(r^-1 R) moves the function with the specimen, fhat <- conj(D(r)) fhat (rows);
 # on the right f'(R) = f(R r^-1) moves it with the crystal, fhat <- fhat conj(D(r)) (columns).
-# A bare rotation keeps the frame when it normalises the group and strips it otherwise; an
-# orientation carries the new frame of the rotated side
+# The rotated side keeps the group of its frame, or takes that of the frame an orientation leads
+# to, only where the rotated function has it; otherwise the group is stripped. A centre, a node
+# or a fibre stands for all its symmetric equivalents, and those the new frame does not supply
+# become centres, nodes or fibres of their own (_turnedSide)
 
 
 # the Wigner-d matrices d_0(beta) .. d_L(beta), from the compiled table or the recursion
@@ -67,17 +71,17 @@ def _rotatedCoefficients(fhat, r, side):
   return out
 
 
-# does r map the group onto itself
-def _normalises(r, pg):
-  els = pg.rot.flatten()
-  moved = orthogonalTransform(r * els.rot * r.inv(), els.isImproper)
-  return all(moved[i] in pg for i in range(els.size))
+# does the group old hold every element of the group new taken to r e r^-1
+def _holds(old, new, r):
+  els = new.rot.flatten()
+  return orthogonalTransform(r * els.rot * r.inv(), els.isImproper) in old
 
 
-# the frame of the side a rotation turns: kept when the rotation normalises its group, else
-# stripped of the group, with MATLAB's warning naming that side
-def _rotatedFrame(fr, r):
-  if _normalises(r, fr.sym):
+# the frame fr of the side a rotation turns: kept when the rotation takes its group into that of
+# the function there, by default fr's own, else stripped of the group, with MATLAB's warning
+# naming that side
+def _rotatedFrame(fr, r, old=None):
+  if _holds((fr if old is None else old).sym, fr.sym, r):
     return fr
   import warnings
   from ..geometry.frames import crystalFrame
@@ -94,24 +98,57 @@ def _oneRotation(r):
   return rotation(r.data.reshape(4))
 
 
+# one element of every coset H s (from the left) or s H (from the right) of the subgroup H in G,
+# the one of the smallest angle
+def _cosets(G, H, side):
+  G = G[np.argsort(-np.abs(G[:, 0]), kind="stable")]
+  P = qmul(H[:, None], G[None]) if side == "left" else qmul(G[None], H[:, None])
+  return G[_firstOfClusters(np.max(np.abs(P @ G.T), axis=0) > 1 - 1e-4)]
+
+
+# what turning one side of an SO(3) function by r, a rotation or an orientation into another
+# frame, leaves of its symmetry:
+#   rot        the rotation
+#   CS, SS     the frames afterwards
+#   antipodal  exchange symmetry, which only an element of the group leaves
+#   moves      the rotations taking a centre c of f to those of the result, m c from the left and
+#              c m from the right, each with an equal share of its weight: rot alone where the
+#              symmetry is kept, else rot s or s rot over the cosets of what is left of the group
+def _turnedSide(f, r, side):
+  left = _side(side) == "left"
+  old = new = f.SS if left else f.CS
+  if isinstance(r, orientation):
+    start, new = (r.CS, r.SS) if left else (r.SS, r.CS)
+    if start is not old:
+      raise ValueError("a left rotation maps out of the specimen frame of the function" if left
+                       else "a right rotation maps into the crystal frame of the function")
+    r = rotation(r)
+  rot = _oneRotation(r)
+  # an element of the new group turns the argument of f by back e back^-1
+  back = rot.inv() if left else rot
+  frame = _rotatedFrame(new, back, old)
+  G, H = (fr.sym.properGroup().rotations().data.reshape(-1, 4) for fr in (old, frame))
+  s = _cosets(G, qmul(qmul(back.data, H), qconj(back.data)), side)
+  antipodal = bool(f.antipodal and frame is old and rot in old.sym.properGroup())
+  return rot, *((f.CS, frame) if left else (frame, f.SS)), antipodal, qmul(rot.data, s) if left else qmul(s, rot.data)
+
+
+# the centres q of a function of one side turned, (N, 4) quaternions: those of the result, n of
+# them for each in n runs of the list, and the frames and the exchange symmetry they live in; the
+# inverses of the centres join them where exchange symmetry is lost
+def _turnedCentres(f, q, r, side):
+  _, CS, SS, antipodal, moves = _turnedSide(f, r, side)
+  lost = f.antipodal and not antipodal
+  q = np.concatenate([q, qconj(q)]) if lost else q
+  q = qmul(moves[:, None], q[None]) if side == "left" else qmul(q[None], moves[:, None])
+  return q.reshape(-1, 4), len(moves) * (2 if lost else 1), CS, SS, antipodal
+
+
 # an SO(3) function turned from the left (the specimen side) or the right (the crystal side); an
 # orientation turns it into the other frame of the orientation
 def _rotateSO3(f, r, side):
-  if isinstance(r, orientation):
-    o = r
-    rot = _oneRotation(rotation(o))
-    if side == "left":
-      if o.CS is not f.SS:
-        raise ValueError("a left rotation maps out of the specimen frame of the function")
-      return SO3FunHarmonic(_rotatedCoefficients(f._fhat, rot, "left"), f.CS, o.SS, real=f.isReal, symmetrise=False, _internal=True)
-    if o.SS is not f.CS:
-      raise ValueError("a right rotation maps into the crystal frame of the function")
-    return SO3FunHarmonic(_rotatedCoefficients(f._fhat, rot, "right"), o.CS, f.SS, real=f.isReal, symmetrise=False, _internal=True)
-  rot = _oneRotation(r)
-  fhat = _rotatedCoefficients(f._fhat, rot, side)
-  CS = _rotatedFrame(f.CS, rot) if side == "right" else f.CS
-  SS = _rotatedFrame(f.SS, rot) if side == "left" else f.SS
-  return SO3FunHarmonic(fhat, CS, SS, real=f.isReal, antipodal=f.antipodal and CS is SS, symmetrise=False, _internal=True)
+  rot, CS, SS, antipodal, _ = _turnedSide(f, r, side)
+  return SO3FunHarmonic(_rotatedCoefficients(f._fhat, rot, side), CS, SS, real=f.isReal, antipodal=antipodal, symmetrise=False, _internal=True)
 
 
 # on the sphere f'(v) = f(r^-1 v), fhat_l <- D_l(r) fhat_l
@@ -167,7 +204,6 @@ def transformODF(odfP, p2c, vSel=None):
     vSel - an SO3Fun over the parent orientations, the variant selection
   See also
     orientation.variants, calcParent2Child, unimodalODF"""
-  from ..geometry.quaternion import qmul
   PV = p2c.variants(parent=True).data.reshape(-1, 4)
 
   def f(cori):
