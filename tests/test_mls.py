@@ -211,6 +211,30 @@ def test_MLS_voronoiCellsFillTheRegion():
   assert np.isclose(S2FunMLS(v, v.x)._cells().sum(), 4 * np.pi) and np.isclose(f._cells().sum(), 2 * np.pi ** 2 / (2 * 24 * 4), rtol=0.01)
 
 
+# nodes that coincide under a symmetry given to the function afterwards share the cell they have in common
+def test_MLS_voronoiCellsOfNodesASymmetryMakesCoincide():
+  o = rotation.rand(200, rng=np.random.default_rng(5))
+  copies = (o[None] * cs.sym.rotations().flatten()[:, None]).flatten()
+  f = SO3FunMLS(orientation(copies, cs.stripSym(), ss), np.zeros(copies.size), degree=2)
+  f.CS = cs
+  one = SO3FunMLS(orientation(o, cs, ss), np.zeros(200), degree=2)._cells()
+  assert np.allclose(f._cells().reshape(-1, 200), one / cs.numSym(), rtol=1e-6)
+  g = S2FunMLS(vector3d(np.concatenate([v.data, -v.data])), np.tile(v.x, 2))
+  g.antipodal = True
+  assert np.isclose(g._cells().sum(), 2 * np.pi) and np.allclose(*g._cells().reshape(2, -1))
+
+
+# the cells turn with the nodes
+def test_MLS_voronoiCellsOfTurnedNodes():
+  rng = np.random.default_rng(1)
+  u = vector3d.rand(20000, rng=rng)
+  f = S2FunMLS(u, u.x)
+  g = f
+  for r in rotation.rand(5, rng=rng):
+    g = g.rotate(r)
+    assert np.allclose(g._cells(), f._cells(), rtol=1e-6)
+
+
 # the distances that describe the nodes
 def test_MLS_distances():
   grid = equispacedS2Grid(resolution=5 * degree)
