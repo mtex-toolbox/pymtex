@@ -48,6 +48,7 @@ CONDITION_MAX = 1e10      # of the block C, a ridge keeps it there
 CANDIDATE_TOL = 1e-4      # the relative weight from which a node left out counts
 CENTRE_COST = 512         # a fit in the units of _overRows, products of four numbers
 PLANES = 128              # the planes a cell keeps, with room for those cut off again
+SAME_POINT = 1e-12        # points of the sphere this close are one up to rounding and share their Voronoi cell
 CROWD = 32                # times k points in the ball that holds the k-th, and the k-d tree is faster
 
 
@@ -532,9 +533,9 @@ def _nthLoop(C, k, guess, reach, P, start, low, side, nc, out):
       out[i] = math.acos(max(min(_kthLargest(zs, n, k), 1.0), -1.0)) if n >= k else np.nan
 
 
-# the areas of the Voronoi cells of the centres on the sphere, themselves points; NaN for a cell that points
-# beyond the reach may still cut, or that reaches beyond the half sphere around its centre. Its corners
-# are those of a polygon in the tangent plane, cut by the bisectors in turn
+# the areas of the Voronoi cells of the centres on the sphere, themselves points, coinciding points with equal
+# shares of one cell; NaN for a cell that points beyond the reach may still cut, or that reaches beyond the half
+# sphere around its centre. Its corners are those of a polygon in the tangent plane, cut by the bisectors in turn
 def _areasLoop(C, guess, reach, P, start, low, side, nc, out):
   M = P.shape[1]
   at, zs = np.empty(M, dtype=np.int64), np.empty(M)
@@ -542,7 +543,7 @@ def _areasLoop(C, guess, reach, P, start, low, side, nc, out):
   for i in range(C.shape[0]):
     x[0], x[1], x[2], x[3] = 100.0, -100.0, -100.0, 100.0
     y[0], y[1], y[2], y[3] = 100.0, 100.0, -100.0, -100.0
-    count, c, r, inner = 4, C[i], min(guess, reach), 2.0
+    count, same, c, r, inner = 4, 0, C[i], min(guess, reach), 2.0
     s = 1.0 if c[2] >= 0 else -1.0
     a = -1.0 / (s + c[2])
     b = c[0] * c[1] * a
@@ -550,12 +551,16 @@ def _areasLoop(C, guess, reach, P, start, low, side, nc, out):
       n = _collect(c, r, P, start, low, side, nc, at, zs, M)
       for j in range(n):
         z = zs[j]
-        if z >= inner or z > 1 - 1e-15:
+        if z >= inner:
           continue
         p0, p1, p2 = P[0, at[j]], P[1, at[j]], P[2, at[j]]
         a0 = (1.0 + s * c[0] * c[0] * a) * p0 + s * b * p1 - s * c[0] * p2
         a1 = b * p0 + (s + c[1] * c[1] * a) * p1 - c[1] * p2
-        h = (a0 * a0 + a1 * a1) / (1 + z)
+        square = a0 * a0 + a1 * a1
+        if square < SAME_POINT ** 2 and z > 0:
+          same += 1
+          continue
+        h = square / (1 + z)
         worst = 0.0
         for t in range(count):
           worst = max(worst, a0 * x[t] + a1 * y[t] - h)
@@ -593,60 +598,75 @@ def _areasLoop(C, guess, reach, P, start, low, side, nc, out):
       g = 1 / math.sqrt(1 + x[t] * x[t] + y[t] * y[t])
       area += math.atan2((x[k] * y[t] - y[k] * x[t]) * f * g, 1 + f + g + (1 + x[k] * x[t] + y[k] * y[t]) * f * g)
       k, f = t, g
-    out[i] = 2 * abs(area)
+    out[i] = 2 * abs(area) / max(same, 1)
 
 
 # the Voronoi cell of c in the tangent space, where the point at u = c + y is on the side of c of the great sphere
-# between c and p for x y <= 1 - z. Every corner lies on three planes, tri holds them anticlockwise, so an
-# edge of the cell is the pair of planes two corners share, in opposite directions
-def _cut(a0, a1, a2, h, m, count, tri, y, A, B, edge, stamp):
+# between c and p for x y <= 1 - z, cut by one more plane. Every corner y lies on three planes, tri holds them
+# anticlockwise, so an edge of the cell is the pair of planes two corners share, in opposite directions, and
+# edge[p, q] is the corner that has it in this one. Minus one where rounding decides which corners are cut off
+# and what stays is no polytope
+def _cut(a0, a1, a2, h, m, count, tri, y, over, edge, after):
   worst = 0.0
   for t in range(count):
-    worst = max(worst, a0 * y[0, t] + a1 * y[1, t] + a2 * y[2, t] - h)
+    over[t] = a0 * y[0, t] + a1 * y[1, t] + a2 * y[2, t] - h
+    worst = max(worst, over[t])
   if worst <= 0:
     return count
-  A[m, 0], A[m, 1], A[m, 2], B[m] = a0, a1, a2, h
-  # the corners cut off to the end, their edges marked
+  # the corners cut off to the end
   kept, end = 0, count
   while kept < end:
-    if a0 * y[0, kept] + a1 * y[1, kept] + a2 * y[2, kept] <= h:
+    if over[kept] <= 0:
       kept += 1
       continue
     end -= 1
+    over[kept], over[end] = over[end], over[kept]
     for v in range(3):
       y[v, kept], y[v, end] = y[v, end], y[v, kept]
       tri[v, kept], tri[v, end] = tri[v, end], tri[v, kept]
     for v in range(3):
-      edge[tri[v, end], tri[(v + 1) % 3, end]] = stamp
-  # a new corner on every edge between one cut off and one that stays
+      edge[tri[v, kept], tri[(v + 1) % 3, kept]] = kept
+      edge[tri[v, end], tri[(v + 1) % 3, end]] = end
+  # a new corner on every edge between one cut off and one that stays, which is as exact as the two are, however
+  # small the angle between the planes
   new = count
   for t in range(kept, count):
     for v in range(3):
       p, q = tri[v, t], tri[(v + 1) % 3, t]
-      if edge[q, p] != stamp:
+      o = edge[q, p]
+      if o < kept:
+        f = over[t] / (over[t] - over[o])
+        for k in range(3):
+          y[k, new] = y[k, t] + f * (y[k, o] - y[k, t])
         tri[0, new], tri[1, new], tri[2, new] = p, q, m
+        after[p] = q
         new += 1
+  # they go once around the new face
+  if new == count:
+    return -1
+  p, steps = after[tri[0, count]], 1
+  while p != tri[0, count] and steps < new - count:
+    p, steps = after[p], steps + 1
+  if p != tri[0, count] or steps != new - count:
+    return -1
   for t in range(count, new):
-    p, q = tri[0, t], tri[1, t]
-    n0, n1, n2 = A[p, 1] * A[q, 2] - A[p, 2] * A[q, 1], A[p, 2] * A[q, 0] - A[p, 0] * A[q, 2], A[p, 0] * A[q, 1] - A[p, 1] * A[q, 0]
-    d0, d1, d2 = B[p] * A[q, 0] - B[q] * A[p, 0], B[p] * A[q, 1] - B[q] * A[p, 1], B[p] * A[q, 2] - B[q] * A[p, 2]
-    s = 1 / (a0 * n0 + a1 * n1 + a2 * n2)
-    k = kept + t - count
-    y[0, k] = (h * n0 + d1 * a2 - d2 * a1) * s
-    y[1, k] = (h * n1 + d2 * a0 - d0 * a2) * s
-    y[2, k] = (h * n2 + d0 * a1 - d1 * a0) * s
-    tri[0, k], tri[1, k], tri[2, k] = p, q, m
+    p, q, k = tri[0, t], tri[1, t], kept + t - count
+    for v in range(3):
+      y[v, k], tri[v, k] = y[v, t], tri[v, t]
+    edge[p, q] = edge[q, m] = edge[m, p] = k
   return kept + new - count
 
 
 # the volumes of the Voronoi cells of the centres, themselves points, in the logarithmic coordinates of their
-# tangent spaces; NaN for a cell that points beyond the reach may still cut
+# tangent spaces, coinciding points with equal shares of one cell; NaN for a cell that points beyond the reach
+# may still cut, minus one for a cell of too many planes or too close to degenerate
 def _volumesLoop(C, guess, reach, P, start, low, side, nc, out):
   M = P.shape[1]
   at, zs, x = np.empty(M, dtype=np.int64), np.empty(M), np.empty((3, 0))
-  y, tri = np.empty((3, 4 * PLANES)), np.empty((3, 4 * PLANES), dtype=np.int64)
-  A, B, edge, stamp = np.empty((PLANES, 3)), np.empty(PLANES), np.zeros((PLANES, PLANES), dtype=np.int64), 0
-  number = np.empty(PLANES, dtype=np.int64)
+  # m planes have less than 2 m corners and 3 m edges, each with room for a new corner
+  y, tri, over = np.empty((3, 5 * PLANES)), np.empty((3, 5 * PLANES), dtype=np.int64), np.empty(5 * PLANES)
+  A, B, edge = np.empty((PLANES, 3)), np.empty(PLANES), np.zeros((PLANES, PLANES), dtype=np.int64)
+  number, after = np.empty(PLANES, dtype=np.int64), np.zeros(PLANES, dtype=np.int64)
   for i in range(C.shape[0]):
     # a cube that holds almost all of the half sphere
     m = 6
@@ -660,7 +680,8 @@ def _volumesLoop(C, guess, reach, P, start, low, side, nc, out):
       tri[0, k], tri[1, k], tri[2, k] = e[turn], e[1 - turn], e[2]
       for v in range(3):
         y[v, k] = B[0] * (1 - 2 * (k >> v & 1))
-    count = 8
+        edge[tri[v, k], tri[(v + 1) % 3, k]] = k
+    count, same = 8, 0
     c, r, inner = C[i], min(guess, reach), 2.0
     while True:
       n = _collect(c, r, P, start, low, side, nc, at, zs, M)
@@ -669,12 +690,16 @@ def _volumesLoop(C, guess, reach, P, start, low, side, nc, out):
       for turn in range(2 * n):
         j = turn % n
         z = zs[j]
-        if z >= inner or z > 1 - 1e-15 or (z >= half) != (turn < n):
+        if z >= inner or (z >= half) != (turn < n):
           continue
         p0, p1, p2, p3 = P[0, at[j]], P[1, at[j]], P[2, at[j]], P[3, at[j]]
         a0 = -c[1] * p0 + c[0] * p1 + c[3] * p2 - c[2] * p3
         a1 = -c[2] * p0 - c[3] * p1 + c[0] * p2 + c[1] * p3
         a2 = -c[3] * p0 + c[2] * p1 - c[1] * p2 + c[0] * p3
+        square = a0 * a0 + a1 * a1 + a2 * a2
+        if square < SAME_POINT ** 2 and z > 0:
+          same += 1
+          continue
         if m == PLANES:
           # the planes no corner lies on any more make room
           for t in range(PLANES):
@@ -692,14 +717,22 @@ def _volumesLoop(C, guess, reach, P, start, low, side, nc, out):
           for t in range(count):
             for v in range(3):
               tri[v, t] = number[tri[v, t]]
+            for v in range(3):
+              edge[tri[v, t], tri[(v + 1) % 3, t]] = t
           if m == PLANES:
-            continue
+            count = -1
+            break
         # planes moved by next to nothing never meet four in a corner
-        h = (a0 * a0 + a1 * a1 + a2 * a2) / (1 + z) * (1 + 1e-8 * ((at[j] * 2654435761 % 4294967296) / 4294967296))
-        stamp += 1
-        before = count
-        count = _cut(a0, a1, a2, h, m, count, tri, y, A, B, edge, stamp)
-        m += count != before or tri[2, count - 1] == m
+        h = square / (1 + z) * (1 + 1e-8 * ((at[j] * 2654435761 % 4294967296) / 4294967296))
+        count = _cut(a0, a1, a2, h, m, count, tri, y, over, edge, after)
+        if count < 0:
+          break
+        # the last corner is a new one if it cuts
+        if tri[2, count - 1] == m:
+          A[m, 0], A[m, 1], A[m, 2], B[m] = a0, a1, a2, h
+          m += 1
+      if count < 0:
+        break
       # points farther than twice the farthest corner do not cut
       far = 0.0
       for t in range(count):
@@ -708,6 +741,9 @@ def _volumesLoop(C, guess, reach, P, start, low, side, nc, out):
       if far <= r or r >= reach:
         break
       inner, r = math.cos(r) + 1e-15, min(far, 1.5 * r, reach)
+    if count < 0:
+      out[i] = -1.0
+      continue
     if far > r and reach < math.pi:
       out[i] = np.nan
       continue
@@ -718,7 +754,6 @@ def _volumesLoop(C, guess, reach, P, start, low, side, nc, out):
       s = math.atan(s) / s
       for v in range(3):
         y[v, t] *= s
-        edge[tri[v, t], tri[(v + 1) % 3, t]] = -t
     for t in range(m):
       s = math.sqrt(A[t, 0] * A[t, 0] + A[t, 1] * A[t, 1] + A[t, 2] * A[t, 2])
       s = math.atan(B[t] / s) / s
@@ -728,12 +763,12 @@ def _volumesLoop(C, guess, reach, P, start, low, side, nc, out):
     for t in range(count):
       for v in range(3):
         p, q = tri[v, t], tri[(v + 1) % 3, t]
-        o = -edge[q, p]
+        o = edge[q, p]
         if o > t:
           volume += ((A[p, 0] - A[q, 0]) * (y[1, t] * y[2, o] - y[2, t] * y[1, o])
                      + (A[p, 1] - A[q, 1]) * (y[2, t] * y[0, o] - y[0, t] * y[2, o])
                      + (A[p, 2] - A[q, 2]) * (y[0, t] * y[1, o] - y[1, t] * y[0, o]))
-    out[i] = abs(volume) / 6
+    out[i] = abs(volume) / (6 * max(same, 1))
 
 
 # the points of a cell one after the other, by counting: their order and where the cells start
@@ -854,6 +889,15 @@ def orbit(q, L, R, exchange, reach):
 
 
 # ------------------------------------------------------------------ the points
+# Qhull's hull, of points moved by next to nothing where it takes them for degenerate
+def _convexHull(points):
+  from scipy.spatial import ConvexHull, QhullError
+  try:
+    return ConvexHull(points)
+  except QhullError:
+    return ConvexHull(points, qhull_options="QJ")
+
+
 class Cloud:
   """points on the unit sphere of R^3 or R^4 sorted into cells of the side given on their last three axes,
   for the search of all within an angle; who holds the index of the node each of them is an image of"""
@@ -905,29 +949,36 @@ class Cloud:
 
 
   def volumes(self, C, guess, reach):
-    """the volumes of the Voronoi cells of the centres, themselves points, on the sphere of R^3 the areas; NaN for
-    the cells the points within the reach do not determine"""
-    out = np.full(len(C), np.nan)
+    """the volumes of the Voronoi cells of the centres, themselves points, on the sphere of R^3 the areas, coinciding
+    points with equal shares of one cell; NaN for the cells the points within the reach do not determine"""
+    out = np.full(len(C), np.nan if C.shape[1] == 3 else -1.0)
     if backend() == "numba":
       _overCentres(_areasLoop if C.shape[1] == 3 else _volumesLoop, len(C), lambda loop, i: loop(C[i], guess, reach, self.P, *self.cells, out[i]))
-    if backend() == "numba" or C.shape[1] == 3:
-      return out
-    from scipy.spatial import ConvexHull
-    for i, c in enumerate(C):
-      r, far = min(guess, reach), np.inf
-      while far > r and r < reach or far == np.inf:
-        r = min(r if far == np.inf else 1.5 * r, reach)
-        p = self.P[:, self.within(c, r)].T
-        x, z = p @ tangentBasis(c).T, p @ c
-        away = z < 1 - 1e-15
-        x, h = np.vstack([x[away], np.eye(3), -np.eye(3)]), np.concatenate([1 - z[away], np.full(6, 100.0)])
-        # the corners of a cell are the facets of the hull of its planes
-        facets = ConvexHull(x / h[:, None]).equations
-        y = -facets[:, :3] / facets[:, 3:]
-        s = np.linalg.norm(y, axis=1)
-        far = 2 * np.arctan(s.max())
-      out[i] = np.nan if far > r and reach < np.pi else ConvexHull(y * (np.arctan(s) / s)[:, None]).volume
+    # the cells the loop leaves, or without it all of them
+    for i in np.nonzero(out == -1)[0]:
+      out[i] = self._volume(C[i], guess, reach)
     return out
+
+  # the volume of one cell, by Qhull
+  def _volume(self, c, guess, reach):
+    from scipy.spatial import cKDTree
+    r, far = min(guess, reach), np.inf
+    while far > r and r < reach or far == np.inf:
+      r = min(r if far == np.inf else 1.5 * r, reach)
+      p = self.P[:, self.within(c, r)].T
+      x, z = p @ tangentBasis(c).T, p @ c
+      square = np.sum(x ** 2, axis=1)
+      away = (square >= SAME_POINT ** 2) | (z < 0)
+      same = np.sum(~away)
+      # one point for all that coincide
+      away[cKDTree(p).query_pairs(SAME_POINT, output_type="ndarray")[:, 1]] = False
+      x, h = np.vstack([x[away], np.eye(3), -np.eye(3)]), np.concatenate([square[away] / (1 + z[away]), np.full(6, 100.0)])
+      # the corners of a cell are the facets of the hull of its planes
+      facets = _convexHull(x / h[:, None]).equations
+      y = -facets[:, :3] / facets[:, 3:]
+      s = np.linalg.norm(y, axis=1)
+      far = 2 * np.arctan(s.max())
+    return np.nan if far > r and reach < np.pi else _convexHull(y * (np.arctan(s) / s)[:, None]).volume / max(same, 1)
 
 
 def localFits(cloud, C, rho, W, F, w, L, *, tangent=False, limits=None, cap=None, need=1):

@@ -4,6 +4,7 @@ from scipy.spatial import cKDTree
 
 from mtex import crystalFrame, getMTEXpref, setMTEXpref, specimenFrame
 from mtex.functions import mlskernels as K
+from mtex.geometry.kernels import qmul
 from mtex.geometry.symreduce import functionGroups
 
 rng = np.random.default_rng(7)
@@ -94,6 +95,45 @@ def test_Cloud_volumesOfALattice():
   P /= np.linalg.norm(P, axis=1)[:, None]
   inner = np.abs(x).max(axis=1) < 0.045
   assert np.allclose(K.Cloud(P, np.arange(len(P)), 0.01).volumes(P[inner], 0.02, np.pi), 1e-6, rtol=0.02)
+
+
+# a centre that is its own point up to rounding keeps its whole cell, and the symmetric copies of a node have one volume
+@pytest.mark.parametrize("D", [3, 4])
+def test_Cloud_volumesOfCentresOffByRounding(D):
+  P, rng = _onSphere(300, D), np.random.default_rng(1)
+  if D == 4:
+    G = crystalFrame("432").sym.rotations().data.reshape(-1, 1, 4)
+    P = qmul(np.concatenate([G, -G]), P).reshape(-1, 4)
+  cloud, C = K.Cloud(P, np.arange(len(P)), 0.1), P + 2e-15 * rng.standard_normal(P.shape)
+  V = cloud.volumes(P, 0.3, np.pi)
+  assert np.allclose(cloud.volumes(C, 0.3, np.pi), V, rtol=1e-6) and np.allclose(V.reshape(-1, 300), V[:300], rtol=1e-6)
+  if D == 4:
+    one, two = _both(lambda: cloud.volumes(C[::300], 0.3, np.pi))
+    assert np.allclose(one, two, rtol=0.01)
+
+
+# coinciding points share the cell of one of them, equally where they differ by rounding only, and the loop
+# and Qhull agree on how
+@pytest.mark.parametrize("spread", [0, 1e-15, 1e-10, 1e-7])
+def test_Cloud_volumesOfCoincidingPoints(spread):
+  P, rng = _onSphere(1000, 4), np.random.default_rng(2)
+  Q = np.tile(P, (12, 1)) + spread * rng.standard_normal((12000, 4))
+  Q /= np.linalg.norm(Q, axis=1)[:, None]
+  V = K.Cloud(P, np.arange(1000), 0.1).volumes(P, 0.3, np.pi)
+  cloud = K.Cloud(Q, np.arange(12000), 0.1)
+  W = cloud.volumes(Q, 0.3, np.pi).reshape(12, 1000)
+  assert np.allclose(W.sum(axis=0), V, rtol=0.02 if spread > 1e-12 else 1e-6) and (spread > 1e-12 or np.allclose(W, V / 12, rtol=1e-6))
+  one, two = _both(lambda: cloud.volumes(Q[:20], 0.3, np.pi))
+  assert np.allclose(one, two, rtol=0.01, atol=1e-3 * V.min())
+
+
+# a cell with more faces than the loop keeps
+def test_Cloud_volumesOfACellOfManyFaces():
+  x = 0.05 * _onSphere(400, 3)
+  P = np.vstack([[1, 0, 0, 0], np.column_stack([np.ones(400), x])])
+  P /= np.linalg.norm(P, axis=1)[:, None]
+  V = K.Cloud(P, np.arange(401), 0.05).volumes(P[:1], 0.2, np.pi)
+  assert np.allclose(V, 4 / 3 * np.pi * 0.025 ** 3, rtol=0.03)
 
 
 # the images of rotations under both groups, those a symmetry leaves as they are once
