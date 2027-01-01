@@ -714,7 +714,20 @@ class S2FunHarmonic(S2Fun, harmonicArithmetic):
     return self.__mul__(other)
 
   def rotate(self, rot):
-    """the function rotated, f(rot^-1 v); rot * f is the same"""
+    """the function rotated, f(rot^-1 v); rot * f is the same
+
+      sF = sF.rotate(rot)
+
+    An orientation takes the function from its crystal frame into its specimen frame. Where the
+    rotated function does not have the symmetry of its frame the group is stripped from the
+    frame, with a warning.
+
+    Input
+      rot - rotation or orientation, one
+    Output
+      sF - S2FunHarmonic
+    See also
+      SO3FunHarmonic.rotate, rotate"""
     from .funops import _rotateS2
     return _rotateS2(self, rot)
 

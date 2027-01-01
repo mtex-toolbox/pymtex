@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from numpy import pi
 
-from mtex import (conv, crystalFrame, transformODF, unimodalODF, degree, deg2dim, degreeBlock, dot, grad, invRadon, laplace, Miller, norm, orientation, quadratureS2Grid, quadratureSO3Grid, radon, rotate, rotation, S1FejerKernel, S1FunHarmonic, S2DeLaValleePoussinKernel, S2FunHarmonic, SO3DeLaValleePoussinKernel, SO3FunBingham, SO3FunCBF, SO3FunHarmonic, SO3FunMLS, SO3FunRBF, SO3TangentVector, specimenFrame, vector3d, xvector, yvector, zvector)
+from mtex import (conv, crystalFrame, transformODF, unimodalODF, degree, deg2dim, degreeBlock, dot, grad, invRadon, laplace, Miller, norm, orientation, quadratureS2Grid, quadratureSO3Grid, radon, rotate, rotation, S1FejerKernel, S1FunHarmonic, S2DeLaValleePoussinKernel, S2FunHarmonic, SO3DeLaValleePoussinKernel, SO3FunBingham, SO3FunCBF, SO3FunHarmonic, SO3FunMLS, SO3FunRBF, SO3TangentVector, S2FunBingham, S2FunHandle, S2FunMLS, specimenFrame, vector3d, xvector, yvector, zvector)
 
 rng = np.random.default_rng(36)
 
@@ -75,6 +75,18 @@ TURNS = {"plain": ("432", None, "general", "1"), "element": ("432", None, "fourf
          "without the inversion": ("m-3m", "432", "fourfold", "432")}
 
 
+# the frame of the side turned, the rotation, what the function is turned by, the rotation or the
+# orientation into the new frame, and the frame of the result; on the sphere the turn from the left
+def turnBy(turn, side="left"):
+  old, new, name, left = TURNS[turn]
+  cs = crystalFrame(old, mineral="parent")
+  q = {"general": rotation.byAxisAngle(vector3d(1, 2, 3), 40 * degree), "fourfold": rotation.byAxisAngle(zvector, 90 * degree),
+       "NW": rotation(orientation.NishiyamaWassermann(crystalFrame("m-3m", mineral="g"), crystalFrame("m-3m", mineral="a")))}[name]
+  target = cs if new is None else crystalFrame(new, mineral="child")
+  r = q if new is None else orientation(q, cs, target) if side == "left" else orientation(q, target, cs)
+  return cs, q, r, target if left != "1" else target.stripSym()
+
+
 @pytest.mark.filterwarnings("ignore:Rotating a function")
 @pytest.mark.parametrize("side", ["left", "right"])
 @pytest.mark.parametrize("turn", TURNS)
@@ -82,17 +94,12 @@ TURNS = {"plain": ("432", None, "general", "1"), "element": ("432", None, "fourf
 def test_rotate_ofEveryKindIsTheFunctionOfTheMovedArgument(kind, turn, side):
   # the symmetry of the turned side stays where the rotated function has it, and where it does not
   # the symmetric equivalents are not lost
-  old, new, name, left = TURNS[turn]
-  cs, other = crystalFrame(old, mineral="parent"), crystalFrame("1", mineral="other")
-  q = {"general": rotation.byAxisAngle(vector3d(1, 2, 3), 40 * degree), "fourfold": rotation.byAxisAngle(zvector, 90 * degree),
-       "NW": rotation(orientation.NishiyamaWassermann(crystalFrame("m-3m", mineral="g"), crystalFrame("m-3m", mineral="a")))}[name]
-  target = cs if new is None else crystalFrame(new, mineral="child")
-  r = q if new is None else orientation(q, cs, target) if side == "left" else orientation(q, target, cs)
+  (cs, q, r, turned), other = turnBy(turn, side), crystalFrame("1", mineral="other")
   f = everyKind(*((other, cs) if side == "left" else (cs, other)))[kind]
   g = rotation.rand(20, rng=rng)
   h = rotate(f, r, side)
   frame, rest = (h.SS, h.CS) if side == "left" else (h.CS, h.SS)
-  assert frame is (target if left != "1" else target.stripSym()) and rest is other
+  assert frame is turned and rest is other
   assert relclose(h.eval(g), f.eval(q.inv() * g if side == "left" else g * q.inv()))
 
 
@@ -130,6 +137,33 @@ def test_rotate_onTheSphere():
   e = cs.sym.rotations().flatten()[1]
   assert rotate(s2, e).isclose(s2) and rotate(s2, e).frame is cs
   assert rotate(s2, r).frame is cs.stripSym()
+
+
+@pytest.mark.filterwarnings("ignore:Rotating a function")
+@pytest.mark.parametrize("turn", TURNS)
+@pytest.mark.parametrize("kind", ["harmonic", "handle", "MLS", "Bingham"])
+def test_rotate_ofEveryKindOnTheSphereIsTheFunctionOfTheMovedArgument(kind, turn):
+  # the symmetry of the frame stays where the rotated function has it, and where it does not the
+  # symmetric equivalents are not lost
+  cs, q, r, turned = turnBy(turn)
+  f = S2FunHarmonic(randomCoefficients(36), cs, real=True)
+  if kind == "handle":
+    f = S2FunHandle(f, bandwidth=5)
+  elif kind == "MLS":
+    nodes = vector3d(vector3d.rand(300, rng=rng).data, frame=cs)
+    f = S2FunMLS(nodes, f.eval(nodes), degree=2, regularise=False, useSmoothDelta=False)
+  elif kind == "Bingham":
+    f = S2FunBingham([-20.0, -7, 0], rotation.rand(rng=rng).matrix().reshape(3, 3), cs)
+  vs, h = vector3d.rand(20, rng=rng), rotate(f, r)
+  assert h.frame is turned
+  assert relclose(h.eval(vs), f.eval(q.inv() * vs))
+
+
+def test_rotate_ofAFunctionWithoutAFrameClaimsNoSymmetry():
+  # an orientation takes it into its specimen frame, whose group nothing says it has
+  s, ss = S2FunHarmonic(randomCoefficients(36), real=True), specimenFrame("222")
+  with pytest.warns(UserWarning, match="specimen symmetry"):
+    assert rotate(s, orientation(rotation.rand(rng=rng), crystalFrame("1"), ss)).frame is ss.stripSym()
 
 
 # a random function under 4/mmm and 222, and the quadrature of degree 8 to check integrals over SO(3)

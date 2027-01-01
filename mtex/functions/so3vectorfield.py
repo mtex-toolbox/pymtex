@@ -33,7 +33,7 @@ from ..geometry.tangent import SO3TangentVector
 from ..geometry.units import degree
 from ..geometry.vector3d import vector3d, xvector, yvector, zvector, asVector3d
 from ..geometry.display import framesLabel
-from .funops import _rotatedCoefficients, _rotatedFrame
+from .funops import _rotatedCoefficients, _turnedSide
 from .harmonics import _so3Degrees, _so3PerDegree, mtexCoefficientsSO3, _WignerD, deg2dim, degreeBlock, dim2deg, invariantProjection, projectLeft, projectRight
 from .kernelfunctions import SO3DeLaValleePoussinKernel
 from .quadrature import bandwidthFor, quadratureSO3Grid
@@ -641,8 +641,9 @@ class SO3VectorFieldHarmonic(SO3VectorField):
 
     The coefficients of the three components are turned as those of a function, and where the
     rotation acts on the tangent space of the field the components are combined linearly as the
-    vectors turn. A symmetry the rotation does not map onto itself is dropped with a warning. An
-    orientation turns the field into the other frame of the orientation, as SO3FunHarmonic.rotate.
+    vectors turn. An orientation turns the field into the other frame of the orientation, as
+    SO3FunHarmonic.rotate. Where the rotated field does not have the symmetry of the frame of that
+    side, the group is stripped from the frame, with a warning.
 
     Input
       SO3VF - SO3VectorFieldHarmonic
@@ -653,23 +654,11 @@ class SO3VectorFieldHarmonic(SO3VectorField):
       side - 'left', the specimen side, or 'right', the crystal side; MATLAB's flag 'right'
     See also
       SO3VectorFieldHandle.rotate, SO3VectorFieldRBF.rotate, SO3FunHarmonic.rotate"""
-    side = _side(side)
-    if isinstance(r, orientation):
-      o = r
-      if side == "left":
-        if o.CS is not self.SS:
-          raise ValueError("a left rotation maps out of the specimen frame of the field")
-        return _reframe(self.rotate(rotation(o), side), self.CS, o.SS)
-      if o.SS is not self.CS:
-        raise ValueError("a right rotation maps into the crystal frame of the field")
-      return _reframe(self.rotate(rotation(o), side), o.CS, self.SS)
-    rot = rotation(r.data.reshape(4))
+    rot, CS, SS, _, _ = _turnedSide(self, r, side)
     fhat = np.stack([_rotatedCoefficients(self._fhat[:, i], rot, side) for i in range(3)], axis=-1)
     M = _coordinateRotation(rot, self.tangentSpace, side)
     if M is not None:
       fhat = fhat @ M.T
-    CS = _rotatedFrame(self.CS, rot) if side == "right" else self.CS
-    SS = _rotatedFrame(self.SS, rot) if side == "left" else self.SS
     return self._rebuild(fhat, CS=CS, SS=SS)
 
   def inv(self):
@@ -698,10 +687,8 @@ class SO3VectorFieldHarmonic(SO3VectorField):
       ...
 
 
-def _reframe(v, CS, SS):
-  return v._rebuild(v._fhat, CS=CS, SS=SS) if isinstance(v, SO3VectorFieldHarmonic) else v._reframe(CS, SS)
-
-
+# the matrices turning the components of a field in the tangent space storage with a turn by r from
+# side, None where they stay
 def _coordinateRotation(r, storage, side):
   if storage != side:
     return None
@@ -941,27 +928,26 @@ class SO3VectorFieldHandle(SO3VectorField):
 
   def rotate(self, r, side="left"):
     """the field turned by a rotation, from the left or with side='right' from the right, again a
-    handle; an orientation turns its harmonic form
+    handle
 
       SO3VF = rotate(SO3VF, rot)                 # turned in the specimen frame
       SO3VF = SO3VF.rotate(rot, side='right')    # turned in the crystal frame
 
     The new handle evaluates the old one at the orientations turned back and turns the vectors
-    it returns where the rotation acts on their tangent space.
+    it returns where the rotation acts on their tangent space. An orientation turns the field into
+    its other frame. Where the rotated field does not have the symmetry of the frame of that side,
+    the group is stripped from the frame, with a warning.
 
     Input
       SO3VF - SO3VectorFieldHandle
-      rot - rotation, or an orientation, one
+      rot - rotation or orientation, one
     Output
-      SO3VF - SO3VectorFieldHandle, or SO3VectorFieldHarmonic for an orientation
+      SO3VF - SO3VectorFieldHandle
     Keywords
       side - 'left', the specimen side, or 'right', the crystal side; MATLAB's flag 'right'
     See also
       SO3VectorField.rotate, SO3VectorFieldRBF.rotate"""
-    side = _side(side)
-    if isinstance(r, orientation):
-      return SO3VectorFieldHarmonic(self).rotate(r, side)
-    rot = rotation(r.data.reshape(4))
+    rot, CS, SS, _, _ = _turnedSide(self, r, side)
     M = _coordinateRotation(rot, self.tangentSpace, side)
     q = rot.inv()
 
@@ -970,12 +956,7 @@ class SO3VectorFieldHandle(SO3VectorField):
       values = _tangentValues(self.fun(moved), self.tangentSpace)
       return values if M is None else values @ M.T
 
-    CS = _rotatedFrame(self.CS, rot) if side == "right" else self.CS
-    SS = _rotatedFrame(self.SS, rot) if side == "left" else self.SS
     return SO3VectorFieldHandle(fun, CS, SS, self.tangentSpace, bandwidth=self.bandwidth)
-
-  def _reframe(self, CS, SS):
-    return SO3VectorFieldHandle(self.fun, CS, SS, self.tangentSpace, bandwidth=self.bandwidth)
 
   def __add__(self, w):
     return SO3VectorFieldHarmonic(self) + w
@@ -1149,37 +1130,33 @@ class SO3VectorFieldRBF(SO3VectorField):
 
   def rotate(self, r, side="left"):
     """the field turned by a rotation, from the left or with side='right' from the right, the centres
-    and weights moved; an orientation turns its harmonic form
+    and weights moved
 
       SO3VF = rotate(SO3VF, rot)                 # turned in the specimen frame
       SO3VF = SO3VF.rotate(rot, side='right')    # turned in the crystal frame
 
     The centres are multiplied by the rotation, from the left or the right, and the weight
     vectors turned where the rotation acts on the tangent space, so the result is again a sum of
-    kernels. A symmetry the rotation does not map onto itself is dropped with a warning.
+    kernels. An orientation turns the field into its other frame. Where the rotated field does not
+    have the symmetry of the frame of that side, the group is stripped from the frame, with a
+    warning, and the equivalents of the centres become centres of their own.
 
     Input
       SO3VF - SO3VectorFieldRBF
-      rot - rotation, or an orientation, one
+      rot - rotation or orientation, one
     Output
-      SO3VF - SO3VectorFieldRBF, or SO3VectorFieldHarmonic for an orientation
+      SO3VF - SO3VectorFieldRBF
     Keywords
       side - 'left', the specimen side, or 'right', the crystal side; MATLAB's flag 'right'
     See also
       SO3VectorField.rotate, SO3VectorFieldHandle.rotate"""
-    side = _side(side)
-    if isinstance(r, orientation):
-      return SO3VectorFieldHarmonic(self).rotate(r, side)
-    rot = rotation(r.data.reshape(4))
-    M = _coordinateRotation(rot, self.tangentSpace, side)
-    rots = rot * rotation(self.center) if side == "left" else rotation(self.center) * rot
-    CS = _rotatedFrame(self.CS, rot) if side == "right" else self.CS
-    SS = _rotatedFrame(self.SS, rot) if side == "left" else self.SS
-    center = orientation._fromRotation(rots.data, (CS, SS))
-    return SO3VectorFieldRBF(center, self.weights if M is None else self.weights @ M.T, self.psi, self.tangentSpace)
-
-  def _reframe(self, CS, SS):
-    return SO3VectorFieldRBF(orientation._fromRotation(self.center.data, (CS, SS)), self.weights, self.psi, self.tangentSpace)
+    _, CS, SS, _, moves = _turnedSide(self, r, side)
+    c, n = self.center.data.reshape(-1, 4), len(moves)
+    q = _qmul(moves[:, None], c[None]) if side == "left" else _qmul(c[None], moves[:, None])
+    # the weight vector of every copy of a centre turns with the copy
+    M = _coordinateRotation(rotation(moves), self.tangentSpace, side)
+    w = np.tile(self.weights, (n, 1)) if M is None else self.weights @ np.swapaxes(M, -1, -2)
+    return SO3VectorFieldRBF(orientation._fromRotation(q.reshape(-1, 4), (CS, SS)), w.reshape(-1, 3) / n, self.psi, self.tangentSpace)
 
   def __repr__(self):
     return aligned(f"SO3VectorFieldRBF ({framesLabel(self.CS, self.SS)})\n  tangent space: {self.tangentSpace}\n  kernel: {self.psi}\n  center: {self.center.size} orientations")

@@ -31,7 +31,7 @@ from ..geometry.session import getMTEXpref
 from ..geometry.symreduce import closestToRef, functionGroups
 from ..geometry.units import degree as DEGREE
 from ..geometry.vector3d import vector3d
-from .funops import _oneRotation, _rotatedFrame, _turnedCentres
+from .funops import _turnedCentres, _turnedFrame
 from .handles import S2FunHandle, SO3FunGeneric, _S2Direct
 from .harmonics import dim2deg
 from .mlskernels import (AMPLIFICATION, LEBESGUE, NODES, REGULARISED, SINGULAR, TOO_FEW, TRUNCATED, Cloud,
@@ -595,19 +595,14 @@ class S2FunMLS(_MLSFun, _S2Direct):
       sF = sF.rotate(r)
 
     Input
-      r - rotation, or an orientation, which takes the function into its specimen frame
+      r - rotation, or an orientation, which takes the function into its specimen frame; the group
+          of the frame is stripped, with a warning, where the rotated function does not have it
     Output
       sF - S2FunMLS
     See also
       S2FunHarmonic.rotate"""
     f = copy.copy(self)
-    if isinstance(r, orientation):
-      if self.frame is not None and r.CS is not self.frame:
-        raise ValueError("the orientation maps out of the frame of the function")
-      f.frame, rot = r.SS, _oneRotation(rotation(r))
-    else:
-      rot = _oneRotation(r)
-      f.frame = None if self.frame is None else _rotatedFrame(self.frame, rot)
+    rot, f.frame = _turnedFrame(self, r)
     f._points, f._store = (rot * vector3d(self._points)).data.reshape(-1, 3), {}
     return f
 

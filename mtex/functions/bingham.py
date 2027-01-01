@@ -20,7 +20,7 @@ from ..geometry.session import getMTEXpref
 from ..geometry.symreduce import functionGroups
 from ..geometry.vector3d import vector3d, asVector3d
 from ..geometry.display import frameLabel, framesLabel
-from .funops import _antipodalPole, _rotatedFrame, _turnedSide
+from .funops import _antipodalPole, _turnedFrame, _turnedSide
 from .handles import S2FunHandle, SO3FunGeneric, SO3FunHandle
 from .rbf import _framesAmong, _rotationsFor
 from .s2fun import S2FunHarmonic
@@ -536,9 +536,25 @@ class S2FunBingham(S2Fun):
     return S2FunHarmonic(lambda v: self.eval(v), self.frame, bandwidth=L, antipodal=True, real=True)
 
   def rotate(self, r):
-    """the distribution turned by a rotation, its axes and its frame"""
-    rot = rotation(r.data.reshape(4))
-    return S2FunBingham(self.Z, (rot * vector3d(self._A.T)).data.T, None if self.frame is None else _rotatedFrame(self.frame, rot))
+    """the distribution turned by a rotation, its axes and its frame
+
+      f = f.rotate(r)
+
+    Where the rotated function does not have the symmetry of its frame the group is stripped from
+    the frame, with a warning. What is left is a mean of several Bingham densities, given as a
+    handle that evaluates this one.
+
+    Input
+      r - rotation, or an orientation, which takes the function into its specimen frame
+    Output
+      f - S2FunBingham, or S2FunHandle where a symmetry is lost
+    See also
+      S2FunHarmonic.rotate, SO3FunBingham.rotate"""
+    rot, frame = _turnedFrame(self, r)
+    before, after = (1 if fr is None else fr.sym.properGroup().rotations().size for fr in (self.frame, frame))
+    if after < before:
+      return S2FunHandle(lambda v: self.eval(rot.inv() * vector3d(v.data)), frame, bandwidth=self.bandwidth, antipodal=True, symmetrise=False)
+    return S2FunBingham(self.Z, (rot * vector3d(self._A.T)).data.T, frame)
 
   @classmethod
   def fit(cls, v, weights=None, confidenceEllipse=False, p=0.95):

@@ -129,7 +129,8 @@ def _turnedSide(f, r, side):
   frame = _rotatedFrame(new, back, old)
   G, H = (fr.sym.properGroup().rotations().data.reshape(-1, 4) for fr in (old, frame))
   s = _cosets(G, qmul(qmul(back.data, H), qconj(back.data)), side)
-  antipodal = bool(f.antipodal and frame is old and rot in old.sym.properGroup())
+  # a vector field carries no exchange symmetry
+  antipodal = bool(getattr(f, "antipodal", False) and frame is old and rot in old.sym.properGroup())
   return rot, *((f.CS, frame) if left else (frame, f.SS)), antipodal, qmul(rot.data, s) if left else qmul(s, rot.data)
 
 
@@ -151,22 +152,27 @@ def _rotateSO3(f, r, side):
   return SO3FunHarmonic(_rotatedCoefficients(f._fhat, rot, side), CS, SS, real=f.isReal, antipodal=antipodal, symmetrise=False, _internal=True)
 
 
+# the rotation r, or the one of an orientation into another frame, and the frame of a function or a
+# field on the sphere turned by it; one without a frame has no symmetry and stays without a frame
+# under a rotation
+def _turnedFrame(f, r):
+  old = new = f.frame
+  if isinstance(r, orientation):
+    if old is not None and r.CS is not old:
+      raise ValueError("the orientation maps out of the frame of the function")
+    new, r = r.SS, rotation(r)
+  rot = _oneRotation(r)
+  return rot, None if new is None else _rotatedFrame(new, rot.inv(), new.stripSym() if old is None else old)
+
+
 # on the sphere f'(v) = f(r^-1 v), fhat_l <- D_l(r) fhat_l
 def _rotateS2(f, r):
-  if isinstance(r, orientation):
-    if f.frame is not None and r.CS is not f.frame:
-      raise ValueError("the orientation maps out of the frame of the function")
-    # the function lands in the specimen frame of the orientation, its crystal frame left behind
-    plain = S2FunHarmonic(f._fhat, None, real=f.isReal, antipodal=f.antipodal, symmetrise=False, _internal=True)
-    g = _rotateS2(plain, rotation(r))
-    return S2FunHarmonic(g._fhat, r.SS, real=f.isReal, antipodal=f.antipodal, symmetrise=False, _internal=True)
-  rot = _oneRotation(r)
+  rot, frame = _turnedFrame(f, r)
   L = f.bandwidth
   D = _WignerD(rot, bandwidth=L, dtype=f._fhat.real.dtype)
   fhat = np.empty_like(f._fhat)
   for l in range(L + 1):
     fhat[l * l:(l + 1) ** 2] = D[l] @ f._fhat[l * l:(l + 1) ** 2]
-  frame = None if f.frame is None else _rotatedFrame(f.frame, rot)
   return S2FunHarmonic(fhat, frame, real=f.isReal, antipodal=f.antipodal, symmetrise=False, _internal=True)
 
 

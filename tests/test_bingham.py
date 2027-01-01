@@ -189,7 +189,7 @@ def test_S2FunBingham_rotate(s2rot):
   rot = s2rot
   f = S2FunBingham([-10.0, -4.0, 0.0])
   vs = vector3d.rand(20, rng=rng)
-  assert np.allclose(rotate(f, rot).eval(vs), f.eval(rot.inv() * vs))
+  assert np.allclose(rotate(f, rot).eval(vs), f.eval(rot.inv() * vs)) and isinstance(rotate(f, rot), S2FunBingham)
 
 
 # a rejection sample of a rotated S2 Bingham and the distribution it was drawn from

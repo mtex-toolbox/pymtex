@@ -180,7 +180,7 @@ oracles, run through the bridge where a number must be pinned.
 | `SO3F.isReal`, `SO3F.antipodal` | `SO3F.isReal`, `SO3F.antipodal` (by construction; `real=`, `antipodal=` keywords, `symmetrise=False` to skip the projection) |
 | `SO3FunHarmonic.quadrature(nodes, values, 'bandwidth', L, 'weights', w)` | `SO3FunHarmonic.quadrature(nodes, values, bandwidth=L, weights=w)`, `approximate` its alias |
 | `calcFourier(SO3F, 'bandwidth', L)` | `SO3FunHarmonic(SO3F, bandwidth=L)`, `SO3F.truncate(L)` |
-| `rotate(SO3F, rot, 'right')` | `rotate(SO3F, rot, 'right')`, `SO3F.rotate(rot, 'right')`; a bare rotation keeps a frame only when it normalises the group, an orientation moves the frame, whose group stays only where the rotated function has it; a group lost becomes copies of the centres, nodes or fibres, a Bingham distribution a handle |
+| `rotate(SO3F, rot, 'right')` | `rotate(SO3F, rot, 'right')`, `SO3F.rotate(rot, 'right')`; a bare rotation keeps a frame only when it normalises the group, an orientation moves the frame, whose group stays only where the rotated function has it; a group lost becomes copies of the centres, nodes or fibres, a Bingham distribution a handle; the vector fields and the functions and fields on the sphere alike |
 | `conv(SO3F, psi)`, `conv(SO3F, sF)`, `conv(sF, sF2)`, `conv(SO3F, A)` | the same pairings, `SO3F.conv(x)` |
 | `laplace`, `norm(SO3F)` | `laplace(SO3F)`, `norm(SO3F)`, `SO3F.norm(s)` the Sobolev norm |
 | `SO3F.grad`, `SO3F.grad(ori, 'right')` | `grad(SO3F)` a minimal `SO3VectorFieldHarmonic` (F7 extends it), `grad(SO3F, ori, 'right')` the tangent vectors of P1 |
