@@ -5,6 +5,7 @@ import pytest
 from mtex import (Miller, S2FunHarmonic, S2VectorFieldHandle, S2VectorFieldHarmonic, crystalFrame, cross, degree, dot, grad,
                   interpolate, laplace, mean, norm, orientation, quadratureS2Grid, rhoVector, rotate, rotation, specimenFrame,
                   symmetrise, thetaVector, vector3d, xvector, yvector, zvector)
+from test_funops import TURNS, turnBy
 
 rng = np.random.default_rng(77)
 
@@ -84,8 +85,32 @@ def test_rotate_ofAFramedFieldTakesAnOrientationFromItsFrame():
   q = rotation.byAxisAngle(vector3d(1, 2, 3).normalize(), 37 * degree)
   with pytest.raises(ValueError):
     rotate(Gc, orientation(q, specimenFrame("1"), specimenFrame("1")))
-  Go = rotate(Gc, orientation(q, cs, specimenFrame("222")))
-  assert Go.frame is specimenFrame("222")
+  # into the new frame, whose group is none of the field
+  with pytest.warns(UserWarning, match="specimen symmetry"):
+    Go = rotate(Gc, orientation(q, cs, specimenFrame("222")))
+  assert Go.frame is specimenFrame("222").stripSym()
+
+
+@pytest.mark.filterwarnings("ignore:Rotating a function")
+@pytest.mark.parametrize("turn", TURNS)
+@pytest.mark.parametrize("kind", ["harmonic", "handle"])
+def test_rotate_ofASymmetricGradientIsTheGradientOfTheRotatedFunction(kind, turn):
+  # in the values and in the frame, by a rotation and by an orientation, and the values those of the
+  # field at the moved argument, turned
+  cs, q, r, turned = turnBy(turn)
+  s = randomS2(36, cs)
+  G = grad(s) if kind == "harmonic" else S2VectorFieldHandle(grad(s))
+  vs, h, ref = vector3d.rand(20, rng=rng), rotate(G, r), grad(rotate(s, r))
+  scale = gradScale(s, vs)
+  assert type(h) is type(G) and h.frame is turned and ref.frame is turned
+  assert np.max(np.abs(h.eval(vs).data - ref.eval(vs).data)) < 1e-9 * scale
+  assert np.max(np.abs(h.eval(vs).data - (q * vector3d(G.eval(q.inv() * vs).data)).data)) < 1e-9 * scale
+
+
+@pytest.mark.parametrize("kind", [S2VectorFieldHarmonic, S2VectorFieldHandle])
+def test_rotate_ofAFieldRefusesAnInversion(kind):
+  with pytest.raises(ValueError, match="proper rotation"):
+    rotate(kind(grad(randomS2(16))), crystalFrame("-1").sym.rot.flatten()[1])
 
 
 def test_S2VectorFieldHarmonic_fromACallableSamplesOrComponents():

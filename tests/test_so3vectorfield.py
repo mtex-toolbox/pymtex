@@ -3,12 +3,13 @@
 import numpy as np
 import pytest
 
-from mtex import (Miller, SO3DeLaValleePoussinKernel, SO3FunHandle, SO3FunHarmonic, SO3TangentVector, SO3VectorFieldHandle,
+from mtex import (Miller, SO3DeLaValleePoussinKernel, SO3FunBingham, SO3FunHandle, SO3FunHarmonic, SO3FunRBF, SO3TangentVector, SO3VectorFieldHandle,
                   SO3VectorFieldHarmonic, SO3VectorFieldRBF, antiderivative, bandwidthFor, component, cross, crystalFrame, curl,
                   deg2dim, degreeBlock, degree, div, dot, equispacedSO3Grid, grad, interpolate, inv, laplace, left, norm,
                   orientation, quadratureSO3Grid, right, rotate, rotation, specimenFrame, symmetrise, vector3d, xvector,
                   yvector, zvector)
 from mtex.functions.so3vectorfield import differentiate
+from test_funops import TURNS, turnBy
 
 rng = np.random.default_rng(71)
 
@@ -216,10 +217,62 @@ def test_rotate_byAnOrientationMovesTheFrame():
   q = rotation.byAxisAngle(vector3d(1, 2, 3).normalize(), 37 * degree)
   ss2 = specimenFrame("222")
   o = orientation(q, ss, ss2)
-  gr = rotate(grad(f), o)
-  assert gr.SS is ss2 and gr.CS is cs
+  with pytest.warns(UserWarning, match="specimen symmetry"):
+    gr = rotate(grad(f), o)
+  # the group of the new frame is none of the field
+  assert gr.SS is ss2.stripSym() and gr.CS is cs
   with pytest.raises(ValueError):
     rotate(grad(f), orientation(q, ss2, ss))
+
+
+# the frames of a function whose side turned is cs
+def framesOf(cs, side):
+  other = crystalFrame("1", mineral="other")
+  return (other, cs) if side == "left" else (cs, other)
+
+
+@pytest.mark.filterwarnings("ignore:Rotating a function")
+@pytest.mark.parametrize("tangent", ["left", "right"])
+@pytest.mark.parametrize("side", ["left", "right"])
+@pytest.mark.parametrize("turn", TURNS)
+@pytest.mark.parametrize("kind", ["RBF", "harmonic", "handle"])
+def test_rotate_ofEveryFieldIsTheFieldOfTheMovedArgument(kind, turn, side, tangent):
+  # with its vectors turned where the turn acts on their tangent space; the symmetry of the turned
+  # side stays where the field has it, and where it does not the symmetric equivalents are not lost
+  cs, q, r, turned = turnBy(turn, side)
+  frames = framesOf(cs, side)
+  if kind == "harmonic":
+    v = SO3VectorFieldHarmonic(rng.standard_normal((deg2dim(6), 3)), *frames, tangent)
+  else:
+    v = SO3VectorFieldRBF(orientation(rotation.rand(3, rng=rng), *frames), rng.standard_normal((3, 3)), SO3DeLaValleePoussinKernel(halfwidth=20 * degree), tangent)
+    v = SO3VectorFieldHandle(v) if kind == "handle" else v
+  g, h = rotation.rand(20, rng=rng), rotate(v, r, side)
+  assert type(h) is type(v) and h.tangentSpace == tangent
+  assert (h.SS, h.CS) == (turned, frames[0]) if side == "left" else (h.CS, h.SS) == (turned, frames[1])
+  ref = vector3d(v.eval(q.inv() * g if side == "left" else g * q.inv()).data)
+  if side == tangent:
+    ref = (q if side == "left" else q.inv()) * ref
+  assert relerr(h.eval(g).data, ref.data) < 1e-9
+
+
+@pytest.mark.filterwarnings("ignore:Rotating a function")
+@pytest.mark.parametrize("tangent", ["left", "right"])
+@pytest.mark.parametrize("side", ["left", "right"])
+@pytest.mark.parametrize("turn", TURNS)
+@pytest.mark.parametrize("kind", ["RBF", "harmonic", "Bingham"])
+def test_rotate_commutesWithGradUnderSymmetry(kind, turn, side, tangent):
+  # in the values and in the frames, by a rotation and by an orientation
+  cs, _, r, _ = turnBy(turn, side)
+  if kind == "RBF":
+    f = SO3FunRBF(orientation(rotation.rand(3, rng=rng), *framesOf(cs, side)), SO3DeLaValleePoussinKernel(halfwidth=20 * degree))
+  elif kind == "Bingham":
+    # its gradient is a handle
+    f = SO3FunBingham([20.0, 10, 5, 0], (rotation.rand(rng=rng) * rotation(np.eye(4))).data.T, *framesOf(cs, side))
+  else:
+    f = randomField(5, *framesOf(cs, side))
+  g, turned, ref = rotation.rand(20, rng=rng), rotate(grad(f, side=tangent), r, side), grad(rotate(f, r, side), side=tangent)
+  assert turned.CS is ref.CS and turned.SS is ref.SS and turned.tangentSpace == ref.tangentSpace
+  assert relerr(turned.eval(g).data, ref.eval(g).data) < 1e-5
 
 
 def test_rotate_byANormaliserKeepsTheGroup():

@@ -20,8 +20,8 @@ from ..geometry.session import getMTEXpref
 from ..geometry.symreduce import functionGroups
 from ..geometry.vector3d import vector3d, asVector3d
 from ..geometry.display import frameLabel, framesLabel
-from .funops import _antipodalPole, _rotatedFrame, _side
-from .handles import S2FunHandle, SO3FunGeneric
+from .funops import _antipodalPole, _turnedFrame, _turnedSide
+from .handles import S2FunHandle, SO3FunGeneric, SO3FunHandle
 from .rbf import _framesAmong, _rotationsFor
 from .s2fun import S2FunHarmonic
 from ..geometry.display import aligned
@@ -201,25 +201,27 @@ class SO3FunBingham(SO3FunGeneric):
       odf = odf.rotate(r)                # turned in specimen coordinates
       odf = odf.rotate(r, side='right')  # turned in crystal coordinates
 
-    The axes of the distribution are turned, and with them the frame on that side: a symmetry
-    the rotation does not map onto itself is dropped, with a warning.
+    The axes of the distribution are turned, and with them the frame on that side; an
+    orientation turns the distribution into its other frame. Where the rotated function does not
+    have the symmetry of that frame the group is dropped, with a warning. What is left is a mean
+    of several Bingham distributions, given as a handle that evaluates this one.
 
     Input
       odf - SO3FunBingham
-      r - rotation
+      r - rotation or orientation, one
     Output
-      odf - SO3FunBingham
+      odf - SO3FunBingham, or SO3FunHandle where a symmetry is lost
     Keywords
       side - 'left', the specimen side, or 'right', the crystal side, as MATLAB's flag 'right'
     See also
       SO3FunHarmonic.rotate, SO3FunRBF.rotate"""
-    rot = rotation(r.data.reshape(4)) if not isinstance(r, orientation) else rotation(r)
+    rot, CS, SS, antipodal, moves = _turnedSide(self, r, side)
+    left = side == "left"
+    if len(moves) > 1 or antipodal != self.antipodal:
+      back = rot.inv()
+      return SO3FunHandle(lambda o: self.eval(back * rotation(o) if left else rotation(o) * back), CS, SS, bandwidth=self.bandwidth)
     axes = rotation(self.A.T)
-    if _side(side) == "left":
-      moved, CS, SS = rot * axes, self.CS, _rotatedFrame(self.SS, rot)
-    else:
-      moved, CS, SS = axes * rot, _rotatedFrame(self.CS, rot), self.SS
-    return SO3FunBingham(self.kappa, moved.data.T, CS, SS, weight=self.weight, antipodal=self.antipodal and CS is SS)
+    return SO3FunBingham(self.kappa, (rot * axes if left else axes * rot).data.T, CS, SS, weight=self.weight, antipodal=antipodal)
 
   # the pole figure of one crystal direction by Kunze and Schaeben: on the fibre q(phi) =
   # cos(phi/2) q1 + sin(phi/2) q2 with q1 h = r and q2 = q1 (h, pi), the exponent is a + b cos phi
@@ -534,9 +536,25 @@ class S2FunBingham(S2Fun):
     return S2FunHarmonic(lambda v: self.eval(v), self.frame, bandwidth=L, antipodal=True, real=True)
 
   def rotate(self, r):
-    """the distribution turned by a rotation, its axes and its frame"""
-    rot = rotation(r.data.reshape(4))
-    return S2FunBingham(self.Z, (rot * vector3d(self._A.T)).data.T, None if self.frame is None else _rotatedFrame(self.frame, rot))
+    """the distribution turned by a rotation, its axes and its frame
+
+      f = f.rotate(r)
+
+    Where the rotated function does not have the symmetry of its frame the group is stripped from
+    the frame, with a warning. What is left is a mean of several Bingham densities, given as a
+    handle that evaluates this one.
+
+    Input
+      r - rotation, or an orientation, which takes the function into its specimen frame
+    Output
+      f - S2FunBingham, or S2FunHandle where a symmetry is lost
+    See also
+      S2FunHarmonic.rotate, SO3FunBingham.rotate"""
+    rot, frame = _turnedFrame(self, r)
+    before, after = (1 if fr is None else fr.sym.properGroup().rotations().size for fr in (self.frame, frame))
+    if after < before:
+      return S2FunHandle(lambda v: self.eval(rot.inv() * vector3d(v.data)), frame, bandwidth=self.bandwidth, antipodal=True, symmetrise=False)
+    return S2FunBingham(self.Z, (rot * vector3d(self._A.T)).data.T, frame)
 
   @classmethod
   def fit(cls, v, weights=None, confidenceEllipse=False, p=0.95):

@@ -31,7 +31,7 @@ from ..geometry.session import getMTEXpref
 from ..geometry.symreduce import closestToRef, functionGroups
 from ..geometry.units import degree as DEGREE
 from ..geometry.vector3d import vector3d
-from .funops import _oneRotation, _rotatedFrame
+from .funops import _turnedCentres, _turnedFrame
 from .handles import S2FunHandle, SO3FunGeneric, _S2Direct
 from .harmonics import dim2deg
 from .mlskernels import (AMPLIFICATION, LEBESGUE, NODES, REGULARISED, SINGULAR, TOO_FEW, TRUNCATED, Cloud,
@@ -161,6 +161,8 @@ class _MLSFun:
     self._store = {}
     known = np.isfinite(points).all(axis=1) & np.isfinite(values.reshape(len(values), -1)).all(axis=1)
     self._points, self.values = self._distinct(points[known], values[known])
+    if len(self._points) < known.sum():
+      warnings.warn(f"{known.sum() - len(self._points)} nodes coincide with others and were merged, their values averaged", stacklevel=2)
     if 2 * self.nn > len(self._points):
       raise ValueError(f"{len(self._points)} nodes are too few for local polynomials of degree {self.degree} "
                        f"fitted to {self.nn} nodes each")
@@ -186,7 +188,6 @@ class _MLSFun:
     _, group = connected_components(coo_array((np.ones(len(pairs)), pairs.T), shape=(len(points),) * 2), directed=False)
     _, first, group = np.unique(group, return_index=True, return_inverse=True)
     order = np.argsort(np.argsort(first))
-    warnings.warn(f"{len(points) - len(first)} nodes coincide with others and were merged, their values averaged", stacklevel=4)
     mean = _groupSums(order[group], values.reshape(len(points), -1), len(first)) / np.bincount(order[group])[:, None]
     return points[np.sort(first)], mean.reshape((len(first),) + values.shape[1:])
 
@@ -266,6 +267,10 @@ class _MLSFun:
 
   def _nodes(self):
     return self._kept("nodes", self._symmetry(), lambda: self._images(self._points))
+
+  # the volume of the cell of every node
+  def _volumes(self):
+    return self._kept("volumes", self._symmetry(), self._cells)
 
   # the auxiliary grid with the angle to the nn-th node, to the power d, which goes with the inverse of
   # the density of the nodes and so is smoother than the angle. The grid resolves the smallest supports
@@ -356,7 +361,7 @@ class _MLSFun:
   def _fit(self, C, F):
     nodes, w = self._nodes(), self._weightFunction()
     rho, cap, need = self._support(C)
-    volume = self._kept("volumes", self._symmetry(), self._cells) if self.useVoronoiWeights else np.ones(len(F))
+    volume = self._volumes() if self.useVoronoiWeights else np.ones(len(F))
     outliers = np.exp(-self.outlierIndicators) if self.detectOutliers and not self.subsample else np.ones((1, 1))
     vals, info = np.empty((len(C), F.shape[1])), np.empty((len(C), 5))
     todo, enlarged, truncated, undetermined = np.arange(len(C)), None, False, 0
@@ -590,19 +595,14 @@ class S2FunMLS(_MLSFun, _S2Direct):
       sF = sF.rotate(r)
 
     Input
-      r - rotation, or an orientation, which takes the function into its specimen frame
+      r - rotation, or an orientation, which takes the function into its specimen frame; the group
+          of the frame is stripped, with a warning, where the rotated function does not have it
     Output
       sF - S2FunMLS
     See also
       S2FunHarmonic.rotate"""
     f = copy.copy(self)
-    if isinstance(r, orientation):
-      if self.frame is not None and r.CS is not self.frame:
-        raise ValueError("the orientation maps out of the frame of the function")
-      f.frame, rot = r.SS, _oneRotation(rotation(r))
-    else:
-      rot = _oneRotation(r)
-      f.frame = None if self.frame is None else _rotatedFrame(self.frame, rot)
+    rot, f.frame = _turnedFrame(self, r)
     f._points, f._store = (rot * vector3d(self._points)).data.reshape(-1, 3), {}
     return f
 
@@ -730,11 +730,9 @@ class SO3FunMLS(_MLSFun, SO3FunGeneric):
     return 8 * np.pi ** 2 * self.mean() if axis is None else self._withValues(self.values.sum(axis=axis + 1))
 
   # the function of other nodes in other frames
-  def _withNodes(self, points, CS, SS, values=None):
+  def _withNodes(self, points, CS, SS, antipodal=False):
     f = copy.copy(self)
-    f._points, f.CS, f.SS, f._store = points, CS, SS, {}
-    f.values = self.values if values is None else values
-    f.antipodal = self.antipodal and CS is SS
+    f._points, f.CS, f.SS, f.antipodal, f._store = points, CS, SS, antipodal, {}
     return f
 
   def rotate(self, r, side="left"):
@@ -743,8 +741,8 @@ class SO3FunMLS(_MLSFun, SO3FunGeneric):
       SO3F = SO3F.rotate(r)                 # rotated in specimen coordinates
       SO3F = SO3F.rotate(r, side='right')   # rotated in crystal coordinates
 
-    Where the rotation breaks the symmetry of a frame the equivalent nodes become nodes of
-    their own.
+    Where the rotated function does not have the symmetry of the frame of that side, the group is
+    stripped from the frame, with a warning, and the equivalent nodes become nodes of their own.
 
     Input
       SO3F - SO3FunMLS
@@ -755,21 +753,15 @@ class SO3FunMLS(_MLSFun, SO3FunGeneric):
       side - 'left', the specimen side, or 'right', the crystal side, as MATLAB's flag 'right'
     See also
       SO3FunHarmonic.rotate, SO3FunRBF.rotate"""
-    left = side == "left"
-    frame = self.SS if left else self.CS
-    if isinstance(r, orientation):
-      if (r.CS if left else r.SS) is not frame:
-        raise ValueError("the orientation does not start at the frame of the function")
-      rot, new = _oneRotation(rotation(r)), r.SS if left else r.CS
-    else:
-      rot = _oneRotation(r)
-      new = _rotatedFrame(frame, rot)
-    q, values, G = self._points, self.values, functionGroups(self.CS, self.SS)[0 if left else 1]
-    if len(G) > 1 and new.sym is not frame.sym:
-      q = (qmul(G[:, None], q[None]) if left else qmul(q[None], G[:, None])).reshape(-1, 4)
-      values = np.tile(values, (len(G),) + (1,) * (values.ndim - 1))
-    q = qmul(rot.data[None], q) if left else qmul(q, rot.data[None])
-    return self._withNodes(q, *((self.CS, new) if left else (new, self.SS)), values)
+    q, n, *symmetry = _turnedCentres(self, self._points, r, side)
+    f = self._withNodes(q, *symmetry)
+    if n > 1:
+      # the equivalents of a node a symmetry of the other side leaves in place coincide
+      f._points, f.values = f._distinct(q, np.tile(self.values, (n,) + (1,) * (self.values.ndim - 1)))
+    if self.useVoronoiWeights and len(f._points) == len(q):
+      # the cells turn with their nodes
+      f._store["volumes"] = f._symmetry(), np.tile(self._volumes(), n)
+    return f
 
   def inv(self):
     """the function of the inverse orientations, g(r) = f(inv(r)); MATLAB's inv"""

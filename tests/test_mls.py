@@ -178,6 +178,16 @@ def test_SO3FunMLS_rotate(side):
   assert np.allclose(g.eval(q * r if side == "left" else r * q), entries(r), atol=1e-9)
 
 
+# the copies of a node that a symmetry of the other side leaves in place are one
+@pytest.mark.filterwarnings("ignore:Rotating a function")
+def test_SO3FunMLS_rotateMergesCoincidingCopies():
+  cs = crystalFrame("222")
+  o = orientation(np.concatenate([[[1.0, 0, 0, 0]], rotation.rand(300, rng=rng).data]), cs, cs)
+  f, q = SO3FunMLS(o, rng.random(301), degree=2, regularise=False, useSmoothDelta=False), rotation.byEuler(0.3, 0.8, 1.2)
+  g = f.rotate(q)
+  assert len(g.nodes) == 1 + 4 * 300 and np.allclose(g.eval(q * rotation(o)[:5]), f.eval(o[:5]), atol=1e-9)
+
+
 # the function of the inverse exchanges the frames
 def test_SO3FunMLS_inv():
   o, r = orientation.rand(1500, crystalFrame("222"), s1, rng=rng), rotation.rand(30, rng=rng)

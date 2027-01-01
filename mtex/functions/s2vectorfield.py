@@ -17,12 +17,11 @@ import numpy as np
 
 from ..geometry.arguments import asFunction
 from ..geometry.frames import referenceFrame
-from ..geometry.orientation import orientation
-from ..geometry.quaternion import rotation
+from ..geometry.quaternion import orthogonalTransform
 from ..geometry.session import SESSION, getMTEXpref
 from ..geometry.tangent import _skewMatrix
 from ..geometry.vector3d import vector3d, asVector3d
-from .funops import _rotatedFrame
+from .funops import _turnedFrame
 from .harmonics import _s2Degrees, mtexCoefficientsS2, _WignerD
 from .quadrature import quadratureS2Grid
 from .s2fun import S2FunHarmonic, realizeSpherical
@@ -80,6 +79,14 @@ def _vectorsFor(f, x):
     except ValueError:
       raise ValueError("the directions live in another frame than the field") from None
   return v
+
+
+# the rotation turning a field and the frame of the field turned; an inversion, which the turn of a
+# function leaves out, would reverse the vectors
+def _turnedField(v, r):
+  if isinstance(r, orthogonalTransform) and np.any(r.isImproper):
+    raise ValueError("a vector field on the sphere is rotated by a proper rotation")
+  return _turnedFrame(v, r)
 
 
 class S2VectorField:
@@ -410,19 +417,16 @@ class S2VectorFieldHarmonic(S2VectorField):
     return self._rebuild(self._fhat @ _skewMatrix(x.data.reshape(3)))
 
   def rotate(self, r):
-    """v'(xi) = r v(r^-1 xi): the components rotate and mix"""
-    if isinstance(r, orientation):
-      if self.frame is not None and r.CS is not self.frame:
-        raise ValueError("the orientation maps out of the frame of the field")
-      return _reframe(self.rotate(rotation(r)), r.SS)
-    rot = rotation(r.data.reshape(4))
+    """v'(xi) = r v(r^-1 xi): the components rotate and mix; an orientation takes the field into its
+    specimen frame, whose group stays only where the rotated field has it"""
+    rot, frame = _turnedField(self, r)
     L = self.bandwidth
     D = _WignerD(rot, bandwidth=L)
     fhat = self._fhat.copy()
     for l in range(L + 1):
       fhat[l * l:(l + 1) ** 2] = D[l] @ self._fhat[l * l:(l + 1) ** 2]
     fhat = fhat @ rot.matrix().T
-    return self._rebuild(fhat, frame=None if self.frame is None else _rotatedFrame(self.frame, rot))
+    return self._rebuild(fhat, frame=frame)
 
   def antipode(self):
     """the field of the antipode, v(-xi)"""
@@ -432,10 +436,6 @@ class S2VectorFieldHarmonic(S2VectorField):
   def __repr__(self):
     info = "" if self.frame is None else f" ({frameLabel(self.frame)})"
     return aligned(f"S2VectorFieldHarmonic{info}\n  bandwidth: {self.bandwidth}")
-
-
-def _reframe(v, frame):
-  return v._rebuild(v._fhat, frame=frame)
 
 
 # ------------------------------------------------------------------ the surface gradient
@@ -559,9 +559,10 @@ class S2VectorFieldHandle(S2VectorField):
     return S2VectorFieldHarmonic(self) + w
 
   def rotate(self, r):
-    """the field rotated by r, v'(xi) = r v(r^-1 xi)"""
-    rot = rotation(r.data.reshape(4))
-    return S2VectorFieldHandle(lambda x: (rot * self.eval(rot.inv() * vector3d(x.data))).data, None if self.frame is None else _rotatedFrame(self.frame, rot), bandwidth=self.bandwidth)
+    """the field rotated by r, v'(xi) = r v(r^-1 xi); an orientation takes it into its specimen frame,
+    whose group stays only where the rotated field has it"""
+    rot, frame = _turnedField(self, r)
+    return S2VectorFieldHandle(lambda x: (rot * self.eval(rot.inv() * vector3d(x.data))).data, frame, bandwidth=self.bandwidth)
 
   def __repr__(self):
     info = "" if self.frame is None else f" ({frameLabel(self.frame)})"

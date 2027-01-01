@@ -707,7 +707,8 @@ class SO3FunHarmonic(SO3Fun, harmonicArithmetic):
     The Wigner coefficients are turned degree by degree. A symmetry of the side turned that the
     rotation does not map onto itself is dropped with a warning. An orientation turns the
     function into the other frame of the orientation: from the left its crystal frame must be the
-    specimen frame of the function, from the right its specimen frame the crystal frame.
+    specimen frame of the function, from the right its specimen frame the crystal frame. The
+    symmetry of the new frame is dropped likewise where the rotated function does not have it.
 
     Input
       SO3F - SO3FunHarmonic
